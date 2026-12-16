@@ -77,8 +77,11 @@ processes:
       - "10000"
       - --tcp-bind-blackout-for
       - "2000"
-    env_file: ./examples/common.env            # process-level file
-    env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
+    env_files: 
+      - path: ./examples/missing.env     
+        optional: true                    # missing file is skipped
+      - ./examples/common.env             # process-level file
+    env: { REDIS_ARGS: "--save 60 1000" } # process-level hardcoded
     pre_spawn:
       - cmd: sh
         args:
@@ -107,7 +110,8 @@ processes:
     default_dep_preset: staging         # a DEPENDENT (`api2` below) doesn't care
                                         # which variant it talks to — auto-raising
                                         # `api` serves it through the tunnel
-    env_file: ./examples/api.env                 # process-level file — both presets see it
+    env_files: 
+      - ./examples/api.env                 # process-level file — both presets see it
     categories: [service]
     presets:
       - name: development
@@ -136,7 +140,8 @@ processes:
           - "10000"
           - "--http-healthcheck-blackout-for"
           - "2000"
-        env_file: ./examples/apps/api/dev.env    # preset-level file
+        env_files: 
+          - ./examples/apps/api/dev.env    # preset-level file
         env:                            # preset-level hardcoded — wins over all below
           PORT: "8079"
           LOG_TEMPLATE: "GET ${CONF_HTTP_ROUTE}"

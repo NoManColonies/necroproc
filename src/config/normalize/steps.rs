@@ -1,6 +1,6 @@
 //! The validation steps behind [`super::normalize`]: unique names,
 //! the shorthand's implicit-preset expansion, default resolution,
-//! the instruction build (raw carriers, the env_file existence gate),
+//! the instruction build (raw carriers, the env_files existence gate),
 //! the dependency + cycle sanity passes, and the path anchoring the
 //! rest of the config shares.
 
@@ -145,9 +145,9 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // child env is unchanged (the old copy here merged the same
             // values twice); the SEQUENTIAL expansion needs the single
             // carriage — each layer loads once, path before contents,
-            // and a copied layer would re-expand the same env_file path
-            // against a larger agg.
-            env_file: None,
+            // and a copied layer would re-expand the same env file
+            // paths against a larger agg.
+            env_files: Vec::new(),
             env: EnvMap::default(),
             depends_on: process.depends_on.clone(),
             deferred: process.deferred.unwrap_or(false),
@@ -209,19 +209,11 @@ fn build_instruction(
     config_dir: &Path,
     home: &Path,
 ) -> Result<ProcessInstruction, ConfigError> {
-    let process_env_file = resolve_env_file(
-        process.env_file.as_deref(),
-        preset.cwd.as_deref(),
-        config_dir,
-        home,
-    )?;
-    let preset_env_file = resolve_env_file(
-        preset.env_file.as_deref(),
-        preset.cwd.as_deref(),
-        config_dir,
-        home,
-    )?;
-    // The hooks' env_file paths follow the same law: a path with no
+    let process_env_files =
+        resolve_env_files(&process.env_files, preset.cwd.as_deref(), config_dir, home)?;
+    let preset_env_files =
+        resolve_env_files(&preset.env_files, preset.cwd.as_deref(), config_dir, home)?;
+    // The hooks' env_files entries follow the same law: a path with no
     // inline `$VAR` reference is existence-checked HERE under the
     // hook's own effective cwd — its declared one, else the
     // instruction's — when that cwd is `$`-free, while a `$VAR`-bearing
@@ -229,8 +221,8 @@ fn build_instruction(
     // fresh at every walk. Either way the RAW form rides the
     // instruction — the spawn path owns the expansion.
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
-        resolve_env_file(
-            hook.env_file.as_deref(),
+        resolve_env_files(
+            &hook.env_files,
             hook.cwd.as_deref().or(preset.cwd.as_deref()),
             config_dir,
             home,
@@ -239,8 +231,8 @@ fn build_instruction(
     // The book-end walks obey the same load-time check: their env
     // files anchor identically, and a typo'd path fails the boot.
     for hook in preset.before_init.iter().chain(&preset.post_cleanup) {
-        resolve_env_file(
-            hook.env_file.as_deref(),
+        resolve_env_files(
+            &hook.env_files,
             hook.cwd.as_deref().or(preset.cwd.as_deref()),
             config_dir,
             home,
@@ -274,9 +266,9 @@ fn build_instruction(
         cwd: preset.cwd.clone(),
         config_dir: config_dir.to_path_buf(),
         env: EnvLayers {
-            process_env_file,
+            process_env_files,
             process_env: process.env.clone(),
-            preset_env_file,
+            preset_env_files,
             preset_env: preset.env.clone(),
         },
         // The watchs layers ride AS WRITTEN (the config's vocabulary) —
@@ -296,7 +288,7 @@ fn build_instruction(
         deferred: preset.deferred,
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
         // The PROCESS-level snapshot path, resolved vs the config dir
-        // at load — the `cwd`/`env_file` convention — and carried by
+        // at load — the `cwd`/`env_files` convention — and carried by
         // EVERY preset's instruction: one file per process, whatever
         // the preset count. Unchecked here: a snapshot is runtime
         // data, not config — a missing parent fails the dump (warned),
@@ -317,7 +309,7 @@ fn build_instruction(
     })
 }
 
-/// env_file paths are carried RAW (the spawn path re-expands and
+/// env_files entries are carried RAW (the spawn path re-expands and
 /// re-reads them fresh every attempt) — but a path with no inline
 /// `$VAR` reference is still existence-checked HERE under the
 /// instruction's `cwd` when that cwd is itself declared and `$`-free
@@ -332,34 +324,47 @@ fn build_instruction(
 /// attempt: a missing variable named, or the existing
 /// unreadable-env-file attempt failure. The refusal under a declared
 /// cwd carries the anchor teaching — the words 117's warning stands
-/// beside.
-fn resolve_env_file(
-    path: Option<&Path>,
+/// beside. PER ENTRY, 118's reach: a missing OPTIONAL entry passes
+/// (carried raw, re-judged at the raise — `NotFound` alone is the
+/// excuse); a malformed one fails the load whatever `optional` says.
+fn resolve_env_files(
+    entries: &[crate::config::EnvFile],
     cwd: Option<&Path>,
     config_dir: &Path,
     home: &Path,
-) -> Result<Option<PathBuf>, ConfigError> {
-    let Some(path) = path else {
-        return Ok(None);
-    };
-    let raw = path.to_path_buf();
-    // Uncheckable at load: the path names a variable, or the anchor cwd
-    // is absent (or itself `$VAR`-bearing) — carried raw and unchecked.
-    let anchor = cwd
-        .filter(|cwd| !cwd.to_string_lossy().contains('$'))
-        .map(|cwd| resolve_path(cwd, config_dir, home));
-    let Some(anchor) = anchor else {
-        return Ok(Some(raw));
-    };
-    if path.to_string_lossy().contains('$') {
-        return Ok(Some(raw));
+) -> Result<Vec<crate::config::EnvFile>, ConfigError> {
+    for entry in entries {
+        let path = entry.path();
+        // Uncheckable at load: the path names a variable, or the anchor
+        // cwd is absent (or itself `$VAR`-bearing) — carried raw and
+        // unchecked.
+        let anchor = cwd
+            .filter(|cwd| !cwd.to_string_lossy().contains('$'))
+            .map(|cwd| resolve_path(cwd, config_dir, home));
+        let Some(anchor) = anchor else {
+            continue;
+        };
+        if path.to_string_lossy().contains('$') {
+            continue;
+        }
+        let absolute = resolve_path(path, &anchor, home);
+        match env::read_env_file(&absolute) {
+            Ok(_) => {}
+            // THE ONE EXCUSE: a missing OPTIONAL entry rides raw, its
+            // posture re-judged at the raise.
+            Err(crate::config::EnvFileError::Io {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            }) if entry.optional() => {}
+            Err(err) => {
+                return Err(err).context(EnvFileSnafu {
+                    path: absolute.clone(),
+                    cwd_anchored: true,
+                });
+            }
+        }
     }
-    let absolute = resolve_path(path, &anchor, home);
-    env::read_env_file(&absolute).context(EnvFileSnafu {
-        path: absolute.clone(),
-        cwd_anchored: true,
-    })?;
-    Ok(Some(raw))
+    Ok(entries.to_vec())
 }
 
 /// Tilde-expand, anchor relative paths against the config dir, and

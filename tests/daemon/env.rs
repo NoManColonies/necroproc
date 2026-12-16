@@ -11,7 +11,7 @@ use crate::helpers::*;
 /// THE INLINE EXPANSION, end to end: the config's `$VAR` forms become
 /// exec vocabulary at spawn time. `cwd: $BASE/dir` seats the child in
 /// the RESOLVED directory (its own `cwd` receipt reads the anchored
-/// path), `env_file: $CONF/app.env` loads the file at the EXPANDED
+/// path), `env_files: [$CONF/app.env]` loads the file at the EXPANDED
 /// path (its contribution reaches the child env but could never have
 /// fed its own path), and the WIRE speaks the raw config vocabulary —
 /// the summary's `cwd` is the `$VAR` form, untouched.
@@ -29,7 +29,7 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env:\n      BASE: {}\n    env_file: $CONF/app.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env:\n      BASE: {}\n    env_files: [$CONF/app.env]\n",
             socket.display(),
             base.display()
         ),
@@ -37,7 +37,7 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     .expect("write the temp config");
     let conf_dir_string = dir.join("conf").display().to_string();
 
-    // THE SEQUENTIAL LAW, demonstrated: the process env_file PATH
+    // THE SEQUENTIAL LAW, demonstrated: the process env file PATH
     // expands BEFORE the process env map joins, so its `$CONF` rides
     // the DAEMON env (spawn_daemon's overrides); `cwd` expands LAST,
     // after every layer, so its `$BASE` may stay process-level.
@@ -77,7 +77,7 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE RELATIVE ENV FILE'S ANCHOR, end to end: `env_file: ./.env`
+/// THE RELATIVE ENV FILE'S ANCHOR, end to end: `env_files: [./.env]`
 /// under `cwd: ./work` resolves against the process's own directory —
 /// the file at `work/.env` loads, a DECOY beside the config unheard —
 /// and the watcher watches the RESOLVED path: the work file's edit
@@ -97,7 +97,7 @@ fn a_relative_env_file_resolves_under_the_declared_cwd() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: cwdanchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: ./work\n    env_file: ./.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: cwdanchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: ./work\n    env_files: [./.env]\n",
             socket.display()
         ),
     )
@@ -246,7 +246,7 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
 
 /// THE PRESET'S OWN ENV FEEDS ITS OWN FIELDS, end to end: a preset whose `env` defines the variable its own args
 /// reference resolves it at spawn — the child receives the RESOLVED
-/// text. The preset `env_file` sits beneath the map: its contents feed
+/// text. The preset `env_files` list sits beneath the map: its contents feed
 /// too, and the map outranks them on the shared key. The map's own
 /// values chain SEQUENTIALLY in declaration order (ABC → DEF → GHI).
 /// The wire still speaks the raw `$VAR` forms.
@@ -264,7 +264,7 @@ fn a_preset_env_feeds_its_own_instruction() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        cwd: .\n        env_file: ./dev.env\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        cwd: .\n        env_files: [./dev.env]\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
             socket.display()
         ),
     )
@@ -291,7 +291,7 @@ fn a_preset_env_feeds_its_own_instruction() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE FILE-CHANGE VOICE: the process-level `env_file`
+/// THE FILE-CHANGE VOICE: the process-level `env_files` entry
 /// feeds the running selection — a settled edit restarts IN PLACE,
 /// the fresh raise separator names the cause (`spawn #N
 /// (file-change)`), the fresh attempt RE-READS the file at raise (the
@@ -309,7 +309,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./feeder.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./feeder.env]\n",
             socket.display()
         ),
     )
@@ -353,7 +353,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE UNSELECTED FEEDER (the classification's scope): an env_file feeding only
+/// THE UNSELECTED FEEDER (the classification's scope): an env_files entry feeding only
 /// UNSELECTED presets does NOTHING at edit time — env resolution is
 /// at-spawn, so no restart, the attempt byte-identical — and the
 /// later swap reads the fresh file naturally (a note, not even a
@@ -371,7 +371,7 @@ fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_file: ./prod.env\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_file: ./staging.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./prod.env]\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./staging.env]\n",
             socket.display()
         ),
     )
@@ -437,7 +437,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_file: ./tempo.env\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_files: [./tempo.env]\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )
@@ -525,7 +525,7 @@ fn rapid_env_file_edits_land_one_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./storm.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./storm.env]\n",
             socket.display()
         ),
     )
@@ -558,7 +558,7 @@ fn rapid_env_file_edits_land_one_restart() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE FAILURE POSTURE: a DELETED env_file is not an event the
+/// THE FAILURE POSTURE: a DELETED env file is not an event the
 /// watcher acts on — the running attempt is untouched (the deletion
 /// surfaces only when it matters, at the next raise) — and the next
 /// raise fails through the existing spawn-failure family, the daemon
@@ -574,7 +574,7 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_file: ./gone.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./gone.env]\n",
             socket.display()
         ),
     )
@@ -653,7 +653,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mover\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_file: $ENV_BASE/live.env\n    env:\n      ENV_BASE: {}\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mover\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_files: [$ENV_BASE/live.env]\n    env:\n      ENV_BASE: {}\n",
             socket.display(),
             dir1.display()
         ),

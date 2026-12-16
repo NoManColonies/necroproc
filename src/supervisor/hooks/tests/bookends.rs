@@ -204,11 +204,13 @@ fn the_cleanup_walk_reads_the_selection_layers_and_warns_on_failure() {
 
 #[test]
 fn a_cleanup_prep_failure_warns_one_banner_and_skips() {
-    // The selection's env_file is unreadable: the prep fails — one
+    // The selection's env file is unreadable: the prep fails — one
     // banner, zero hooks, and the CALLER's banish continues (this
     // function returns normally either way).
     let mut selected = instruction();
-    selected.env.process_env_file = Some(std::path::PathBuf::from("/definitely/not/a/place.env"));
+    selected.env.process_env_files = vec![crate::config::EnvFile::Path(std::path::PathBuf::from(
+        "/definitely/not/a/place.env",
+    ))];
     selected.post_cleanup = vec![bookend("echo never")];
     let meta = bare_meta();
     meta.selection.send_replace(Some(selected));

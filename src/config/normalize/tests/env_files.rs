@@ -2,7 +2,9 @@
 //! relative entry is existence-checked at LOAD only under a DECLARED,
 //! `$`-free `cwd` — there, with the anchor teaching in the refusal's
 //! words; undeclared (or `$VAR`-bearing, either field), the entry
-//! rides RAW and unchecked, its absence surfacing at the raise.
+//! rides RAW and unchecked, its absence surfacing at the raise. 119's
+//! list: `optional` excuses a MISSING entry at the gate; a malformed
+//! one fails whatever `optional` says.
 
 use super::*;
 
@@ -31,7 +33,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
             name: "redis".to_string(),
             cmd: Some("redis-server".to_string()),
             cwd: Some(PathBuf::from(".")),
-            env_file: Some(PathBuf::from("./common.env")),
+            env_files: vec![crate::config::EnvFile::Path(PathBuf::from("./common.env"))],
             ..Process::default()
         }],
         ..Config::default()
@@ -49,8 +51,8 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     let instruction =
         &resolved.processes[&ProcessName::new("redis")].presets[&PresetName::new("default")];
     assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("./common.env")),
+        instruction.env.process_env_files[0].path(),
+        Path::new("./common.env"),
         "carried RAW — the spawn path anchors it fresh every attempt"
     );
 
@@ -58,7 +60,7 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     // anchored path named, the anchor teaching riding the words.
     let mut missing = shorthand("api", "node");
     missing.cwd = Some(PathBuf::from("."));
-    missing.env_file = Some(PathBuf::from("./ghosts.env"));
+    missing.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./ghosts.env"))];
     let config = Config {
         processes: vec![missing],
         ..Config::default()
@@ -87,7 +89,9 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     // THE UNDECLARED CWD: carried raw and UNCHECKED — a missing file
     // passes the load; its absence surfaces at the raise.
     let mut undeclared = shorthand("lone", "node");
-    undeclared.env_file = Some(PathBuf::from("./also-ghosts.env"));
+    undeclared.env_files = vec![crate::config::EnvFile::Path(PathBuf::from(
+        "./also-ghosts.env",
+    ))];
     let config = Config {
         processes: vec![undeclared],
         ..Config::default()
@@ -105,15 +109,17 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     let instruction =
         &resolved.processes[&ProcessName::new("lone")].presets[&PresetName::new("default")];
     assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("./also-ghosts.env")),
+        instruction.env.process_env_files[0].path(),
+        Path::new("./also-ghosts.env"),
         "the raw form rides to spawn time, unchecked at load"
     );
 
     // A `$VAR`-BEARING PATH: the variable may legitimately be unset for
     // THIS boot — normalize passes it through unchecked.
     let mut late = shorthand("worker", "worker");
-    late.env_file = Some(PathBuf::from("$NECRO9_CONF/late.env"));
+    late.env_files = vec![crate::config::EnvFile::Path(PathBuf::from(
+        "$NECRO9_CONF/late.env",
+    ))];
     let config = Config {
         processes: vec![late],
         ..Config::default()
@@ -131,8 +137,8 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     let instruction =
         &resolved.processes[&ProcessName::new("worker")].presets[&PresetName::new("default")];
     assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("$NECRO9_CONF/late.env")),
+        instruction.env.process_env_files[0].path(),
+        Path::new("$NECRO9_CONF/late.env"),
         "the raw $VAR form rides to spawn time"
     );
 
@@ -140,7 +146,9 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     // the entry rides unchecked the same way.
     let mut anchored = shorthand("drifter", "node");
     anchored.cwd = Some(PathBuf::from("$NECRO9_APP/work"));
-    anchored.env_file = Some(PathBuf::from("./also-ghosts.env"));
+    anchored.env_files = vec![crate::config::EnvFile::Path(PathBuf::from(
+        "./also-ghosts.env",
+    ))];
     let config = Config {
         processes: vec![anchored],
         ..Config::default()
@@ -158,8 +166,8 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     let instruction =
         &resolved.processes[&ProcessName::new("drifter")].presets[&PresetName::new("default")];
     assert_eq!(
-        instruction.env.process_env_file.as_deref(),
-        Some(Path::new("./also-ghosts.env")),
+        instruction.env.process_env_files[0].path(),
+        Path::new("./also-ghosts.env"),
         "the raw form rides, the anchor unknown at load"
     );
 
@@ -168,7 +176,9 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     // proves the anchor).
     let mut homeform = shorthand("homesigner", "node");
     homeform.cwd = Some(PathBuf::from("~"));
-    homeform.env_file = Some(PathBuf::from("./also-ghosts.env"));
+    homeform.env_files = vec![crate::config::EnvFile::Path(PathBuf::from(
+        "./also-ghosts.env",
+    ))];
     let config = Config {
         processes: vec![homeform],
         ..Config::default()
@@ -190,4 +200,115 @@ fn env_files_are_carried_raw_and_static_paths_are_still_checked_at_load() {
     );
 
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE OPTIONAL AT THE GATE: a missing OPTIONAL entry passes the
+/// load (carried raw, re-judged at the raise), while a MALFORMED one
+/// fails whatever `optional` says.
+#[test]
+fn the_gate_passes_a_missing_optional_entry_and_still_refuses_a_malformed_one() {
+    let dir = std::env::temp_dir().join(format!("necro119-gate-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fake config dir");
+    // The malformed file is PRESENT — its posture is irrelevant.
+    std::fs::write(dir.join("broken.env"), "GOOD=1\nno equals here\n")
+        .expect("write the broken file");
+
+    // THE MISSING OPTIONAL: the load stands, the raw form riding.
+    let mut absent = shorthand("lax", "node");
+    absent.cwd = Some(PathBuf::from("."));
+    absent.env_files = vec![crate::config::EnvFile::Spec {
+        path: PathBuf::from("./ghosts.env"),
+        optional: true,
+    }];
+    let config = Config {
+        processes: vec![absent],
+        ..Config::default()
+    };
+    let resolved = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect("a missing optional entry excuses the load");
+    let instruction =
+        &resolved.processes[&ProcessName::new("lax")].presets[&PresetName::new("default")];
+    assert_eq!(
+        instruction.env.process_env_files[0].path(),
+        Path::new("./ghosts.env"),
+        "the raw form rides, its posture re-judged at the raise"
+    );
+    assert!(
+        instruction.env.process_env_files[0].optional(),
+        "the optional posture rides the entry"
+    );
+
+    // THE MALFORMED OPTIONAL: present but broken — the load refuses
+    // whatever `optional` says.
+    let mut broken = shorthand("hasty", "node");
+    broken.cwd = Some(PathBuf::from("."));
+    broken.env_files = vec![crate::config::EnvFile::Spec {
+        path: PathBuf::from("./broken.env"),
+        optional: true,
+    }];
+    let config = Config {
+        processes: vec![broken],
+        ..Config::default()
+    };
+    let err = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("a malformed file fails whatever optional says");
+    assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
+    assert!(
+        err.to_string().contains("line 2"),
+        "the malformed line is named: {err}"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE REQUIRED ENTRY at the gate: a missing one fails the load
+/// exactly as the old singular field did — the bare path form is one
+/// REQUIRED item (the alias folds into the same shape before the
+/// field is ever seen, serde's arm — pinned at the parse in
+/// `config::env`'s tests).
+#[test]
+fn the_gate_still_refuses_a_missing_required_entry() {
+    let dir = std::env::temp_dir().join(format!("necro119-required-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fake config dir");
+
+    let mut list = shorthand("stern", "node");
+    list.cwd = Some(PathBuf::from("."));
+    list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./ghosts.env"))];
+    let config = Config {
+        processes: vec![list],
+        ..Config::default()
+    };
+    let err = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("a missing required entry fails the load");
+    assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
+    assert!(
+        err.to_string().contains("ghosts.env"),
+        "the path named: {err}"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

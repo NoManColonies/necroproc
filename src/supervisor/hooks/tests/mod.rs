@@ -51,9 +51,9 @@ fn instruction() -> ProcessInstruction {
         cwd: None,
         config_dir: std::env::temp_dir(),
         env: crate::entity::EnvLayers {
-            process_env_file: None,
+            process_env_files: Vec::new(),
             process_env: crate::config::EnvMap::default(),
-            preset_env_file: None,
+            preset_env_files: Vec::new(),
             preset_env: crate::config::EnvMap::default(),
         },
         depends_on: Vec::new(),

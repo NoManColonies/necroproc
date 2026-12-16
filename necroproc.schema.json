@@ -607,6 +607,33 @@
       "description": "`POST /config/discard` success — the pending change was thrown\naway (the FILE ON DISK STAYS AS THE USER WROTE IT; the daemon\nsimply keeps respecting the old config). Empty by design: nothing\nto report.",
       "type": "object"
     },
+    "EnvFile": {
+      "description": "One entry of an `env_files` list — a path, or a `{path, optional}`\nspec. ONE TYPE for the config DTO and the instruction: the entry is\ncarried AS WRITTEN, the way [`crate::entity::WatchLayers`] carries\nits paths. The two shapes co-exist in one list; the bare path form\nis required (`optional` defaulting false):\n\n```yaml\nenv_files:\n  - ./one.env\n  - path: ./two.env\n    optional: true\n```",
+      "anyOf": [
+        {
+          "description": "The shortcut form — a bare path, required (`optional` defaults\nfalse).",
+          "type": "string"
+        },
+        {
+          "description": "The spec form — the path plus its existence posture.",
+          "type": "object",
+          "properties": {
+            "optional": {
+              "description": "`true` excuses a file that DOES NOT EXIST — the walk skips\nto the next entry and the attempt stands. Nothing else is\nexcused: a file present but unreadable, or a malformed one,\nfails whatever this says.",
+              "type": "boolean",
+              "default": false
+            },
+            "path": {
+              "description": "The env file's path — the same vocabulary the old\n`env_file` key spoke (relative, `$VAR` forms, `~`).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      ]
+    },
     "GlyphTheme": {
       "description": "Which glyph set CLI clients decorate their lines with. A\nclient-only presentation vocabulary: the daemon validates the value but\nnever renders with it. Clients layer it per the crate's chain —\n`--nerd-font` flag > `NECROPROC_GLYPHS` env > this setting > `ascii`.",
       "oneOf": [
@@ -684,11 +711,16 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nA RELATIVE path resolves against the hook's effective `cwd`\n(its declared one, else the process's resolved `cwd`, else the\ndaemon's own directory); an absolute or `~` path resolves as\nwritten. The path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "description": "KEY=VALUE env files layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention),\nthe list loading IN ORDER (a later file's value stands over an\nearlier's for one key). Each entry is a path or a\n`{path, optional}` table; `optional: true` excuses a file that\ndoes not exist (nothing else). A RELATIVE path resolves against\nthe hook's effective `cwd` (its declared one, else the\nprocess's resolved `cwd`, else the daemon's own directory); an\nabsolute or `~` path resolves as written. The path's inline\n`$VAR` / `${VAR}` references expand before the file's contents\nload. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:\nthe old `env_file` key still reads — exactly as `env_files`\nwith that path as its one REQUIRED item — but the old key\nbeside the new one refuses the config; write the new key.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
         },
         "failure_mode": {
           "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`postmortem aborted (#N)`), and the remaining hooks never\nspeak. INERT on the pre-spawn walk: its failure law is\ncrash-the-raise — nothing continues past it, so there is\nnothing here to govern. An ok exit never consults; a build\nfailure (the hook never ran) never consults.",
@@ -759,11 +791,16 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention).\nA RELATIVE path resolves against the hook's effective `cwd`\n(its declared one, else the process's resolved `cwd`, else the\ndaemon's own directory); an absolute or `~` path resolves as\nwritten. The path's inline `$VAR` / `${VAR}` references expand before\nthe file's contents load. Shapes THIS hook's execution only.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "description": "KEY=VALUE env files layered beneath this hook's `env` map —\nfile then map, map wins (the main command's own convention),\nthe list loading IN ORDER (a later file's value stands over an\nearlier's for one key). Each entry is a path or a\n`{path, optional}` table; `optional: true` excuses a file that\ndoes not exist (nothing else). A RELATIVE path resolves against\nthe hook's effective `cwd` (its declared one, else the\nprocess's resolved `cwd`, else the daemon's own directory); an\nabsolute or `~` path resolves as written. The path's inline\n`$VAR` / `${VAR}` references expand before the file's contents\nload. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:\nthe old `env_file` key still reads — exactly as `env_files`\nwith that path as its one REQUIRED item — but the old key\nbeside the new one refuses the config; write the new key.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
         },
         "failure_mode": {
           "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`post-cleanup aborted (#N)`), and the remaining hooks never\nspeak — though the ENDING itself is not blockable by its own\ncleanup: the selection clear, the `Banished` write, and the\ndeps release ride after the walk whatever it did. INERT on the\n`before_init` gate: a failure there crashes the birth —\nnothing continues past it, so there is nothing here to govern.",
@@ -1733,11 +1770,16 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against\nTHIS preset's `cwd` (undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path — and the\nanchor resolves at that same moment: a relative file needs the `cwd` resolved\nthere, so a variable the file itself defines refuses (named). The file's VALUES\nexpand too, in LINE order against the layers above it (the same layer's `env` map\njoins after, so a file value referencing a map entry refuses — named, never\nsilently empty). Re-read fresh at every spawn attempt.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "description": "KEY=VALUE env files layered beneath the `env` map, IN ORDER —\nthe list loads at its layer position, each file's contents\njoining the expansion agg as it loads (a later file's value\nstands over an earlier's for one key). Each entry is a path or\na `{path, optional}` table; `optional: true` excuses a file\nthat DOES NOT EXIST — the walk skips to the next entry and the\nattempt stands — and NOTHING ELSE: a file present but\nunreadable, or a malformed one, fails whatever `optional` says.\nA RELATIVE path resolves against THIS preset's `cwd`\n(undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` /\n`${VAR}` references expand BEFORE the file's contents load — a\nfile cannot feed its own path — and the anchor resolves at that\nsame moment: a relative file needs the `cwd` resolved there, so\na variable the file itself defines refuses (named). The files'\nVALUES expand too, in LINE order against the layers above it\n(the same layer's `env` map joins after, so a file value\nreferencing a map entry refuses — named, never silently empty).\nRe-read fresh at every spawn attempt. THE DEPRECATED ALIAS: the\nold `env_file` key still reads — exactly as `env_files` with\nthat path as its one REQUIRED item — but the old key beside the\nnew one refuses the config; write the new key.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
         },
         "name": {
           "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
@@ -1955,11 +1997,16 @@
           "default": {}
         },
         "env_file": {
-          "description": "KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against\nthe process's `cwd` (undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references\nexpand BEFORE the file's contents load — a file cannot feed its own path — and the\nanchor resolves at that same moment: a relative file needs the `cwd` resolved\nthere, so a variable the file itself defines refuses (named). The file's VALUES\nexpand too, in LINE order against the layers above it (the same layer's `env` map\njoins after, so a file value referencing a map entry refuses — named, never\nsilently empty). Re-read fresh at every spawn attempt. Part of the implicit\n`default` preset.",
-          "type": [
-            "string",
-            "null"
-          ]
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "description": "KEY=VALUE env files layered beneath the `env` map, IN ORDER —\nthe list loads at its layer position, each file's contents\njoining the expansion agg as it loads (a later file's value\nstands over an earlier's for one key). Each entry is a path or\na `{path, optional}` table; `optional: true` excuses a file\nthat DOES NOT EXIST — the walk skips to the next entry and the\nattempt stands — and NOTHING ELSE: a file present but\nunreadable, or a malformed one, fails whatever `optional` says.\nA RELATIVE path resolves against the process's `cwd`\n(undeclared, against the daemon's own directory); an absolute\nor `~` path resolves as written. The path's own inline `$VAR` /\n`${VAR}` references expand BEFORE the file's contents load — a\nfile cannot feed its own path — and the anchor resolves at that\nsame moment: a relative file needs the `cwd` resolved there, so\na variable the file itself defines refuses (named). The files'\nVALUES expand too, in LINE order against the layers above it\n(the same layer's `env` map joins after, so a file value\nreferencing a map entry refuses — named, never silently empty).\nRe-read fresh at every spawn attempt. THE DEPRECATED ALIAS: the\nold `env_file` key still reads — exactly as `env_files` with\nthat path as its one REQUIRED item — but the old key beside the\nnew one refuses the config; write the new key. Part of the\nimplicit `default` preset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
         },
         "name": {
           "description": "Unique process identity — clients pin, tail, and dump by it.",

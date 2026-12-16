@@ -65,7 +65,7 @@ fn the_hook_env_layers_under_the_base_rule_map_wins() {
     std::fs::write(dir.join("hook.env"), "FROM_FILE=file\nSHARED=file\n")
         .expect("write the hook env file");
     let mut hook = make_hook("/bin/echo", &[]);
-    hook.env_file = Some(dir.join("hook.env"));
+    hook.env_files = vec![crate::config::EnvFile::Path(dir.join("hook.env"))];
     hook.env.set("FROM_MAP", "map");
     hook.env.set("SHARED", "map");
 
@@ -220,5 +220,66 @@ fn build_hook_updates_pwd_to_the_hook_effective_cwd() {
     assert_eq!(
         built.env.get("PWD").map(String::as_str),
         Some("/repo/sibling")
+    );
+}
+
+#[test]
+fn a_hooks_list_loads_in_order_beneath_its_map() {
+    // THE HOOK'S LIST LAW: the hook's env_files load IN ORDER beneath
+    // the base and the deltas, the map joining last (map wins) — the
+    // later file's value stands over the earlier's for one key.
+    let dir = std::env::temp_dir().join(format!("necro119-hooklist-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(
+        dir.join("one.env"),
+        "SHARED=from-one
+ONLY_ONE=first
+",
+    )
+    .expect("write the first file");
+    std::fs::write(
+        dir.join("two.env"),
+        "SHARED=from-two
+ONLY_TWO=second
+",
+    )
+    .expect("write the second file");
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.env_files = vec![
+        crate::config::EnvFile::Path(dir.join("one.env")),
+        crate::config::EnvFile::Path(dir.join("two.env")),
+    ];
+    hook.env.set("FROM_MAP", "map");
+    hook.env.set("SHARED", "map");
+
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[("NECRO119_DAEMON", "d")]),
+        &BTreeMap::new(),
+        &dir,
+        None,
+        None,
+    )
+    .expect("the hook builds");
+
+    assert_eq!(
+        built.env.get("ONLY_ONE").map(String::as_str),
+        Some("first"),
+        "the earlier file's own key landed"
+    );
+    assert_eq!(
+        built.env.get("ONLY_TWO").map(String::as_str),
+        Some("second"),
+        "the later file's own key landed"
+    );
+    assert_eq!(
+        built.env.get("SHARED").map(String::as_str),
+        Some("map"),
+        "the map joins last — it wins over both files, the later file over the earlier"
     );
 }

@@ -28,12 +28,19 @@ use yaml_serde::Value;
 
 /// THE TABLE: deprecated key → the message that teaches the write.
 /// A new deprecation is one row here — nothing else moves.
-const TABLE: &[(&str, &str)] = &[(
-    "stdout_as_env_bequest",
-    "`stdout_as_env_bequest` is deprecated — write `stdout_piped_to: \
-     env_bequest` instead (the old key's `false` was the default \
-     `screen`)",
-)];
+const TABLE: &[(&str, &str)] = &[
+    (
+        "stdout_as_env_bequest",
+        "`stdout_as_env_bequest` is deprecated — write `stdout_piped_to: \
+         env_bequest` instead (the old key's `false` was the default \
+         `screen`)",
+    ),
+    (
+        "env_file",
+        "`env_file` is deprecated — write `env_files:` with the path as \
+         its one item (a list; each entry a path or `{path, optional}`)",
+    ),
+];
 
 /// THE ABSENCE'S WORDS: the message the second species teaches, one
 /// const. The hazard is the launch directory; the declarations are

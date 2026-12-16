@@ -1,7 +1,9 @@
 //! The per-process file watcher: the
-//! process's `env_file` paths — process-level and across its presets —
-//! join the watched set, and so do its `watchs` paths (process-level ⊕
-//! the SELECTED preset's). One watcher task per HANDLE (the supervision
+//! process's `env_files` entries — process-level and across its
+//! presets — join the watched set, and so do its `watchs` paths
+//! (process-level ⊕ the SELECTED preset's). The layered walk itself
+//! (the resolution the spawn builds) lives in the child [`layers`]
+//! topic (the file law). One watcher task per HANDLE (the supervision
 //! family's shape), classifying every settled change by the restart
 //! classification.
 //!
@@ -23,7 +25,7 @@
 //!   the watch list onto the newly resolved set — for the
 //!   watchs family a field edit is config sync only, the attempt
 //!   untouched.
-//! - TWO FAMILIES, TWO SCOPING LAWS: env_file paths sit watched
+//! - TWO FAMILIES, TWO SCOPING LAWS: env_files entries sit watched
 //!   across ALL presets (env resolution is at-spawn, so the
 //!   classification decides at event time which preset a change
 //!   feeds — and a later swap makes an unselected feeder live);
@@ -57,7 +59,7 @@
 //!   and a process WRITING into its own watched tree restart-loops
 //!   (today's file law has the same exposure; a tree widens it) — the
 //!   docs say so.
-//! - THE CLASSIFICATION, VERBATIM, per family: an env_file
+//! - THE CLASSIFICATION, VERBATIM, per family: an env_files
 //!   change restarts when the file feeds the running attempt's own
 //!   BIRTH instruction (the files it actually read at raise); a
 //!   watchs change restarts when the path is in the SELECTED preset's
@@ -109,7 +111,7 @@
 //!   an event the watcher acts on — the digest gate reads `None` for
 //!   it, so the failure surfaces only when it matters, at the
 //!   next raise, through the existing spawn-failure family (an
-//!   `env_file`'s case) or never (a `watchs` path is no input at
+//!   `env_files` entry's case) or never (a `watchs` path is no input at
 //!   spawn — its absence is just nothing watched). A vanished tree
 //!   root reads `None` the same way; a missing directory at attach
 //!   warns and watches nothing. The watcher never crashes the daemon
@@ -131,13 +133,12 @@ use notify_debouncer_full::Debouncer;
 use notify_debouncer_full::notify::RecursiveMode;
 use tokio::sync::mpsc;
 
-use crate::config::read_env_file;
-use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::supervisor::Grimoire;
-use crate::supervisor::spawn::expand_and_anchor;
-use crate::supervisor::spawn::expand_env_map;
-use crate::supervisor::spawn::expand_field;
+
+mod layers;
+
+use layers::resolved_layers;
 
 /// The debounce window: an edit batch counts as settled after this
 /// much quiet. Editors write in pieces and through rename-over — the
@@ -146,15 +147,20 @@ use crate::supervisor::spawn::expand_field;
 /// ONE restart.
 const DEBOUNCE: Duration = Duration::from_millis(250);
 
-/// One entry of the watched set: its resolved path, and whether that
+/// One entry of the watched set: its resolved path, whether that
 /// path is a DIRECTORY'S ROOT — a tree watched whole (every file under
-/// it, at any depth, no further syntax) rather than a single file.
-/// The set's sort, dedup and the re-derive tick's set-moved guard
-/// compare the kind too.
+/// it, at any depth, no further syntax) rather than a single file —
+/// and whether the entry is an OPTIONAL env file (`optional: true`,
+/// 119): a missing one attaches SILENTLY (its parent directory is
+/// watched as for every file) and its ARRIVAL moves the digest
+/// `None → Some` — one `file-change` restart, the fresh attempt
+/// reading it. The set's sort, dedup and the re-derive tick's
+/// set-moved guard compare the flags too.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Watched {
     path: PathBuf,
     tree: bool,
+    optional: bool,
 }
 
 /// One watched entry a settled batch speaks: the entry, the batch path
@@ -556,6 +562,17 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
     base: &std::path::Path,
 ) {
     for entry in watched {
+        if !entry.tree && entry.optional && !entry.path.exists() {
+            // THE MISSING OPTIONAL: silent — a declared-optional file
+            // absent is the author's intent (no warn per attach, no
+            // warn per raise); the file itself cannot be watched yet,
+            // and its parent directory is (watched as for every
+            // file). Its ARRIVAL is the parent watch's event: the
+            // digest moves `None → Some`, ONE `file-change` restart,
+            // the fresh attempt reading it. Its deletion again is the
+            // failure posture's — no restart.
+            continue;
+        }
         if file_kind_directory_on_disk(entry) {
             // THE GUARD: a FILE-kind entry naming a DIRECTORY on disk
             // would watch nothing usable — notify's flat watch sees no
@@ -706,7 +723,11 @@ fn watch_set(
             resolved_layers(instruction, daemon_env, base)
                 .0
                 .into_iter()
-                .map(|path| Watched { path, tree: false })
+                .map(|(path, optional)| Watched {
+                    path,
+                    tree: false,
+                    optional,
+                })
         })
         .collect();
     drop(view);
@@ -746,210 +767,6 @@ fn selected_watchs(
     resolved_layers(&current, daemon_env, base).1
 }
 
-/// The ONE layered walk — exactly what an attempt's spawn builds and
-/// reads — yielding the env_file paths it would read (in order), the
-/// watchs entries resolved at their layer positions, and the DECLARED
-/// `cwd` resolved the spawn's own way. The process-level watchs expand
-/// against the agg as of the process level (daemon env + the process
-/// layers), preset-level against the completed agg (the preset's own
-/// env feeds its own fields) — the same agg each saw before, at the
-/// same position. The `cwd` resolves LAST, against the fully loaded
-/// env, anchored against the config dir — exactly what
-/// [`crate::supervisor::spawn`]'s spawn plan does; the watchs expand
-/// AFTER it, so a RELATIVE directory probes under the process's
-/// effective working directory (the declared cwd, else the daemon's
-/// own — an undeclared `cwd` is inherited). BEST-EFFORT by the
-/// failure posture: a layer whose path expansion fails (an unset
-/// variable — the watcher never watches a literal `$VAR`) or whose
-/// file cannot be read for the NEXT layer's inputs stops the walk;
-/// the spawn itself fails the same way at raise, and the watcher has
-/// nothing to watch — what the walk loaded is yielded, the cwd
-/// unknown, and a relative directory contributes nothing. A watchs
-/// PATH that fails to expand simply contributes nothing.
-fn resolved_layers(
-    instruction: &ProcessInstruction,
-    daemon_env: &BTreeMap<String, String>,
-    base: &std::path::Path,
-) -> (Vec<PathBuf>, Vec<Watched>, Option<PathBuf>) {
-    let mut agg = daemon_env.clone();
-    let mut env_files = Vec::new();
-    if !resolve_file_layer(
-        instruction.env.process_env_file.as_deref(),
-        instruction.cwd.as_deref(),
-        base,
-        &mut agg,
-        &instruction.config_dir,
-        &mut env_files,
-    ) {
-        return (env_files, Vec::new(), None);
-    }
-    // The process map joins before the preset file's path loads —
-    // the same order the spawn agg walks.
-    if expand_env_map(&instruction.env.process_env, &mut agg).is_err() {
-        return (env_files, Vec::new(), None);
-    }
-    // THE PROCESS SNAPSHOT: the agg as of the process level — what the
-    // process-level watchs expand against (the preset layers join
-    // after, never beneath them).
-    let process_agg = agg.clone();
-    if !resolve_file_layer(
-        instruction.env.preset_env_file.as_deref(),
-        instruction.cwd.as_deref(),
-        base,
-        &mut agg,
-        &instruction.config_dir,
-        &mut env_files,
-    ) {
-        return (env_files, Vec::new(), None);
-    }
-    // The preset map joins last — the highest layer, feeding the
-    // preset-level watchs expansion exactly as it feeds the preset's
-    // own launcher fields. (The env_file yield above is complete
-    // before this joins, so a failing map value changes nothing for
-    // that family.)
-    if expand_env_map(&instruction.env.preset_env, &mut agg).is_err() {
-        return (env_files, Vec::new(), None);
-    }
-    // THE CWD, THE SPAWN'S OWN LAW: declared, it expands against the
-    // fully loaded env and anchors against the config dir — what the
-    // spawn plan does; undeclared, the child inherits, so the
-    // DAEMON'S directory is the effective anchor. Unresolvable: the
-    // spawn fails the same way at raise — unknown here, the declared
-    // staying None.
-    let declared = instruction.cwd.as_deref().and_then(|raw| {
-        expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, &instruction.config_dir).ok()
-    });
-    let effective = declared.clone().unwrap_or_else(|| base.to_path_buf());
-    let mut watchs = Vec::new();
-    expand_watchs(
-        &instruction.watchs.process,
-        &process_agg,
-        &instruction.config_dir,
-        &effective,
-        &mut watchs,
-    );
-    expand_watchs(
-        &instruction.watchs.preset,
-        &agg,
-        &instruction.config_dir,
-        &effective,
-        &mut watchs,
-    );
-    (env_files, watchs, declared)
-}
-
-/// THE ANCHOR — one `watchs` entry, resolved and KINDED: the raw
-/// expands against its layer's agg (an unresolvable `$VAR`
-/// contributes nothing — the watcher never watches a literal `$VAR`).
-/// EVERY RELATIVE entry — file and directory alike — anchors against
-/// THE PROCESS'S EFFECTIVE CWD (`resolve_path`'s lexical law): a
-/// directory there is a TREE rooted at that very path, a file a
-/// watched file at that very path. An ABSOLUTE or `~` entry anchors
-/// against the config dir as today (absolute paths ignore the base,
-/// the tilde finds the home) and takes its kind from the probe on
-/// that path. A file-kind entry that somehow lands on a directory on
-/// disk is the attach's guard, named.
-fn resolve_watch(
-    raw: &std::path::Path,
-    agg: &BTreeMap<String, String>,
-    config_dir: &std::path::Path,
-    cwd: &std::path::Path,
-    into: &mut Vec<Watched>,
-) {
-    let home = crate::util::paths::home_dir();
-    let Ok(expanded) = expand_field("watchs", &raw.to_string_lossy(), agg) else {
-        return;
-    };
-    let expanded = std::path::Path::new(&expanded);
-    // A leading `~` anchors against the home (the tilde's own law) —
-    // not relative, whatever follows it.
-    let relative = !expanded.is_absolute() && !expanded.to_string_lossy().starts_with('~');
-    if relative {
-        // EVERY RELATIVE ENTRY — file and directory alike — anchors
-        // under the process's effective working directory: a
-        // directory there is a tree rooted at that very path, a file
-        // a watched file at that very path. The config dir is not
-        // consulted for a relative watchs path.
-        let rooted = crate::config::anchor_path(expanded, cwd, &home);
-        into.push(Watched {
-            tree: rooted.is_dir(),
-            path: rooted,
-        });
-        return;
-    }
-    let path = crate::config::anchor_path(expanded, config_dir, &home);
-    into.push(Watched {
-        tree: path.is_dir(),
-        path,
-    });
-}
-
-/// The watchs entries of one layer position: each expands and anchors
-/// against the agg as of ITS position — the sequential law — the kind
-/// taken by the cwd probe (a relative DIRECTORY under the process's
-/// effective working directory is a tree). BEST-EFFORT per path: an
-/// unresolvable one contributes nothing (the watcher never watches a
-/// literal `$VAR`).
-fn expand_watchs(
-    raws: &[PathBuf],
-    agg: &BTreeMap<String, String>,
-    config_dir: &std::path::Path,
-    cwd: &std::path::Path,
-    into: &mut Vec<Watched>,
-) {
-    for raw in raws {
-        resolve_watch(raw, agg, config_dir, cwd, into);
-    }
-}
-
-/// One env-FILE layer for WATCH purposes: the path expands and
-/// anchors — the spawn's own seat (`anchor_env_file`): a RELATIVE
-/// path against the instruction's `cwd`
-/// resolved at the file's layer position, else `base` (the daemon's
-/// own, 115's construct-time read); an ABSOLUTE or `~` path never asks
-/// for the cwd — the same resolution the raise builds, so a layer that
-/// would fail there stops the walk here
-/// (collected into `files` even when the read then fails —
-/// the path is still the path), the contents joining the agg for the
-/// later layers. FALSE stops the walk (the later layers would resolve
-/// differently at spawn too — which fails there).
-fn resolve_file_layer(
-    raw: Option<&std::path::Path>,
-    cwd: Option<&std::path::Path>,
-    base: &std::path::Path,
-    agg: &mut BTreeMap<String, String>,
-    config_dir: &std::path::Path,
-    files: &mut Vec<PathBuf>,
-) -> bool {
-    let Some(raw) = raw else {
-        return true;
-    };
-    let Ok(path) = crate::supervisor::spawn::anchor_env_file(
-        "env file",
-        raw,
-        cwd,
-        agg,
-        config_dir,
-        Some(base),
-    ) else {
-        return false;
-    };
-    files.push(path.clone());
-    let Ok(parsed) = read_env_file(&path) else {
-        return false;
-    };
-    // The values expand against the agg as of their own position
-    // (the spawn path's sequential law); a failing value stops the
-    // walk the same way the spawn's raise would fail.
-    for (key, raw_value) in parsed.0 {
-        let Ok(value) = crate::supervisor::spawn::expand_field("env file", &raw_value, agg) else {
-            return false;
-        };
-        agg.insert(key, value);
-    }
-    true
-}
-
 /// THE RESTART CLASSIFICATION, VERBATIM, per family, for one observed
 /// path. THE ENV-FILE
 /// FAMILY: the running attempt's own BIRTH instruction names the files
@@ -983,7 +800,7 @@ fn restart_warranted(
         .clone()
         .map(|birth| resolved_layers(&birth, daemon_env, base).0)
         .unwrap_or_default();
-    if env_files.iter().any(|file| file == path) {
+    if env_files.iter().any(|(file, _)| file == path) {
         return true;
     }
     // The watchs family: the selected preset's current declaration.

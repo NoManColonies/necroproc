@@ -186,7 +186,7 @@ fn per_process_paths_anchor_to_the_declaring_file() {
 
     let home = crate::util::paths::home_dir();
     let loaded =
-        load(&root).expect("the config composes (the undeclared env_file rides unchecked)");
+        load(&root).expect("the config composes (the undeclared env_files entry rides unchecked)");
     let resolved = normalize(loaded, &home).expect("the anchors resolve per file");
 
     // Canonical expectations — the temp dir's symlinked prefix (`/var`

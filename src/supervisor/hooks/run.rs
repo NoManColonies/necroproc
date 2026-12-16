@@ -112,13 +112,14 @@ pub(super) fn settle_ok_hook(
 }
 
 /// The postmortem walk's env prep: daemon ⊕ the dead attempt's four
-/// layers — the SAME merge law as any raise (file path, file contents,
-/// map; process before preset), re-loaded fresh from the selection's
-/// raw layers, each relative file anchored against the instruction's
-/// `cwd` at its own layer position, else `inherited` (the daemon's own
-/// directory) — plus the process's resolved cwd for hook cwd defaults.
-/// A failure here (an unreadable env_file, a bad cwd) is the walk's
-/// own ending: there is nothing left to continue into.
+/// layers — the SAME merge law as any raise (file paths in order, file
+/// contents, map; process before preset), re-loaded fresh from the
+/// selection's raw layers, each relative file anchored against the
+/// instruction's `cwd` at its own layer position, else `inherited`
+/// (the daemon's own directory) — plus the process's resolved cwd for
+/// hook cwd defaults. A failure here (an unreadable env file, a bad
+/// cwd) is the walk's own ending: there is nothing left to continue
+/// into.
 pub(super) fn postmortem_prep(
     instruction: &ProcessInstruction,
     daemon_env: BTreeMap<String, String>,
@@ -136,17 +137,9 @@ pub(super) fn postmortem_prep(
                 inherited,
             )
         };
-    load_env_layer(
-        instruction.env.process_env_file.as_deref(),
-        &mut agg,
-        &env_anchor,
-    )?;
+    load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
     expand_env_map(&instruction.env.process_env, &mut agg)?;
-    load_env_layer(
-        instruction.env.preset_env_file.as_deref(),
-        &mut agg,
-        &env_anchor,
-    )?;
+    load_env_layer(&instruction.env.preset_env_files, &mut agg, &env_anchor)?;
     expand_env_map(&instruction.env.preset_env, &mut agg)?;
     let cwd = instruction
         .cwd

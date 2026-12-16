@@ -18,9 +18,9 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
             cwd: None,
             config_dir: PathBuf::new(),
             env: crate::entity::EnvLayers {
-                process_env_file: None,
+                process_env_files: Vec::new(),
                 process_env: Default::default(),
-                preset_env_file: None,
+                preset_env_files: Vec::new(),
                 preset_env: Default::default(),
             },
             depends_on: Vec::new(),

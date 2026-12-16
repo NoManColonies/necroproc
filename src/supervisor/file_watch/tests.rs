@@ -12,9 +12,9 @@ use notify_debouncer_full::notify::EventKind;
 
 use super::Watched;
 use super::file_kind_directory_on_disk;
+use super::layers::resolve_watch;
 use super::names;
 use super::re_look;
-use super::resolve_watch;
 use super::resolved_layers;
 use super::touched;
 use super::tree_digest;
@@ -62,9 +62,9 @@ fn instruction(
         cwd,
         config_dir: config_dir.to_path_buf(),
         env: crate::entity::EnvLayers {
-            process_env_file: None,
+            process_env_files: Vec::new(),
             process_env: EnvMap::default(),
-            preset_env_file: None,
+            preset_env_files: Vec::new(),
             preset_env: preset_env
                 .iter()
                 .map(|(key, value)| (String::from(*key), String::from(*value)))
@@ -283,14 +283,17 @@ fn a_batch_names_a_tree_by_ancestry_a_file_as_today_and_every_entry_once() {
     let tree = Watched {
         path: root.clone(),
         tree: true,
+        optional: false,
     };
     let second = Watched {
         path: other.clone(),
         tree: true,
+        optional: false,
     };
     let file = Watched {
         path: plain.clone(),
         tree: false,
+        optional: false,
     };
     let watched = [tree.clone(), second.clone(), file.clone()];
 
@@ -364,14 +367,17 @@ async fn a_rescan_notice_re_looks_the_whole_set() {
         Watched {
             path: plain.clone(),
             tree: false,
+            optional: false,
         },
         Watched {
             path: tree_root.clone(),
             tree: true,
+            optional: false,
         },
         Watched {
             path: still.clone(),
             tree: false,
+            optional: false,
         },
     ];
     let mut seen = super::seed(&watched).await;
@@ -534,6 +540,7 @@ fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_con
     let real_directory = Watched {
         path: beside.clone(),
         tree: false,
+        optional: false,
     };
     assert!(
         file_kind_directory_on_disk(&real_directory),
@@ -542,10 +549,48 @@ fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_con
     let real_file = Watched {
         path: beside.join("x.conf"),
         tree: false,
+        optional: false,
     };
     assert!(
         !file_kind_directory_on_disk(&real_file),
         "a real file answers false"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE ONE EXCUSE AT THE WATCH (119): a missing OPTIONAL entry does
+/// not stop the walk — both entries are collected, the later one's
+/// contents joining the agg (the spawn skips the absent file the same
+/// way), and the optional posture rides the pair.
+#[test]
+fn the_watchers_walk_continues_past_a_missing_optional_entry_naming_it() {
+    let dir = temp_tree("optional-walk");
+    std::fs::write(dir.join("real.env"), "FROM_REAL=loaded\n").expect("the real file");
+    let mut instruction = instruction(&dir, Some(PathBuf::from(".")), &[], &[], &[]);
+    instruction.env.process_env_files = vec![
+        crate::config::EnvFile::Spec {
+            path: PathBuf::from("./ghosts.env"),
+            optional: true,
+        },
+        crate::config::EnvFile::Path(PathBuf::from("./real.env")),
+    ];
+    let empty = BTreeMap::new();
+    let (env_files, _, _) = resolved_layers(&instruction, &empty, &dir);
+    assert_eq!(
+        env_files.len(),
+        2,
+        "the walk went on — both entries collected: {env_files:?}"
+    );
+    assert_eq!(
+        env_files[0].0,
+        dir.join("ghosts.env"),
+        "the missing optional's path is still the path: {env_files:?}"
+    );
+    assert!(env_files[0].1, "the optional posture rides the pair");
+    assert_eq!(
+        env_files[1].0,
+        dir.join("real.env"),
+        "the real entry landed"
+    );
+    assert!(!env_files[1].1, "the required entry is required");
 }

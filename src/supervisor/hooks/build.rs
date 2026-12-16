@@ -28,7 +28,7 @@ use crate::supervisor::spawn::field_of_args;
 use crate::supervisor::spawn::load_env_layer;
 
 /// The launcher fields every hook struct shares — the build law's one
-/// input set (`cmd`, `args`, `cwd`, `env_file`, `env`, `timeout`).
+/// input set (`cmd`, `args`, `cwd`, `env_files`, `env`, `timeout`).
 /// [`HookScript`] speaks it with the stdout voices on top;
 /// [`LifecycleHook`] speaks it bare (the book-end walks — plain
 /// scripts only). The build reads exactly these, so one generic body
@@ -37,7 +37,7 @@ pub(super) trait HookFields {
     fn cmd(&self) -> &str;
     fn args(&self) -> &[String];
     fn cwd(&self) -> Option<&Path>;
-    fn env_file(&self) -> Option<&Path>;
+    fn env_files(&self) -> &[crate::config::EnvFile];
     fn env(&self) -> &EnvMap;
     fn timeout(&self) -> Option<Duration>;
 }
@@ -52,8 +52,8 @@ impl HookFields for HookScript {
     fn cwd(&self) -> Option<&Path> {
         self.cwd.as_deref()
     }
-    fn env_file(&self) -> Option<&Path> {
-        self.env_file.as_deref()
+    fn env_files(&self) -> &[crate::config::EnvFile] {
+        &self.env_files
     }
     fn env(&self) -> &EnvMap {
         &self.env
@@ -73,8 +73,8 @@ impl HookFields for LifecycleHook {
     fn cwd(&self) -> Option<&Path> {
         self.cwd.as_deref()
     }
-    fn env_file(&self) -> Option<&Path> {
-        self.env_file.as_deref()
+    fn env_files(&self) -> &[crate::config::EnvFile] {
+        &self.env_files
     }
     fn env(&self) -> &EnvMap {
         &self.env
@@ -122,7 +122,7 @@ pub(super) fn build_hook<H: HookFields>(
     // (resolved lazily, at the file's position); the fallbacks fold
     // into the inherited base.
     let anchor_base = default_cwd.or(inherited);
-    let hook_file = load_env_layer(hook.env_file(), &mut agg, &|raw, env| {
+    let hook_file = load_env_layer(hook.env_files(), &mut agg, &|raw, env| {
         anchor_env_file("env file", raw, hook.cwd(), env, config_dir, anchor_base)
     })?;
     let hook_env = expand_env_map(hook.env(), &mut agg)?;

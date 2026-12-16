@@ -18,7 +18,7 @@ use crate::entity::State;
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
 pub enum SpawnError {
-    /// A configured `env_file` was unreadable or unparseable at attempt
+    /// A configured env file was unreadable or unparseable at attempt
     /// time — env files are re-read fresh on every attempt, so a
     /// file that broke after daemon start fails HERE. Also the file
     /// VALUES' expansion failures (their values expand in line order,

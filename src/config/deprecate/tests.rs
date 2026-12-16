@@ -219,3 +219,45 @@ fn every_taught_form_is_a_declaration_and_a_bare_tilde_is_null() {
     assert!(found[0].message.contains("\"~\""), "{found:?}");
     assert!(found[0].message.contains("$HOME"), "{found:?}");
 }
+
+#[test]
+fn an_env_file_sighting_is_addressed_at_every_level() {
+    // THE ROW: `env_file` is deprecated for `env_files` — one sighting
+    // wherever it sits, addressed by the levels that name it: the
+    // process's own address, the shaped preset level (117's gift),
+    // and the numbered pre-spawn hook.
+    let text = "
+processes:
+  - name: api
+    cwd: .
+    env_file: ./one.env
+    presets:
+      - name: dev
+        cmd: /bin/true
+        cwd: .
+        env_file: ./two.env
+        pre_spawn:
+          - cmd: /bin/true
+            env_file: ./three.env
+";
+    let found = lint(text, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert_eq!(found[0].address, "process 'api'");
+    assert_eq!(found[1].address, "process 'api' preset 'dev'");
+    assert_eq!(
+        found[2].address,
+        "process 'api' preset 'dev' pre-spawn hook #1"
+    );
+    for sighting in &found {
+        assert!(
+            sighting
+                .message
+                .contains("`env_file` is deprecated — write `env_files:`"),
+            "the row teaches the new key: {sighting:?}"
+        );
+        assert!(
+            sighting.message.contains("`{path, optional}`"),
+            "{sighting:?}"
+        );
+    }
+}

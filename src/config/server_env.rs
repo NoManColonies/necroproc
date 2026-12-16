@@ -13,7 +13,7 @@
 //!    [`ServerEnv`] and [`resolve_server`] layers it over the YAML
 //!    `[server]` section, applying defaults, `~` expansion, and config-dir
 //!    anchoring for relative socket paths (same convention as
-//!    `cwd`/`env_file`).
+//!    `cwd`/`env_files`).
 //!
 //! The geometry (`rows`/`cols`) has one more rung at the bottom of the
 //! ladder. A setting no layer claims falls to the auto-exec'er's

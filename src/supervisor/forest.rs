@@ -264,9 +264,9 @@ mod tests {
             cwd: None,
             config_dir: PathBuf::new(),
             env: EnvLayers {
-                process_env_file: None,
+                process_env_files: Vec::new(),
                 process_env: Default::default(),
-                preset_env_file: None,
+                preset_env_files: Vec::new(),
                 preset_env: Default::default(),
             },
             depends_on: depends_on

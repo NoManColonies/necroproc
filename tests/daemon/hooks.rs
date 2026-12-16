@@ -162,7 +162,7 @@ fn a_hook_runs_where_it_is_told_with_its_own_layers() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: placed\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    cwd: {dir_display}/other\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"pwd; echo V=$NECRO10_OWN F=$NECRO10_FROM_FILE\"]\n        cwd: $NECRO10_BASE/sub\n        env:\n          NECRO10_OWN: own-value\n        env_file: ./hook.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: placed\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    cwd: {dir_display}/other\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"pwd; echo V=$NECRO10_OWN F=$NECRO10_FROM_FILE\"]\n        cwd: $NECRO10_BASE/sub\n        env:\n          NECRO10_OWN: own-value\n        env_files: [./hook.env]\n",
             socket.display(),
             dir_display = dir.display()
         ),

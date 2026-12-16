@@ -703,7 +703,7 @@ fn launcher_shorthand_conflicts_with_explicit_presets() {
 
 #[test]
 fn env_layers_are_exempt_from_the_shorthand_conflict() {
-    // env/env_file apply across every preset (the EnvLayers).
+    // env/env_files apply across every preset (the EnvLayers).
     let config = Config {
         processes: vec![Process {
             name: "api".to_string(),

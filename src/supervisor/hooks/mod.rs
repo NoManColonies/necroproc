@@ -68,7 +68,7 @@
 //! any other instruction: the full spawn agg (daemon ⊕ the walk's
 //! four expanded env maps — the raise's plan for pre-spawn, freshly
 //! re-loaded from the dead attempt's selection for postmortem) ⊕ the
-//! deltas so far ⊕ hook `env_file` ⊕ hook `env` (file then map, map
+//! deltas so far ⊕ hook `env_files` ⊕ hook `env` (file then map, map
 //! wins — the main command's own convention), built by exactly the
 //! env merge law ([`super::spawn`]'s layer loaders); its launcher
 //! fields expand last against that same agg.

@@ -1,12 +1,14 @@
 //! Process env resolution: the `env` map (declaration-order pairs —
-//! the sequential expansion's surface), env_file parsing, and the pure
-//! layer merge. The env_files themselves are re-read fresh at EVERY
-//! spawn attempt (the spawn path reads them, then calls
+//! the sequential expansion's surface), env_file parsing, the
+//! `env_files` entry (a path or a `{path, optional}` spec), and the
+//! pure layer merge. The env_files themselves are re-read fresh at
+//! EVERY spawn attempt (the spawn path reads them, then calls
 //! [`resolve_env`]); this module keeps the parsing and merging split as
 //! pure functions — unit-testable without disk or process env.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::path::PathBuf;
 
 use schemars::Schema;
 use schemars::SchemaGenerator;
@@ -115,16 +117,113 @@ pub fn schema_env_map(_gen: &mut SchemaGenerator) -> Schema {
     .expect("the env map leaf is a literal schema")
 }
 
+/// One entry of an `env_files` list — a path, or a `{path, optional}`
+/// spec. ONE TYPE for the config DTO and the instruction: the entry is
+/// carried AS WRITTEN, the way [`crate::entity::WatchLayers`] carries
+/// its paths. The two shapes co-exist in one list; the bare path form
+/// is required (`optional` defaulting false):
+///
+/// ```yaml
+/// env_files:
+///   - ./one.env
+///   - path: ./two.env
+///     optional: true
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(untagged)]
+pub enum EnvFile {
+    /// The shortcut form — a bare path, required (`optional` defaults
+    /// false).
+    Path(PathBuf),
+    /// The spec form — the path plus its existence posture.
+    Spec {
+        /// The env file's path — the same vocabulary the old
+        /// `env_file` key spoke (relative, `$VAR` forms, `~`).
+        path: PathBuf,
+        /// `true` excuses a file that DOES NOT EXIST — the walk skips
+        /// to the next entry and the attempt stands. Nothing else is
+        /// excused: a file present but unreadable, or a malformed one,
+        /// fails whatever this says.
+        #[serde(default)]
+        optional: bool,
+    },
+}
+
+impl EnvFile {
+    /// The entry's path, either shape.
+    pub fn path(&self) -> &Path {
+        match self {
+            EnvFile::Path(path) => path.as_path(),
+            EnvFile::Spec { path, .. } => path.as_path(),
+        }
+    }
+
+    /// Whether the entry excuses a MISSING file — `optional: true`;
+    /// the bare path form is required, the default.
+    pub fn optional(&self) -> bool {
+        match self {
+            EnvFile::Path(_) => false,
+            EnvFile::Spec { optional, .. } => *optional,
+        }
+    }
+}
+
+/// The `env_files` field's deserializer: a sequence is the list; a
+/// BARE entry (the old field's whole vocabulary — a path; and,
+/// symmetrically, a `{path, optional}` table) reads as ONE item. The
+/// deprecated `env_file` alias rides the same attribute line, so the
+/// old key folds into a one-item list before the field is ever seen.
+pub fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<EnvFile>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct Visitor;
+
+    impl<'de> serde::de::Visitor<'de> for Visitor {
+        type Value = Vec<EnvFile>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a list of env file entries (a path or a {path, optional} table)")
+        }
+
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut access: A,
+        ) -> Result<Vec<EnvFile>, A::Error> {
+            let mut entries = Vec::new();
+            while let Some(entry) = access.next_element::<EnvFile>()? {
+                entries.push(entry);
+            }
+            Ok(entries)
+        }
+
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<Vec<EnvFile>, E> {
+            Ok(vec![EnvFile::Path(PathBuf::from(value))])
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            access: A,
+        ) -> Result<Vec<EnvFile>, A::Error> {
+            let entry = EnvFile::deserialize(serde::de::value::MapAccessDeserializer::new(access))?;
+            Ok(vec![entry])
+        }
+    }
+
+    deserializer.deserialize_any(Visitor)
+}
+
 /// The four env layers with the file layers already parsed — exactly what
 /// [`resolve_env`] merges. Built fresh at every spawn attempt; never cached.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParsedEnvLayers {
-    /// Process `env_file`, parsed.
+    /// The process `env_files` list, parsed and merged in order
+    /// (a later file's value stands over an earlier's for one key).
     pub process_file: BTreeMap<String, String>,
     /// Process `env` map — the values already EXPANDED (the spawn
     /// path's sequential pass resolved them before merging).
     pub process_env: BTreeMap<String, String>,
-    /// Preset `env_file`, parsed.
+    /// The preset `env_files` list, parsed and merged in order.
     pub preset_file: BTreeMap<String, String>,
     /// Preset `env` map — the values already EXPANDED.
     pub preset_env: BTreeMap<String, String>,
@@ -135,8 +234,17 @@ pub struct ParsedEnvLayers {
 /// number, an unreadable file by its OS words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvFileError {
-    /// The file could not be read from disk.
-    Io(String),
+    /// The file could not be read from disk. The KIND is the OS's own
+    /// (`NotFound` is the one `optional` excuses — the missing-file
+    /// posture; a permission error or a directory in the file's place
+    /// speaks its own kind and never excuses). The message is boxed:
+    /// the SIZE lesson (118's) — a bare `String` here pushed
+    /// `ConfigError` over clippy's `result_large_err` threshold
+    /// crate-wide.
+    Io {
+        kind: std::io::ErrorKind,
+        message: Box<str>,
+    },
     /// A line the grammar cannot speak, named by its 1-based number.
     Malformed { line: usize, text: String },
 }
@@ -144,7 +252,7 @@ pub enum EnvFileError {
 impl std::fmt::Display for EnvFileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Io(message) => write!(f, "could not be read: {message}"),
+            Self::Io { message, .. } => write!(f, "could not be read: {message}"),
             Self::Malformed { line, text } => {
                 write!(f, "line {line} is not KEY=VALUE: `{text}`")
             }
@@ -253,16 +361,19 @@ fn decode_escapes(inner: &str) -> String {
 /// in line order: the caller (the sequential expansion) gives them
 /// their meaning.
 pub fn read_env_file(path: &Path) -> Result<EnvMap, EnvFileError> {
-    let text = std::fs::read_to_string(path).map_err(|err| EnvFileError::Io(err.to_string()))?;
+    let text = std::fs::read_to_string(path).map_err(|err| EnvFileError::Io {
+        kind: err.kind(),
+        message: err.to_string().into(),
+    })?;
     parse_env_file(&text)
 }
 
 /// Merge the env layers per-key, lowest → highest precedence:
 ///
 /// 1. the daemon's inherited environment (base layer)
-/// 2. process `env_file`
+/// 2. process `env_files`
 /// 3. process `env` map
-/// 4. preset `env_file`
+/// 4. preset `env_files`
 /// 5. preset `env` map
 ///
 /// Pure — the spawn path calls this per attempt with freshly parsed files.
@@ -439,5 +550,151 @@ EQ==inside=
         let daemon = BTreeMap::from([("PATH".to_string(), "/usr/bin".to_string())]);
         let env = resolve_env(&ParsedEnvLayers::default(), &daemon);
         assert_eq!(env, daemon);
+    }
+
+    // ---- the env_files entry (119) ----
+
+    #[test]
+    fn an_entry_reads_as_a_path_or_a_spec() {
+        // THE SHORTCUT FORM: a bare path.
+        let entry: EnvFile = yaml_serde::from_str("./one.env").expect("the path form parses");
+        assert_eq!(entry.path(), Path::new("./one.env"));
+        assert!(!entry.optional(), "the bare path form is required");
+
+        // THE SPEC FORM: the `{path, optional}` table.
+        let entry: EnvFile = yaml_serde::from_str("{path: ./two.env, optional: true}")
+            .expect("the spec form parses");
+        assert_eq!(entry.path(), Path::new("./two.env"));
+        assert!(entry.optional(), "the spec carries the flag");
+
+        // An entry that is NEITHER — a number, a bool — speaks the
+        // untagged enum's generic words.
+        let err = yaml_serde::from_str::<EnvFile>("7").expect_err("a number is no entry");
+        assert!(
+            err.to_string().contains("untagged enum"),
+            "the generic shape words: {err}"
+        );
+    }
+
+    #[test]
+    fn optional_defaults_false() {
+        // The spec form without the flag: required, like the bare path.
+        let entry: EnvFile =
+            yaml_serde::from_str("{path: ./three.env}").expect("the spec parses bare");
+        assert_eq!(entry.path(), Path::new("./three.env"));
+        assert!(!entry.optional(), "`optional` defaults false");
+    }
+
+    #[test]
+    fn one_or_many_reads_a_bare_entry_or_a_list() {
+        // A BARE PATH under the field reads as one item — through a
+        // Process parse, the field's own deserializer.
+        let text = "name: api\ncmd: /bin/true\ncwd: .\nenv_files: ./one.env\n";
+        let process: super::super::Process =
+            yaml_serde::from_str(text).expect("the bare path reads as one item");
+        assert_eq!(process.env_files.len(), 1);
+        assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
+
+        // A BARE TABLE reads as one item too — symmetric with the
+        // alias (the same visitor).
+        let text =
+            "name: api\ncmd: /bin/true\ncwd: .\nenv_files: {path: ./two.env, optional: true}\n";
+        let process: super::super::Process =
+            yaml_serde::from_str(text).expect("the bare table reads as one item");
+        assert_eq!(process.env_files.len(), 1);
+        assert!(process.env_files[0].optional());
+
+        // A SEQUENCE is the list — both shapes co-exist in one list.
+        let text = "\
+name: api
+cmd: /bin/true
+cwd: .
+env_files:
+  - ./one.env
+  - path: ./two.env
+    optional: true
+  - {path: ./three.env}
+";
+        let process: super::super::Process = yaml_serde::from_str(text).expect("the list parses");
+        assert_eq!(process.env_files.len(), 3);
+        assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
+        assert!(process.env_files[1].optional());
+        assert!(!process.env_files[2].optional());
+    }
+
+    #[test]
+    fn the_alias_folds_into_a_one_item_list() {
+        // `env_file: x.env` through a Process parse reads EXACTLY as
+        // `env_files: [x.env]` — one REQUIRED entry.
+        let text = "\
+name: api
+cmd: /bin/true
+cwd: .
+env_file: ./x.env
+";
+        let process: super::super::Process = yaml_serde::from_str(text).expect("the alias parses");
+        assert_eq!(process.env_files.len(), 1, "one item");
+        assert_eq!(process.env_files[0].path(), Path::new("./x.env"));
+        assert!(
+            !process.env_files[0].optional(),
+            "the alias is one REQUIRED entry"
+        );
+    }
+
+    #[test]
+    fn the_alias_beside_the_list_refuses_the_parse() {
+        // Both keys on one struct refuse — the alias shares its
+        // field's slot in the derived reader, so the co-existence is
+        // serde's own duplicate-field error, named by the file's
+        // parse.
+        let text = "\
+name: api
+cmd: /bin/true
+cwd: .
+env_file: ./old.env
+env_files: [./new.env]
+";
+        let err = yaml_serde::from_str::<super::super::Process>(text)
+            .expect_err("the co-existence refuses");
+        assert!(
+            err.to_string().contains("duplicate field"),
+            "serde's own refusal: {err}"
+        );
+        assert!(
+            err.to_string().contains("env_files"),
+            "the field named: {err}"
+        );
+    }
+
+    #[test]
+    fn a_missing_file_and_an_unreadable_one_speak_different_kinds() {
+        let dir = std::env::temp_dir().join(format!("necro119-kinds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+
+        // A MISSING file: `NotFound` — the one kind `optional` excuses.
+        let err = read_env_file(&dir.join("ghosts.env")).expect_err("missing file");
+        match &err {
+            EnvFileError::Io { kind, .. } => {
+                assert_eq!(*kind, std::io::ErrorKind::NotFound, "{err:?}");
+            }
+            other => panic!("a missing file speaks Io: {other:?}"),
+        }
+
+        // A DIRECTORY in the file's place: present, but unreadable —
+        // its OWN kind, never excused. The Display keeps its word for
+        // word.
+        let err = read_env_file(&dir).expect_err("a directory is unreadable");
+        match &err {
+            EnvFileError::Io { kind, .. } => {
+                assert_eq!(*kind, std::io::ErrorKind::IsADirectory, "{err:?}");
+            }
+            other => panic!("a directory speaks Io: {other:?}"),
+        }
+        assert!(
+            err.to_string().starts_with("could not be read:"),
+            "the Display word for word: {err}"
+        );
+
+        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
     }
 }

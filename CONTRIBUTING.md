@@ -133,9 +133,9 @@ plus the split key:
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_file`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
+  `args`, `env`, `env_files`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, and
-  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_file`/
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/
   `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time.
   A `cwd` (the process's, or a preset's own) may ride the tilde —
   written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
@@ -152,12 +152,12 @@ plus the split key:
   them back): process-level they ARE the implicit `default` preset's
   prose; beside explicit `presets` they refuse (the same shorthand
   law as `cmd`), each preset carrying its own. Every
-  `env_file` path a process declares — process-level and across its
-  presets — is WATCHED (resolved to its expanded form — a RELATIVE
-  path anchored under the process's `cwd` at the path's own layer
-  position, else the daemon's own directory; an absolute or `~` path
-  as written — never a literal
-  `$VAR`): a settled edit to a file feeding the selected preset of a
+  `env_files` entry a process declares — process-level and across its
+  presets, required or `optional` — is WATCHED (resolved to its
+  expanded form — a RELATIVE path anchored under the process's `cwd`
+  at the entry's own layer position, else the daemon's own directory;
+  an absolute or `~` path as written — never a literal `$VAR`): a
+  settled edit to a file feeding the selected preset of a
   running process restarts it in place (`spawn #N (file-change)`, the
   fresh attempt re-reads the file at raise; rapid edits land one
   restart), while a file feeding only unselected presets does nothing
@@ -192,10 +192,12 @@ plus the split key:
   `{cmd, args}` (a hook needing shell context invokes the shell
   itself — the daemon never wraps, never sources), with its own
   optional `cwd` (absent: the process's resolved cwd), `env`,
-  `env_file` (its layers shape the hook's execution only; a RELATIVE
-  path anchors against the hook's EFFECTIVE `cwd` — its declared one,
-  else the process's resolved `cwd`, else the daemon's own directory),
-  and
+  `env_files` (the list loads in order, its layers shaping the hook's
+  execution only; each entry a path or a `{path, optional}` table —
+  `optional: true` excuses a file that does not exist, nothing else;
+  a RELATIVE path anchors against the hook's EFFECTIVE `cwd` — its
+  declared one, else the process's resolved `cwd`, else the daemon's
+  own directory), and
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
   A hook with `stdout_as_env_bequest: true` declares its stdout the
@@ -206,7 +208,7 @@ plus the split key:
   layers stand beneath; the delta rides on top; no deltas: the base
   rule untouched). Every hook's own fields go through the same env
   expansion process as any other instruction — the full layered agg,
-  its own `env`/`env_file` joining last. Unflagged hooks echo both
+  its own `env`/`env_files` joining last. Unflagged hooks echo both
   channels and parse nothing. Any hook failure — non-zero exit,
   the script refusing to spawn, its timeout — crashes the WHOLE raise
   as `pre_spawn_failed`, revivable (a revive re-walks the hooks).
@@ -227,24 +229,29 @@ plus the split key:
   snapshot dump — so a `snapshot_file` capture carries the walk's
   lines.
   The launcher fields expand inline env references: `cmd`, every `args`
-  element, `cwd`, and every `env_file` path may carry `$VAR` / `${VAR}`
+  element, `cwd`, and every `env_files` entry path may carry `$VAR` / `${VAR}`
   (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against
   the LAYERED env — the daemon's env, then each env layer (file
   contents, then hardcoded maps; process level before preset level)
-  joining as it loads, so a preset's own `env` and `env_file` feed that
+  joining as it loads, so a preset's own `env` and `env_files` feed that
   preset's own fields. The tilde rides `cwd` too: written QUOTED
   (`cwd: "~"`; a bare `~` is YAML's null) it expands against the home
-  directory, with `$HOME` its twin expanding like any `$VAR`. A file's
-  path expands before its contents load —
-  a file cannot feed its own path — and a RELATIVE path anchors
-  against the process's `cwd`, resolved at the path's own layer
+  directory, with `$HOME` its twin expanding like any `$VAR`. The
+  `env_files` list loads IN ORDER at its layer position — each
+  entry's path expands before its contents load (a file cannot feed
+  its own path), a later file's value standing over an earlier's for
+  one key; each entry is a path or a `{path, optional}` table,
+  `optional: true` excusing a MISSING file (nothing else — a file
+  present but unreadable, or a malformed one, fails whatever
+  `optional` says). A RELATIVE path anchors
+  against the process's `cwd`, resolved at the entry's own layer
   position (before the file loads): a `cwd` naming a variable only
   the file (or a later layer) defines refuses the attempt, the
   variable named; an absolute or `~` path never asks for the `cwd`;
   an UNDECLARED `cwd` anchors against the daemon's own directory —
-  `cwd: .` keeps the file beside the config. The file's VALUES expand in
-  LINE order against the layers above it (a reference to the same
-  layer's `env` map refuses: the map joins after the file). An
+  `cwd: .` keeps the file beside the config. The files' VALUES expand in
+  LINE order against the layers above them (a reference to the same
+  layer's `env` map refuses: the map joins after the files). An
   undefined variable fails the attempt with the variable named — no
   empty expansions, no pass-throughs; a restart re-runs the
   expansion. The env maps expand too: each value resolves SEQUENTIALLY
@@ -279,7 +286,7 @@ plus the split key:
   and included. The laws the split obeys: a process's relative paths
   (`cwd`, `watchs`, `snapshot_file`) anchor against its
   OWN file's dir (the `watchs` paths excepted — they anchor against
-  the process's `cwd`, else the daemon's own; the `env_file` paths
+  the process's `cwd`, else the daemon's own; the `env_files` entries
   excepted too — a relative one follows the `cwd`, itself anchored to
   the declaring file, an undeclared `cwd` anchoring at the daemon's
   own directory), so splitting a file
@@ -317,7 +324,7 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_file`) in the running preset restarts it
+`args`, `env`, `env_files`) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace
@@ -336,7 +343,11 @@ faces, never refusing. The cwd-less teaching names the hazard (the
 child inherits the daemon's own directory, wherever necroproc was
 launched) and suggests the declarations: `.` for a process anchored
 to its config's directory, `"~"` (quoted) or `$HOME` for one that
-does not care where it runs.
+does not care where it runs. The deprecated-key table's row:
+`env_file` is deprecated — write `env_files:` with the path as its
+one item (a list; each entry a path or `{path, optional}`); the
+old key beside the new one refuses the config (the alias shares
+its field's slot, serde's own `duplicate field` words).
 
 A preset's `check` is its readiness test: the spawn gate holds the
 dependents until every dep is `alive` AND its check has passed — up is

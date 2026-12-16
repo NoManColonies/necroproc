@@ -118,6 +118,45 @@ fn config_verify_speaks_the_broken_verdict_verbatim() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE CO-EXISTENCE REFUSAL, end to end: `env_file` beside
+/// `env_files` on one process — the alias shares its field's slot,
+/// so the parse refuses with serde's own `duplicate field` words.
+/// The broken-verdict face carries them, exit non-zero.
+#[test]
+fn env_file_beside_env_files_refuses_at_config_verify() {
+    let (dir, socket, config) = config_verb_world("dup-env");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The break: both keys on the runner.
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace(
+        "  - name: runner\n    cmd: ",
+        "  - name: runner\n    env_files: [./one.env]\n    env_file: ./two.env\n    cmd: ",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "error");
+
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(!output.status.success(), "{:?}", output.status);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("duplicate field"),
+        "serde's own refusal, verbatim: {stderr}"
+    );
+    assert!(stderr.contains("env_files"), "the field named: {stderr}");
+    // The daemon's ledger holds the same verdict (the event's words).
+    let message = pending["pending"]["message"].as_str().expect("the verdict");
+    assert!(message.contains("duplicate field"), "{message}");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// `config verify` with NO daemon: the file alone is judged by the
 /// boot pipeline — a valid file is the clean face (exit 0), a broken
 /// file speaks its verdict and exits non-zero. Nothing summoned.

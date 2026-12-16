@@ -78,19 +78,24 @@ pub enum HookFailureMode {
 /// preset's own env feeds its own preset's fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvLayers {
-    /// KEY=VALUE file at process level — AS WRITTEN in the config
+    /// KEY=VALUE files at process level — AS WRITTEN in the config
     /// (relative and `$VAR` forms intact), re-expanded + re-read fresh
-    /// at every spawn. Its path expands against the daemon env only —
-    /// the first layer to load.
-    pub process_env_file: Option<PathBuf>,
+    /// at every spawn. Each entry's PATH expands against the daemon env
+    /// only — the first layer to load — the list loading IN ORDER,
+    /// each file's values joining the agg as it loads (a later file's
+    /// value stands over an earlier's for one key). Each entry carries
+    /// its own `optional` posture (119).
+    pub process_env_files: Vec<crate::config::EnvFile>,
     /// Hardcoded process-level env — the layer that outranks the
-    /// process file. Its values expand SEQUENTIALLY in declaration
+    /// process files. Its values expand SEQUENTIALLY in declaration
     /// order as the layer joins the agg.
     pub process_env: EnvMap,
-    /// KEY=VALUE file at preset level — AS WRITTEN, re-expanded +
-    /// re-read fresh at every spawn. Its path expands against
-    /// everything beneath it (daemon + process layers).
-    pub preset_env_file: Option<PathBuf>,
+    /// KEY=VALUE files at preset level — AS WRITTEN, re-expanded +
+    /// re-read fresh at every spawn. Each entry's path expands against
+    /// everything beneath it (daemon + process layers), the list
+    /// loading IN ORDER at its own position. Each entry carries its
+    /// own `optional` posture (119).
+    pub preset_env_files: Vec<crate::config::EnvFile>,
     /// Hardcoded preset-level env — highest precedence of all layers,
     /// and the last to join the expansion agg: a preset's own env
     /// feeds that preset's launcher fields. Its values expand
@@ -128,14 +133,26 @@ pub struct HookScript {
     /// resolves against the hook's EFFECTIVE cwd — this directory,
     /// else the process's resolved `cwd`, else the daemon's own.
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath this hook's `env` map —
-    /// file then map, map wins (the main command's own convention).
-    /// A RELATIVE path resolves against the hook's effective `cwd`
-    /// (its declared one, else the process's resolved `cwd`, else the
-    /// daemon's own directory); an absolute or `~` path resolves as
-    /// written. The path's inline `$VAR` / `${VAR}` references expand before
-    /// the file's contents load. Shapes THIS hook's execution only.
-    pub env_file: Option<PathBuf>,
+    /// KEY=VALUE env files layered beneath this hook's `env` map —
+    /// file then map, map wins (the main command's own convention),
+    /// the list loading IN ORDER (a later file's value stands over an
+    /// earlier's for one key). Each entry is a path or a
+    /// `{path, optional}` table; `optional: true` excuses a file that
+    /// does not exist (nothing else). A RELATIVE path resolves against
+    /// the hook's effective `cwd` (its declared one, else the
+    /// process's resolved `cwd`, else the daemon's own directory); an
+    /// absolute or `~` path resolves as written. The path's inline
+    /// `$VAR` / `${VAR}` references expand before the file's contents
+    /// load. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:
+    /// the old `env_file` key still reads — exactly as `env_files`
+    /// with that path as its one REQUIRED item — but the old key
+    /// beside the new one refuses the config; write the new key.
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    pub env_files: Vec<crate::config::EnvFile>,
     /// Hardcoded env vars for this hook — its highest-precedence layer,
     /// values expanding SEQUENTIALLY in declaration order (shell-style).
     /// Shapes this hook's execution only; the process's and presets'
@@ -196,7 +213,12 @@ struct HookScriptRaw {
     #[serde(default)]
     args: Vec<String>,
     cwd: Option<PathBuf>,
-    env_file: Option<PathBuf>,
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    env_files: Vec<crate::config::EnvFile>,
     #[serde(default)]
     env: EnvMap,
     #[serde(default, deserialize_with = "crate::entity::duration::deserialize_opt")]
@@ -246,7 +268,7 @@ impl<'de> Deserialize<'de> for HookScript {
             cmd: raw.cmd,
             args: raw.args,
             cwd: raw.cwd,
-            env_file: raw.env_file,
+            env_files: raw.env_files,
             env: raw.env,
             timeout: raw.timeout,
             stdout_piped_to,
@@ -288,14 +310,26 @@ pub struct LifecycleHook {
     /// resolves against the hook's EFFECTIVE cwd — this directory,
     /// else the process's resolved `cwd`, else the daemon's own.
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath this hook's `env` map —
-    /// file then map, map wins (the main command's own convention).
-    /// A RELATIVE path resolves against the hook's effective `cwd`
-    /// (its declared one, else the process's resolved `cwd`, else the
-    /// daemon's own directory); an absolute or `~` path resolves as
-    /// written. The path's inline `$VAR` / `${VAR}` references expand before
-    /// the file's contents load. Shapes THIS hook's execution only.
-    pub env_file: Option<PathBuf>,
+    /// KEY=VALUE env files layered beneath this hook's `env` map —
+    /// file then map, map wins (the main command's own convention),
+    /// the list loading IN ORDER (a later file's value stands over an
+    /// earlier's for one key). Each entry is a path or a
+    /// `{path, optional}` table; `optional: true` excuses a file that
+    /// does not exist (nothing else). A RELATIVE path resolves against
+    /// the hook's effective `cwd` (its declared one, else the
+    /// process's resolved `cwd`, else the daemon's own directory); an
+    /// absolute or `~` path resolves as written. The path's inline
+    /// `$VAR` / `${VAR}` references expand before the file's contents
+    /// load. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:
+    /// the old `env_file` key still reads — exactly as `env_files`
+    /// with that path as its one REQUIRED item — but the old key
+    /// beside the new one refuses the config; write the new key.
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    pub env_files: Vec<crate::config::EnvFile>,
     /// Hardcoded env vars for this hook — its highest-precedence layer,
     /// values expanding SEQUENTIALLY in declaration order (shell-style).
     /// Shapes this hook's execution only; the process's and presets'

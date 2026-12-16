@@ -7,7 +7,9 @@
 
 mod compose;
 mod deprecate;
-mod env;
+// `pub(crate)`: the serde attribute paths on `entity::instruction`'s
+// hook structs (`crate::config::env::one_or_many`) resolve through it.
+pub(crate) mod env;
 mod expand;
 mod normalize;
 mod server_env;
@@ -16,6 +18,7 @@ pub use compose::Loaded;
 pub use compose::load;
 pub use compose::parse_loaded;
 pub use deprecate::Deprecation;
+pub use env::EnvFile;
 pub use env::EnvFileError;
 pub use env::EnvMap;
 pub use env::ParsedEnvLayers;
@@ -99,7 +102,7 @@ pub use client::resolve_client_target;
 /// The absolute directory a config path resolves against: the
 /// file's parent — `.` when the path is bare — lexically absolutized.
 /// The anchor for every relative path in the config (`socket`, `cwd`,
-/// `env_file`) AND for the client's socket layering, so both sides
+/// `env_files`) AND for the client's socket layering, so both sides
 /// anchor identically.
 pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
     let parent = path
@@ -308,11 +311,13 @@ pub fn schema_json() -> String {
             defs.insert(name.to_string(), value);
         }
 
-        // THE DEPRECATED ALIAS, DOCUMENTED: `stdout_as_env_bequest`
-        // still reads (translated to `stdout_piped_to`), so the schema
-        // must still list it — deprecated-in-favor, the description
-        // pointing at the new key — or every editor flags an honest
-        // old key as unknown.
+        // THE DEPRECATED ALIASES, DOCUMENTED: the old keys still read
+        // (translated to their new spellings), so the schema must
+        // still list them — deprecated-in-favor, the descriptions
+        // pointing at the new keys — or every editor flags an honest
+        // old key as unknown. `stdout_as_env_bequest` is HookScript's
+        // own; `env_file` is the alias on all four structs that carry
+        // `env_files` — one loop, the precedent generalized.
         if let Some(hook) = defs
             .get_mut("HookScript")
             .and_then(|hook| hook.as_object_mut())
@@ -327,6 +332,21 @@ pub fn schema_json() -> String {
                     "description": "Deprecated alias: reads exactly as `stdout_piped_to: env_bequest` (false as `screen`). Write the new key — the old key beside it refuses the config.",
                 }),
             );
+        }
+        for name in ["Process", "Preset", "HookScript", "LifecycleHook"] {
+            if let Some(def) = defs.get_mut(name).and_then(|def| def.as_object_mut())
+                && let Some(props) = def
+                    .get_mut("properties")
+                    .and_then(|props| props.as_object_mut())
+            {
+                props.insert(
+                    String::from("env_file"),
+                    serde_json::json!({
+                        "deprecated": true,
+                        "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+                    }),
+                );
+            }
         }
     }
     let mut json =
@@ -508,17 +528,35 @@ pub struct Process {
     /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null). Part of the
     /// implicit `default` preset.
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against
-    /// the process's `cwd` (undeclared, against the daemon's own directory); an absolute
-    /// or `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references
-    /// expand BEFORE the file's contents load — a file cannot feed its own path — and the
-    /// anchor resolves at that same moment: a relative file needs the `cwd` resolved
-    /// there, so a variable the file itself defines refuses (named). The file's VALUES
-    /// expand too, in LINE order against the layers above it (the same layer's `env` map
-    /// joins after, so a file value referencing a map entry refuses — named, never
-    /// silently empty). Re-read fresh at every spawn attempt. Part of the implicit
-    /// `default` preset.
-    pub env_file: Option<PathBuf>,
+    /// KEY=VALUE env files layered beneath the `env` map, IN ORDER —
+    /// the list loads at its layer position, each file's contents
+    /// joining the expansion agg as it loads (a later file's value
+    /// stands over an earlier's for one key). Each entry is a path or
+    /// a `{path, optional}` table; `optional: true` excuses a file
+    /// that DOES NOT EXIST — the walk skips to the next entry and the
+    /// attempt stands — and NOTHING ELSE: a file present but
+    /// unreadable, or a malformed one, fails whatever `optional` says.
+    /// A RELATIVE path resolves against the process's `cwd`
+    /// (undeclared, against the daemon's own directory); an absolute
+    /// or `~` path resolves as written. The path's own inline `$VAR` /
+    /// `${VAR}` references expand BEFORE the file's contents load — a
+    /// file cannot feed its own path — and the anchor resolves at that
+    /// same moment: a relative file needs the `cwd` resolved there, so
+    /// a variable the file itself defines refuses (named). The files'
+    /// VALUES expand too, in LINE order against the layers above it
+    /// (the same layer's `env` map joins after, so a file value
+    /// referencing a map entry refuses — named, never silently empty).
+    /// Re-read fresh at every spawn attempt. THE DEPRECATED ALIAS: the
+    /// old `env_file` key still reads — exactly as `env_files` with
+    /// that path as its one REQUIRED item — but the old key beside the
+    /// new one refuses the config; write the new key. Part of the
+    /// implicit `default` preset.
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    pub env_files: Vec<EnvFile>,
     /// Hardcoded env vars — highest process-level precedence; they join
     /// the expansion env before the preset layers load, expanding
     /// SEQUENTIALLY in declaration order (a later value may reference
@@ -690,16 +728,34 @@ pub struct Preset {
     /// `env_file` never asks for the `cwd`. A `~` here expands against the home
     /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null).
     pub cwd: Option<PathBuf>,
-    /// KEY=VALUE env file layered beneath the `env` map. A RELATIVE path resolves against
-    /// THIS preset's `cwd` (undeclared, against the daemon's own directory); an absolute
-    /// or `~` path resolves as written. The path's own inline `$VAR` / `${VAR}` references
-    /// expand BEFORE the file's contents load — a file cannot feed its own path — and the
-    /// anchor resolves at that same moment: a relative file needs the `cwd` resolved
-    /// there, so a variable the file itself defines refuses (named). The file's VALUES
-    /// expand too, in LINE order against the layers above it (the same layer's `env` map
-    /// joins after, so a file value referencing a map entry refuses — named, never
-    /// silently empty). Re-read fresh at every spawn attempt.
-    pub env_file: Option<PathBuf>,
+    /// KEY=VALUE env files layered beneath the `env` map, IN ORDER —
+    /// the list loads at its layer position, each file's contents
+    /// joining the expansion agg as it loads (a later file's value
+    /// stands over an earlier's for one key). Each entry is a path or
+    /// a `{path, optional}` table; `optional: true` excuses a file
+    /// that DOES NOT EXIST — the walk skips to the next entry and the
+    /// attempt stands — and NOTHING ELSE: a file present but
+    /// unreadable, or a malformed one, fails whatever `optional` says.
+    /// A RELATIVE path resolves against THIS preset's `cwd`
+    /// (undeclared, against the daemon's own directory); an absolute
+    /// or `~` path resolves as written. The path's own inline `$VAR` /
+    /// `${VAR}` references expand BEFORE the file's contents load — a
+    /// file cannot feed its own path — and the anchor resolves at that
+    /// same moment: a relative file needs the `cwd` resolved there, so
+    /// a variable the file itself defines refuses (named). The files'
+    /// VALUES expand too, in LINE order against the layers above it
+    /// (the same layer's `env` map joins after, so a file value
+    /// referencing a map entry refuses — named, never silently empty).
+    /// Re-read fresh at every spawn attempt. THE DEPRECATED ALIAS: the
+    /// old `env_file` key still reads — exactly as `env_files` with
+    /// that path as its one REQUIRED item — but the old key beside the
+    /// new one refuses the config; write the new key.
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    pub env_files: Vec<EnvFile>,
     /// Hardcoded env vars — highest precedence of all env layers, and
     /// the last to join the expansion env: this preset's own launcher
     /// fields resolve against them, and the map's own values expand

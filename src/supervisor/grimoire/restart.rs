@@ -141,8 +141,8 @@ impl Grimoire {
     }
 
     /// THE FILE-CHANGE RESTART, COMMANDED: the per-process file
-    /// watcher's restart classification landed — a watched `env_file`
-    /// (or a `watchs` entry) feeding the SELECTED preset of a RUNNING
+    /// watcher's restart classification landed — a watched `env_files`
+    /// entry (or a `watchs` entry) feeding the SELECTED preset of a RUNNING
     /// process changed. The same `restarting` flip the restart verb
     /// speaks, under the `file-change` voice: the plan seats the
     /// reason (the fresh raise's separator token), the fresh attempt
@@ -333,7 +333,7 @@ impl Grimoire {
     ///   the standard gated machinery when the arc moves.
     /// - **Kept**: the view syncs WHOLESALE (the new config's
     ///   vocabulary), then the classification runs — execution changes
-    ///   (`cmd`/`cwd`/`args`/`env`/`env_file`) in the
+    ///   (`cmd`/`cwd`/`args`/`env`/`env_files`) in the
     ///   selected-and-running preset RESTART IN-PLACE under the
     ///   `config-apply` voice (the restart classification); a vanished
     ///   running preset

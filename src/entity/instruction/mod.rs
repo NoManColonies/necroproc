@@ -235,7 +235,7 @@ impl DegradedReason {
 pub enum CrashReason {
     /// A manual restart failed.
     RestartFailed,
-    /// The spawn attempt itself failed (unreadable env_file, cmd not found,
+    /// The spawn attempt itself failed (an unreadable env file, cmd not found,
     /// PTY open failure).
     SpawnFailed,
     /// The daemon ended the attempt: its readiness check never passed

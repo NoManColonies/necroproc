@@ -10,7 +10,7 @@
 //! ([`cyclic_marks`]) so gates break deadlocks and ownership stays a forest.
 //!
 //! Structure: pure helpers, values in → values out; the
-//! only disk access is the env_file check, at the [`normalize`] edge.
+//! only disk access is the env_files check, at the [`normalize`] edge.
 
 mod steps;
 

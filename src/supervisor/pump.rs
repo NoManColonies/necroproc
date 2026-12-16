@@ -95,9 +95,9 @@ mod tests {
 
     fn env_layers() -> EnvLayers {
         EnvLayers {
-            process_env_file: None,
+            process_env_files: Vec::new(),
             process_env: Default::default(),
-            preset_env_file: None,
+            preset_env_files: Vec::new(),
             preset_env: Default::default(),
         }
     }

@@ -85,9 +85,9 @@ fn instruction(process: &str, preset: &str) -> ProcessInstruction {
         cwd: None,
         config_dir: PathBuf::new(),
         env: EnvLayers {
-            process_env_file: None,
+            process_env_files: Vec::new(),
             process_env: Default::default(),
-            preset_env_file: None,
+            preset_env_files: Vec::new(),
             preset_env: Default::default(),
         },
         watchs: crate::entity::WatchLayers::default(),

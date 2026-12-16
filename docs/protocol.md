@@ -460,9 +460,10 @@ is silent — nothing pending, nothing announced.
 
 Each process's own files are watched too (one watcher per process
 handle — born at its first raise, retired at banishment): every
-`env_file` path the process declares —
-process-level and across its presets — watched at its RESOLVED form
-(a RELATIVE path anchored under the process's `cwd` at the path's own
+`env_files` entry the process declares —
+process-level and across its presets, required or `optional` —
+watched at its RESOLVED form
+(a RELATIVE path anchored under the process's `cwd` at the entry's own
 layer position, else the daemon's own directory; an absolute or `~`
 path as written — the expansion inputs are the spawn path's; a config
 apply that moves a resolved path re-watches the new set), and the same for the
@@ -501,7 +502,7 @@ class gets its runtime action:
   when the arc moves.
 - **Kept**: the view syncs (the new config's vocabulary), then the
   classification runs — an execution change (`cmd`, `cwd`, `args`,
-  `env`, `env_file`) in the selected-and-running preset RESTARTS
+  `env`, `env_files`) in the selected-and-running preset RESTARTS
   IN-PLACE (`spawn #N (config-apply)`, no death banner, no
   `LastDeath`; the screen persists, the tail stays, the pin survives);
   a vanished running preset re-derives BY ROLE (the pin default for a
@@ -574,7 +575,7 @@ Bodies, all in the one vocabulary:
   `deps-failed` hold's deps came up and the gate opened; one token
   for every raise the cascade executes, the triggering verb's own and
   the flipped deps' alike. `file-change`: a watched file changed
-  under the running selection — an `env_file` or a `watchs` path
+  under the running selection — an `env_files` entry or a `watchs` path
   feeding the selected
   preset of a running process was edited; one token for the whole
   watchable family, the separator does not distinguish which file

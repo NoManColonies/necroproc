@@ -71,7 +71,7 @@ pub enum RaiseReason {
     DepsRetry,
     /// A watched file changed under a running attempt:
     /// the per-process file watcher's restart classification landed —
-    /// an `env_file` (or a `watchs` entry) feeding the
+    /// an `env_files` entry (or a `watchs` entry) feeding the
     /// SELECTED preset of a RUNNING process was edited. ONE token for
     /// the whole watchable family — the separator does not
     /// distinguish which file kind tripped it. The retire ruling
@@ -462,18 +462,19 @@ pub(super) struct SpawnPlan {
 /// child will receive:
 ///
 /// 1. the daemon's inherited env (the agg's base)
-/// 2. the process `env_file`: its PATH expands against the agg so far,
-///    then its contents join — a RELATIVE path anchors against the
-///    process's `cwd` resolved at this very position (before the file
-///    loads; a `cwd` naming a variable only a later layer defines
-///    refuses HERE, the variable named), an ABSOLUTE or `~` path never
-///    asking for the `cwd`, an UNDECLARED `cwd` anchoring against the
-///    inherited base (the daemon's own directory)
+/// 2. the process `env_files`: EACH entry's PATH expands against the
+///    agg so far, then its contents join, the list loading IN ORDER —
+///    a RELATIVE path anchors against the process's `cwd` resolved at
+///    this very position (before the file loads; a `cwd` naming a
+///    variable only a later layer defines refuses HERE, the variable
+///    named), an ABSOLUTE or `~` path never asking for the `cwd`, an
+///    UNDECLARED `cwd` anchoring against the inherited base (the
+///    daemon's own directory); a missing OPTIONAL entry skips on
 /// 3. the process `env` map joins
-/// 4. the preset `env_file`: path first, then contents — against
-///    everything above, so a preset layer feeds its own preset's
-///    fields (`$RESPONSE_MSG` in a preset arg resolves from that
-///    preset's own env); the anchor law is the process file's
+/// 4. the preset `env_files`: each entry's path first, then contents —
+///    against everything above, so a preset layer feeds its own
+///    preset's fields (`$RESPONSE_MSG` in a preset arg resolves from
+///    that preset's own env); the anchor law is the process files'
 /// 5. the preset `env` map joins — the highest layer
 /// 6. the launcher fields (`cmd`, every `arg`, `cwd`) expand LAST,
 ///    against the fully-loaded env
@@ -514,22 +515,15 @@ fn spawn_plan_with(
         )
     };
 
-    // The env layers load in merge order — path, contents, map, layer
-    // by layer. The MAPS' values expand SEQUENTIALLY in declaration
-    // order (the shell-mimic law): each value sees the agg as of its
-    // own position, so `DEF: "$ABC/456"` resolves against ABC's value
-    // and a later entry referencing DEF gets the EXPANDED one.
-    let process_file = load_env_layer(
-        instruction.env.process_env_file.as_deref(),
-        &mut agg,
-        &env_anchor,
-    )?;
+    // The env layers load in merge order — paths, contents, map, layer
+    // by layer, the lists in order. The MAPS' values expand
+    // SEQUENTIALLY in declaration order (the shell-mimic law): each
+    // value sees the agg as of its own position, so `DEF: "$ABC/456"`
+    // resolves against ABC's value and a later entry referencing DEF
+    // gets the EXPANDED one.
+    let process_file = load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
     let process_env = expand_env_map(&instruction.env.process_env, &mut agg)?;
-    let preset_file = load_env_layer(
-        instruction.env.preset_env_file.as_deref(),
-        &mut agg,
-        &env_anchor,
-    )?;
+    let preset_file = load_env_layer(&instruction.env.preset_env_files, &mut agg, &env_anchor)?;
     let preset_env = expand_env_map(&instruction.env.preset_env, &mut agg)?;
 
     // THE ATTEMPT'S `cd`: `cwd` expands FIRST against the agg as loaded
@@ -585,7 +579,7 @@ pub(super) fn expand_and_anchor(
     ))
 }
 
-/// THE ENV-FILE ANCHOR: a relative `env_file` anchors against the
+/// THE ENV-FILE ANCHOR: a relative env-file entry anchors against the
 /// directory the process is spawned in — the declared `cwd`, else the
 /// inherited base. The entry's `$VAR`s expand against the agg at its
 /// layer position first; an ABSOLUTE or `~` result anchors as today
@@ -621,9 +615,11 @@ pub(super) fn anchor_env_file(
         Some(raw_cwd) => expand_and_anchor("cwd", &raw_cwd.to_string_lossy(), agg, config_dir)?,
         None => {
             let Some(dir) = inherited else {
-                return Err(crate::config::EnvFileError::Io(String::from(
-                    "the daemon's working directory could not be read",
-                )))
+                return Err(crate::config::EnvFileError::Io {
+                    kind: std::io::ErrorKind::Other,
+                    message: String::from("the daemon's working directory could not be read")
+                        .into(),
+                })
                 .context(EnvFileSnafu {
                     path: raw.to_path_buf(),
                 });
@@ -637,37 +633,53 @@ pub(super) fn anchor_env_file(
 pub(super) type EnvFileAnchor<'a> =
     dyn Fn(&Path, &BTreeMap<String, String>) -> Result<PathBuf, SpawnError> + 'a;
 
-/// One env-FILE layer of the sequential expansion: the raw path
-/// expands against the agg SO FAR and anchors (a RELATIVE path against
-/// the process's anchor cwd — [`anchor_env_file`]'s law); the file
-/// reads + parses (values RAW, line order — dotenvy's substitution-against-the-daemon-
-/// env with silent empties is gone); then every value expands against
-/// the agg as of its own line, the EXPANDED result joining both the agg
-/// and the returned map. So a file's `$HOME/logs` resolves (the daemon
-/// env is the base), file lines chain (a later line may reference an
+/// One env-FILE layer of the sequential expansion: the entries load IN
+/// ORDER, each raw path expanding against the agg SO FAR and anchoring
+/// (a RELATIVE path against the process's anchor cwd —
+/// [`anchor_env_file`]'s law); the file reads + parses (values RAW,
+/// line order — dotenvy's substitution-against-the-daemon-env with
+/// silent empties is gone); then every value expands against the agg
+/// as of its own line, the EXPANDED result joining both the agg and
+/// the returned map. So a file's `$HOME/logs` resolves (the daemon env
+/// is the base), file lines chain (a later line may reference an
 /// earlier one), and a file value referencing its own layer's env MAP
-/// refuses named — the map joins AFTER the file, the sequential law's
-/// position order. The path expands BEFORE the contents load — a file
-/// cannot feed its own path.
+/// refuses named — the map joins AFTER the files, the sequential law's
+/// position order. The paths expand BEFORE the contents load — a file
+/// cannot feed its own path. THE ONE EXCUSE: an `optional: true`
+/// entry whose file does not exist (`NotFound` ALONE) skips to the
+/// next entry, the attempt standing; a file present but unreadable, or
+/// a malformed one, fails whatever `optional` says. A later file's
+/// value stands over an earlier's for one key — the returned map's own
+/// law.
 pub(super) fn load_env_layer(
-    raw: Option<&Path>,
+    entries: &[crate::config::EnvFile],
     agg: &mut BTreeMap<String, String>,
     anchor: &EnvFileAnchor,
 ) -> Result<BTreeMap<String, String>, SpawnError> {
-    let Some(raw) = raw else {
-        return Ok(BTreeMap::new());
-    };
-    let anchored = anchor(raw, agg)?;
-    let parsed = read_env_file(&anchored).context(EnvFileSnafu {
-        path: anchored.clone(),
-    })?;
-    let mut expanded = BTreeMap::new();
-    for (key, raw_value) in parsed.iter() {
-        let value = expand_field("env file", raw_value, agg)?;
-        expanded.insert(key.clone(), value.clone());
-        agg.insert(key.clone(), value);
+    let mut joined = BTreeMap::new();
+    for entry in entries {
+        let anchored = anchor(entry.path(), agg)?;
+        let parsed = match read_env_file(&anchored) {
+            Ok(parsed) => parsed,
+            // THE ONE EXCUSE: a missing OPTIONAL file — `NotFound`
+            // alone — is skipped, the walk going on.
+            Err(crate::config::EnvFileError::Io {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            }) if entry.optional() => continue,
+            Err(err) => {
+                return Err(err).context(EnvFileSnafu {
+                    path: anchored.clone(),
+                });
+            }
+        };
+        for (key, raw_value) in parsed.iter() {
+            let value = expand_field("env file", raw_value, agg)?;
+            joined.insert(key.clone(), value.clone());
+            agg.insert(key.clone(), value);
+        }
     }
-    Ok(expanded)
+    Ok(joined)
 }
 
 /// One env MAP layer of the sequential expansion: every value expands
