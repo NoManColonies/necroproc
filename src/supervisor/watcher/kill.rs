@@ -66,14 +66,14 @@ pub(super) async fn drive_kill(
         // still the dead attempt's, and `Banished` — what `at_rest` waits
         // for — only lands once the walk is done. Hooks inside the settle.
         let daemon_env = crate::supervisor::spawn::daemon_env();
-        let inherited = std::env::current_dir().ok();
+        let daemon_cwd = std::env::current_dir().ok();
         run_postmortem(
             name,
             meta,
             meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
             DeathReason::Unpin,
             &daemon_env,
-            inherited.as_deref(),
+            daemon_cwd.as_deref(),
         );
     }
     banish(name, meta, grimoire);
@@ -195,13 +195,13 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
     // continue — the banish completes: the attribution, the clear,
     // and the release ride after it.
     let daemon_env = crate::supervisor::spawn::daemon_env();
-    let inherited = std::env::current_dir().ok();
+    let daemon_cwd = std::env::current_dir().ok();
     crate::supervisor::hooks::run_post_cleanup(
         name,
         meta,
         meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
         &daemon_env,
-        inherited.as_deref(),
+        daemon_cwd.as_deref(),
     );
     // Attribution BEFORE the release: `deps` still holds the released
     // strong refs alive while `restore_ownership` migrates any surviving

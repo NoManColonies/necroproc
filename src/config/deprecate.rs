@@ -6,10 +6,10 @@
 //! THE SECOND SPECIES — THE ABSENCE: the table speaks keys, and the
 //! absence of one is a sighting too — an instruction (a process
 //! without explicit presets, an explicit preset on itself) declaring
-//! no `cwd` warns: the child inherits the daemon's own directory,
-//! wherever necroproc was launched, and every path anchored to the
-//! working directory follows it. A future deprecation is one row; the
-//! absence is one const.
+//! no `cwd` warns: it runs where `PWD` points — the declaring file's
+//! own directory unless a layer above rewrote it (121's fallback) —
+//! and every path anchored to the working directory follows. A future
+//! deprecation is one row; the absence is one const.
 //! THE COLLECTION — THE VALUE-LINT LAW: each file's text parses to a
 //! [`yaml_serde::Value`] BEFORE the typed parse (the walker rides every
 //! text, includes included), and a recursive walk over the mapping keys
@@ -43,18 +43,18 @@ const TABLE: &[(&str, &str)] = &[
 ];
 
 /// THE ABSENCE'S WORDS: the message the second species teaches, one
-/// const. The hazard is the launch directory; the declarations are
-/// `.` (this file's own directory) and the two home forms — the
-/// QUOTED tilde (a bare `~` is YAML's null, judged exactly as no
-/// `cwd` at all) and the daemon's own `$HOME`.
-const NO_CWD: &str = "declares no `cwd` — the child inherits the \
-    daemon's own directory, wherever necroproc was launched, and \
-    every path anchored to the working directory follows it (a \
-    relative `watches` directory, a relative env file); declare \
-    `cwd` — `.` is this file's own directory; a process that does \
-    not care where it runs takes \"~\" (quoted — a bare `~` is \
-    YAML's null) or `$HOME`: the home directory, wherever necroproc \
-    is launched";
+/// const. The fallback IS the message's subject: where `PWD` points —
+/// this file's own directory unless a layer above rewrites it (121's
+/// law); the declarations are `.` (this file's own directory) and the
+/// two home forms — the QUOTED tilde (a bare `~` is YAML's null,
+/// judged exactly as no `cwd` at all) and the daemon's own `$HOME`.
+const NO_CWD: &str = "declares no `cwd` — it runs where `PWD` points, \
+    this file's own directory unless a layer above rewrites it, and \
+    every path anchored to the working directory follows; declare \
+    `cwd` to pin it — `.` is this file's own directory; a process \
+    that does not care where it runs takes \"~\" (quoted — a bare `~` \
+    is YAML's null) or `$HOME`: the home directory, wherever \
+    necroproc is launched";
 
 /// One sighting of a deprecated key: the file it sits in, its address
 /// in the config's vocabulary, and the table row's teaching message.

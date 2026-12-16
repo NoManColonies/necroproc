@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,7 +38,13 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         cmd: cmd.to_string(),
         args: args.iter().map(|arg| arg.to_string()).collect(),
         cwd: None,
-        config_dir: PathBuf::new(),
+        // A REAL directory (121): the opening writes `PWD` from it,
+        // so a cwd-less instruction's effective cwd — the chain's
+        // fallback — must be a directory the raise's WorkingDir gate
+        // accepts.
+        config_dir: std::env::temp_dir()
+            .canonicalize()
+            .expect("the temp dir canonicalizes"),
         env: EnvLayers {
             process_env_files: Vec::new(),
             process_env: Default::default(),
@@ -614,45 +621,48 @@ fn an_exec_failure_speaks_the_spawn_failed_banner_on_screen() {
     );
 }
 
-/// SHELL-FAITHFUL `PWD`: `cwd` expands FIRST against the daemon/layer
-/// env (collapsing `..` lexically), then becomes `PWD` for `cmd`/`args`
-/// — so an included process with `cwd: ../..` and `"$PWD"` in args
-/// expands to the clean effective cwd even when the daemon env carries
-/// no `PWD` at all.
+/// THE CHAIN'S OPENING FEEDS THE CWD STEP (121): `PWD` opens at the
+/// declaring config's directory — so a `cwd: ../..` collapses
+/// lexically from THERE (the config-dir anchor), and `$DAEMON_PWD` in
+/// a `cwd` names the daemon's own directory (the chain's second
+/// variable, rule 3). The resolved cwd then becomes `PWD` for
+/// `cmd`/`args` — an included process with `cwd: ../..` and `"$PWD"`
+/// in args expands to the clean effective cwd whatever the daemon env
+/// carried.
 #[test]
-fn shell_faithful_pwd_tracks_effective_cwd_and_collapses_parent_segments() {
+fn the_cwd_reads_the_chain_s_opening_and_daemon_pwd_names_the_daemon_s() {
     let mut included = instruction("/bin/echo", &["--msg", "at \"$PWD\""]);
     included.config_dir = PathBuf::from("/repo/examples/configs");
     included.cwd = Some(PathBuf::from("../.."));
-    // Empty daemon env — no `PWD` inherited from a shell.
+    // Empty daemon env — no `PWD` inherited from a shell, and none
+    // needed: the opening writes the variable itself.
     let plan = spawn_plan_with(&included, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(plan.cwd, Some(PathBuf::from("/repo")));
     assert_eq!(plan.args, ["--msg", "at \"/repo\""]);
 
-    // `cwd` itself still expands against the daemon's `PWD`, then
-    // updates `PWD` to the child's resolved directory for `cmd`/`args`.
-    let mut chained = instruction("$PWD/bin/app", &["--dir=$PWD"]);
+    // `$DAEMON_PWD` in the cwd names the daemon's own directory — the
+    // variable the chain hands every field (the daemon's real
+    // directory, never the inherited `$PWD`). And the TWO VARIABLES
+    // STAY DISTINCT in one walk: the cmd's `$DAEMON_PWD` reads the
+    // daemon's, the arg's `$PWD` the resolved cwd.
+    let mut chained = instruction("$DAEMON_PWD/bin/app", &["--dir=$PWD"]);
     chained.config_dir = PathBuf::from("/cfg");
-    chained.cwd = Some(PathBuf::from("$PWD/sub/../work"));
-    let plan =
-        spawn_plan_with(&chained, daemon_env(&[("PWD", "/base")]), None).expect("the plan builds");
+    chained.cwd = Some(PathBuf::from("$DAEMON_PWD/sub/../work"));
+    let plan = spawn_plan_with(&chained, daemon_env(&[]), Some(Path::new("/base")))
+        .expect("the plan builds");
     assert_eq!(plan.cwd, Some(PathBuf::from("/base/work")));
-    assert_eq!(plan.cmd, "/base/work/bin/app");
+    assert_eq!(
+        plan.cmd, "/base/bin/app",
+        "the cmd's `$DAEMON_PWD` read the daemon's own directory"
+    );
     assert_eq!(plan.args, ["--dir=/base/work"]);
 }
 
 /// The live child receives `PWD` equal to its clean effective `cwd`
-/// (shell `cd` parity), and `daemon_env()` always seeds `PWD` when
-/// absent.
+/// (shell `cd` parity — 121's last-word rewrite at exec), whatever
+/// the daemon env inherited.
 #[test]
 fn a_spawned_child_sees_pwd_matching_its_configured_cwd() {
-    assert!(
-        super::daemon_env()
-            .get("PWD")
-            .is_some_and(|v| !v.is_empty()),
-        "daemon_env always carries a non-empty PWD"
-    );
-
     let meta = metadata();
     let root = std::env::temp_dir()
         .canonicalize()

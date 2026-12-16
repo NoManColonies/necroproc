@@ -51,7 +51,6 @@ fn the_birth_gate_speaks_its_context_and_its_settle() {
         &plan_with(&[("GATE_LAYER", "yes")], None),
         7,
         &daemon(&[]),
-        None,
     )
     .expect("the gate passes");
     let screen = meta.screen.lock().screen().contents();
@@ -88,7 +87,6 @@ fn a_failing_gate_hook_is_the_birth_crash_shape() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
-        None,
     )
     .expect_err("the gate refuses the birth");
     match err {
@@ -125,7 +123,6 @@ fn a_gate_timeout_group_kills_and_crashes_the_birth() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
-        None,
     )
     .expect_err("the deadline crashes the birth");
     match err {
@@ -152,7 +149,6 @@ fn an_empty_gate_array_costs_zero_work() {
         &plan_with(&[], None),
         1,
         &daemon(&[]),
-        None,
     )
     .expect("no hooks, no work");
     let screen = meta.screen.lock().screen().contents();

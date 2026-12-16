@@ -84,7 +84,7 @@ fn instruction(process: &str, preset: &str) -> ProcessInstruction {
         cmd: "/usr/bin/true".to_string(),
         args: Vec::new(),
         cwd: None,
-        config_dir: PathBuf::new(),
+        config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
         env: EnvLayers {
             process_env_files: Vec::new(),
             process_env: Default::default(),

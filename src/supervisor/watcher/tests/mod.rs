@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -85,7 +84,7 @@ fn instruction(cmd: &str) -> ProcessInstruction {
         cmd: cmd.to_string(),
         args: Vec::new(),
         cwd: None,
-        config_dir: PathBuf::new(),
+        config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
         env: env_layers(),
         depends_on: Vec::new(),
         deferred: false,

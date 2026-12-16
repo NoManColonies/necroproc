@@ -170,35 +170,47 @@ fn a_relative_env_file_anchors_against_the_declared_cwd() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE INHERITED BASE: an undeclared `cwd` anchors a relative env
-/// file against the base handed in — the daemon's own directory at a
-/// live raise — never the config dir. A base that cannot be had (the
-/// daemon's directory vanished) fails the entry as `EnvFile`, never a
-/// panic.
+/// THE DECLARING FILE'S DIRECTORY (121's inversion of 118's
+/// inherited base): an undeclared `cwd` anchors a relative env file
+/// at the config dir — the chain's opening `PWD`, never the daemon's
+/// own. The directory handed in (the daemon's, the walk's
+/// `DAEMON_PWD`) is a decoy unheard: the file beside the config
+/// loads, and one existing ONLY under the daemon's directory is
+/// not found — the walk fails the entry, the daemon's directory
+/// never consulted.
 #[test]
-fn an_undeclared_cwd_anchors_a_relative_env_file_against_the_inherited_base() {
+fn an_undeclared_cwd_anchors_a_relative_env_file_at_the_declaring_config_s_directory() {
     let config_dir =
         std::env::temp_dir().join(format!("necro118-inherit-cfg-{}", std::process::id()));
     let base = std::env::temp_dir().join(format!("necro118-inherit-base-{}", std::process::id()));
     std::fs::create_dir_all(&config_dir).expect("create the config dir");
-    std::fs::create_dir_all(&base).expect("create the inherited base");
-    std::fs::write(base.join("side.env"), "FROM_SIDE=the-base-one\n")
-        .expect("write the env file under the base");
+    std::fs::create_dir_all(&base).expect("create the daemon's directory");
+    std::fs::write(config_dir.join("side.env"), "FROM_SIDE=the-config-one\n")
+        .expect("write the env file beside the config");
+
     let mut raw = instruction("/bin/true", &[]);
-    raw.config_dir = config_dir.clone(); // the file is NOT here
-    raw.env.process_env_files = vec![EnvFile::Path(PathBuf::from("./side.env"))];
+    raw.config_dir = config_dir.clone();
+    raw.env
+        .process_env_files
+        .push(EnvFile::Path(PathBuf::from("./side.env")));
     let plan = spawn_plan_with(&raw, daemon_env(&[]), Some(&base)).expect("the plan builds");
     assert_eq!(
         plan.process_file.get("FROM_SIDE").map(String::as_str),
-        Some("the-base-one"),
-        "the base passed in anchored the relative file"
+        Some("the-config-one"),
+        "the opening's `PWD` — the config dir — anchored the relative file"
     );
-    let err = spawn_plan_with(&raw, daemon_env(&[]), None).unwrap_err();
+
+    // The daemon's directory is unheard: a file existing ONLY there
+    // is not found — the entry fails, the walk never looks there.
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = config_dir.clone(); // the file is NOT beside this config
+    raw.env
+        .process_env_files
+        .push(EnvFile::Path(PathBuf::from("./decoy.env")));
+    std::fs::write(base.join("decoy.env"), "FROM_DECOY=the-base-one\n")
+        .expect("write the decoy under the daemon's directory");
+    let err = spawn_plan_with(&raw, daemon_env(&[]), Some(&base)).unwrap_err();
     assert!(matches!(err, SpawnError::EnvFile { .. }), "{err:?}");
-    assert!(
-        err.to_string().contains("working directory"),
-        "the vanished base is named: {err}"
-    );
     std::fs::remove_dir_all(&config_dir).expect("clean");
     std::fs::remove_dir_all(&base).expect("clean");
 }

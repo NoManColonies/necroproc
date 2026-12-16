@@ -520,12 +520,14 @@ pub struct Process {
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
-    /// `cwd` expands FIRST in its layer — against the daemon env and, under explicit
-    /// presets, the process `env` map; NEVER against this preset's own `env_files` or
-    /// `env` (a `cwd` naming a variable only they define refuses the attempt, the
-    /// variable named); it is the anchor every relative `env_files` entry resolves
-    /// against. Every relative path in `watchs` — file or directory — resolves against
-    /// this directory (undeclared, against the daemon's own). A `~` here expands
+    /// `cwd` expands FIRST in its layer — against the daemon env, the chain's opening
+    /// (`PWD` at this config's directory, `DAEMON_PWD` at the daemon's) and, under
+    /// explicit presets, the process `env` map; NEVER against this preset's own
+    /// `env_files` or `env` (a `cwd` naming a variable only they define refuses the
+    /// attempt, the variable named); it is the anchor every relative `env_files` entry
+    /// resolves against. Every relative path in `watchs` — file or directory — resolves
+    /// against this directory (undeclared, against the chain's `PWD`: the config's own
+    /// directory, unless a layer above rewrote it). A `~` here expands
     /// against the home directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's
     /// null). Part of the implicit `default` preset.
     pub cwd: Option<PathBuf>,
@@ -537,9 +539,11 @@ pub struct Process {
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
-    /// A RELATIVE path resolves against the process's RESOLVED `cwd` —
-    /// the `cwd` step's product (it expands FIRST in its layer;
-    /// undeclared, against the daemon's own directory); an absolute
+    /// A RELATIVE path resolves against the `PWD` the chain holds at
+    /// the entry's position — the `cwd` step's resolution when
+    /// declared (it expands FIRST in its layer); undeclared, the
+    /// chain's opening `PWD` — the config's own directory, unless a
+    /// layer above wrote the variable; an absolute
     /// or `~` path resolves as written. The path's own inline `$VAR` /
     /// `${VAR}` references expand BEFORE the file's contents load — a
     /// file cannot feed its own path — and the anchor is already at
@@ -576,8 +580,9 @@ pub struct Process {
     /// an empty directory restart nothing; nothing is excluded, so a
     /// process writing into its own watched tree restart-loops. Every
     /// relative path — file or directory — anchors against the
-    /// process's own `cwd` (resolved as the spawn resolves it;
-    /// undeclared, the daemon's own directory). The effective set is
+    /// process's effective `cwd` (the declared one as the spawn
+    /// resolves it; undeclared, the chain's `PWD` — the config's own
+    /// directory unless a layer above wrote it). The effective set is
     /// THIS list ⊕ the SELECTED preset's `watchs`; an unselected
     /// preset's list watches nothing. Paths are env-resolvable (inline
     /// `$VAR` / `${VAR}` references expand against the daemon env and
@@ -723,12 +728,13 @@ pub struct Preset {
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
-    /// preset's `cwd` expands AFTER the process `env` map (against the daemon env ⊕
-    /// that map), NEVER against this preset's own `env_files` or `env` (a `cwd` naming
-    /// a variable only they define refuses the attempt, the variable named); it is the
-    /// anchor every relative `env_files` entry of the walk resolves against. Every
-    /// relative path in `watchs` — file or directory — resolves against this directory
-    /// (undeclared, against the daemon's own). A `~` here expands against the home
+    /// preset's `cwd` expands AFTER the process `env` map (against the daemon env, the
+    /// chain's opening and that map), NEVER against this preset's own `env_files` or
+    /// `env` (a `cwd` naming a variable only they define refuses the attempt, the
+    /// variable named); it is the anchor every relative `env_files` entry of the walk
+    /// resolves against. Every relative path in `watchs` — file or directory — resolves
+    /// against this directory (undeclared, against the chain's `PWD`: the config's own
+    /// directory unless a layer above wrote it). A `~` here expands against the home
     /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null).
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath the `env` map, IN ORDER —
@@ -739,9 +745,11 @@ pub struct Preset {
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
-    /// A RELATIVE path resolves against THIS preset's RESOLVED `cwd` —
-    /// the `cwd` step's product (it expands after the process `env`
-    /// map; undeclared, against the daemon's own directory); an
+    /// A RELATIVE path resolves against the `PWD` the chain holds at
+    /// the entry's position — THIS preset's resolution when its
+    /// `cwd` is declared (the step expands after the process `env`
+    /// map); undeclared, the chain's `PWD` — the config's own
+    /// directory unless a layer above wrote the variable; an
     /// absolute or `~` path resolves as written. The path's own inline
     /// `$VAR` / `${VAR}` references expand BEFORE the file's contents
     /// load — a file cannot feed its own path — and the anchor is

@@ -1,9 +1,12 @@
-//! The env-resolving law's pins (120): the four walks in order —
+//! The env-resolving law's pins (120/121): the four walks in order —
 //! Law 1's shorthand, Law 3's preset, the hook layer (Law 2's seat is
-//! the hooks' own tests), the cutoff — and `$PWD` riding the cwd step
-//! (Delta 2). The parent file's child topic (the file law).
+//! the hooks' own tests), the cutoff — `$PWD` riding the cwd step
+//! (Delta 2), and the chain's own variables (121): the opening's
+//! `PWD`/`DAEMON_PWD`, the fallback that reads them. The parent
+//! file's child topic (the file law).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::path::PathBuf;
 
 use super::*;
@@ -209,6 +212,192 @@ fn pwd_follows_the_cwd_step() {
         plan.args,
         vec![format!("{}/serve", web.display())],
         "the arg's `$PWD` read the child's directory"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE OPENING (121, rule 2): `PWD` is set FIRST to the declaring
+/// config FILE's directory — a cwd-less shorthand's effective cwd AND
+/// its agg `PWD` are `<config_dir>`, an env file value's `$PWD` reads
+/// it, and the base handed in carrying another `PWD` is OVERWRITTEN
+/// (the opening owns the variable before any expansion — a shell's
+/// stale export never survives).
+#[test]
+fn pwd_opens_at_the_declaring_config_s_directory() {
+    let dir = std::env::temp_dir().join(format!("necro121-open-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the config dir");
+    std::fs::write(dir.join("app.env"), "HERE=$PWD\n").expect("write the env file");
+
+    let mut raw = instruction("/bin/true", &["$PWD/greet"]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Path(PathBuf::from("./app.env"))];
+    raw.env.process_env.set("THERE", "$PWD/x");
+
+    // The base handed in carries a shell's stale `PWD` — the opening
+    // owns the variable.
+    let plan = spawn_plan_with(
+        &raw,
+        daemon_env(&[("PWD", "/shell-said")]),
+        Some(Path::new("/daemon-home")),
+    )
+    .expect("the plan builds");
+
+    assert_eq!(
+        plan.cwd,
+        Some(dir.clone()),
+        "the cwd-less shorthand runs at the config dir — never the daemon's, never the shell's"
+    );
+    assert_eq!(
+        plan.process_file.get("HERE").map(String::as_str),
+        Some(dir.to_string_lossy().as_ref()),
+        "the file's `$PWD` read the opening, not the base's stale export"
+    );
+    assert_eq!(
+        plan.process_env.get("THERE").map(String::as_str),
+        Some(format!("{}/x", dir.display()).as_str()),
+        "the map's `$PWD` read the opening too"
+    );
+    assert_eq!(
+        plan.args,
+        vec![format!("{}/greet", dir.display())],
+        "the arg's `$PWD` read the opening"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// `DAEMON_PWD` NAMES THE DAEMON'S OWN DIRECTORY (121, rule 3): the
+/// real directory handed in, delivered beside `PWD`, untouched by a
+/// declared `cwd`; a failed read of the daemon's directory injects
+/// none — a field naming it refuses `MissingVar`, the standing law
+/// for an absent variable.
+#[test]
+fn daemon_pwd_names_the_daemon_s_own_directory() {
+    let dir = std::env::temp_dir().join(format!("necro121-dpwd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("web")).expect("create the declared cwd");
+
+    // Declared cwd: `DAEMON_PWD` stays the daemon's; the cwd rewrite
+    // touches `PWD` alone.
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("./web"));
+    raw.env.process_env.set("FROM_DAEMON", "$DAEMON_PWD/heard");
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), Some(Path::new("/daemon-home")))
+        .expect("the plan builds");
+    assert_eq!(
+        plan.cwd,
+        Some(dir.join("web")),
+        "the declared cwd is the child's directory"
+    );
+    assert_eq!(
+        plan.process_env.get("FROM_DAEMON").map(String::as_str),
+        Some("/daemon-home/heard"),
+        "DAEMON_PWD stayed the daemon's own, beside the declared cwd"
+    );
+
+    // A failed read: no `DAEMON_PWD` — the naming field refuses,
+    // the variable named.
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir;
+    raw.env.process_env.set("FROM_DAEMON", "$DAEMON_PWD/heard");
+    let err = spawn_plan_with(&raw, daemon_env(&[]), None).unwrap_err();
+    match err {
+        SpawnError::MissingVar { field, var, .. } => {
+            assert_eq!(var, "DAEMON_PWD");
+            assert_eq!(field, "env");
+        }
+        other => panic!("the absent DAEMON_PWD refuses: {other:?}"),
+    }
+}
+
+/// A CWD-LESS PRESET RUNS WHERE `PWD` SAYS (121, rule 4, the preset
+/// shape): the process map opens the walk, the preset declares no
+/// `cwd` — the effective cwd is the `PWD` the chain holds (the
+/// opening's, the config dir), and the preset's relative env-file
+/// entry anchors there.
+#[test]
+fn a_cwdless_preset_runs_where_pwd_says() {
+    let dir = std::env::temp_dir().join(format!("necro121-preset-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the config dir");
+    std::fs::write(dir.join("own.env"), "PRESET_FILE=yes\n").expect("write the preset file");
+
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.implicit_default = false; // THE PRESET SHAPE
+    raw.env.preset_env_files = vec![EnvFile::Path(PathBuf::from("./own.env"))];
+    let plan = spawn_plan_with(&raw, daemon_env(&[]), Some(Path::new("/daemon-home")))
+        .expect("the plan builds");
+
+    assert_eq!(
+        plan.cwd,
+        Some(dir.clone()),
+        "the cwd-less preset's effective cwd is the opening's `PWD`"
+    );
+    assert_eq!(
+        plan.preset_file.get("PRESET_FILE").map(String::as_str),
+        Some("yes"),
+        "the preset's relative entry anchored at the chain's `PWD`"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A DECLARED `cwd` IS ITS LAYER'S TRUTH (121, rule 4, arm a): beside
+/// a map's own `PWD` write, the child's directory (and the delivered
+/// `PWD`) stay the declared one's — the map's write feeds the later
+/// expansions only.
+#[test]
+fn a_declared_cwd_is_its_layer_s_truth_over_a_pwd_write() {
+    let dir = std::env::temp_dir().join(format!("necro121-truth-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("web")).expect("create the declared cwd");
+    std::fs::create_dir_all(dir.join("elsewhere")).expect("create the map's directory");
+
+    let mut raw = instruction("/bin/true", &["--at=$PWD"]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("./web"));
+    raw.env
+        .process_env
+        .set("PWD", dir.join("elsewhere").to_string_lossy().as_ref());
+
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(Path::new("/daemon-home"))).expect("builds");
+    assert_eq!(
+        plan.cwd,
+        Some(dir.join("web")),
+        "the declared cwd rules the child's directory"
+    );
+    assert_eq!(
+        plan.args,
+        vec![format!("--at={}", dir.join("elsewhere").display())],
+        "the map's `PWD` write fed the expansions only"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A LAYER'S OWN `PWD` WRITE IS THE FALLBACK CWD (121, rule 4, arm
+/// b): no declared `cwd`, and the map naming an existing directory —
+/// the child's directory is the map's, whoever wrote the variable:
+/// the opening, an earlier cwd step, or the layer itself.
+#[test]
+fn a_layer_s_pwd_write_is_the_fallback_cwd() {
+    let dir = std::env::temp_dir().join(format!("necro121-write-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("chosen")).expect("create the map's directory");
+
+    let mut raw = instruction("/bin/true", &["$PWD/serve"]);
+    raw.config_dir = dir.clone();
+    raw.env
+        .process_env
+        .set("PWD", dir.join("chosen").to_string_lossy().as_ref());
+
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(Path::new("/daemon-home"))).expect("builds");
+    assert_eq!(
+        plan.cwd,
+        Some(dir.join("chosen")),
+        "the map's `PWD` write moved the cwd-less layer's fallback"
+    );
+    assert_eq!(
+        plan.args,
+        vec![format!("{}/serve", dir.join("chosen").display())],
+        "the arg's `$PWD` read the same write"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

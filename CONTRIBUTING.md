@@ -158,8 +158,9 @@ plus the split key:
   law as `cmd`), each preset carrying its own. Every
   `env_files` entry a process declares — process-level and across its
   presets, required or `optional` — is WATCHED (resolved to its
-  expanded form — a RELATIVE path anchored under the `cwd` the walk's
-  first step resolved, else the daemon's own directory;
+  expanded form — a RELATIVE path anchored under the `PWD` the chain
+  holds at the entry's position (the declared `cwd`'s resolution,
+  else the config's own directory),
   an absolute or `~` path as written — never a literal `$VAR`): a
   settled edit to a file feeding the selected preset of a
   running process restarts it in place (`spawn #N (file-change)`, the
@@ -201,9 +202,11 @@ plus the split key:
   `optional: true` excuses a file that does not exist, nothing else;
   the hook's own `cwd` expands FIRST of its layer — against the
   spawn-time base, the deltas and the context vars, never against the
-  hook's own layers — and a RELATIVE path anchors against the hook's
-  EFFECTIVE `cwd` — its resolved one, else the process's resolved
-  `cwd`, else the daemon's own directory), and
+  hook's own layers; a RELATIVE result anchors at the `PWD` the hook
+  inherits (the process's effective directory, never the config dir)
+  — and a RELATIVE path anchors against the hook's
+  EFFECTIVE `cwd` — its resolved one, else the process's (the
+  chain's `PWD`)), and
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
   A hook with `stdout_as_env_bequest: true` declares its stdout the
@@ -240,21 +243,34 @@ plus the split key:
   ENV-RESOLVING LAW — the expansion and load order, `A -> B` meaning B
   overrides A:
   - WITHOUT explicit presets (the shorthand): the daemon env loads ->
-    the `cwd` expands FIRST -> the `env_files` list expands and loads
-    IN ORDER (each entry: path first, then contents, one at a time) ->
-    the `env` map expands and loads -> `cmd` -> `args` -> `watchs`.
-  - WITH explicit presets: the daemon env loads -> the process `env`
-    map expands and loads -> the preset's `cwd` expands FIRST of its
-    own layer -> the preset's `env_files` expand and load in order ->
-    the preset's `env` map -> the preset's `cmd` -> `args` ->
-    `watchs`. (The top-level `env_files` is refused beside presets;
-    the process `env` map is the preset `cwd`'s feeder.)
+    the chain OPENS (`PWD` at the declaring config's directory,
+    `DAEMON_PWD` at the daemon's own) -> the `cwd` expands FIRST ->
+    the `env_files` list expands and loads IN ORDER (each entry: path
+    first, then contents, one at a time) -> the `env` map expands and
+    loads -> `cmd` -> `args` -> `watchs`.
+  - WITH explicit presets: the daemon env loads -> the chain OPENS ->
+    the process `env` map expands and loads -> the preset's `cwd`
+    expands FIRST of its own layer -> the preset's `env_files` expand
+    and load in order -> the preset's `env` map -> the preset's `cmd`
+    -> `args` -> `watchs`. (The top-level `env_files` is refused
+    beside presets; the process `env` map is the preset `cwd`'s
+    feeder.)
   - The HOOKS walk the same law one layer deeper: after the process
     (or preset) layers, the hook's `cwd` expands first of its layer
     (against the base, the deltas and the context vars — never against
-    the hook's own layers), then the hook's `env_files` in order, then
-    the hook's `env` map, then the hook's `cmd` and `args`. A hook
-    without a `cwd` runs in the process's (or preset's) resolved one.
+    the hook's own layers; a RELATIVE result anchors at the `PWD` the
+    hook inherits — the process's effective directory, never the
+    config dir), then the hook's `env_files` in order, then the
+    hook's `env` map, then the hook's `cmd` and `args`. A hook
+    without a `cwd` runs where the chain's `PWD` points — the
+    process's effective cwd.
+  The chain's own variables (121): `PWD` opens at the config file's
+  directory that declared the process — the preset's and the hooks'
+  are that same file — and `DAEMON_PWD` at the daemon's own working
+  directory (the real one, never an inherited export; a failed read
+  injects none and a field naming it refuses, the variable named).
+  Both ride every walk, delivered to every child and hook; `$PWD`
+  named in a config before this item's meaning is `DAEMON_PWD`'s now.
   The `cwd` step's product is the walk's anchor and its `cd`: a
   `cwd` naming a variable only its OWN layers define refuses the
   attempt (the variable named) — the fix: the variable belongs to the
@@ -262,8 +278,10 @@ plus the split key:
   the path is written absolute. A declared `cwd` rewrites `PWD`
   before the layers load, so `$PWD` in every later layer and field —
   a file value, a map value, an arg — names the child's own
-  directory (`cwd: "$PWD/…"` itself still reads the daemon's: the
-  rewrite follows the expansion). The tilde rides `cwd` too: written
+  directory; `cwd: "$PWD/…"` itself reads the OPENING (`PWD` is
+  already the config dir when the step runs — the rewrite follows the
+  expansion), and `cwd: "$DAEMON_PWD/…"` names the daemon's. The
+  tilde rides `cwd` too: written
   QUOTED (`cwd: "~"`; a bare `~` is YAML's null) it expands against
   the home directory, with `$HOME` its twin expanding like any
   `$VAR`. An `env_files` list loads IN ORDER at its layer position —
@@ -272,10 +290,17 @@ plus the split key:
   for one key; each entry is a path or a `{path, optional}` table,
   `optional: true` excusing a MISSING file (nothing else — a file
   present but unreadable, or a malformed one, fails whatever
-  `optional` says). A RELATIVE path anchors against the `cwd` step's
-  resolution; an UNDECLARED `cwd` anchors the files against the
-  daemon's own directory — `cwd: .` keeps the file beside the
-  config. The files' VALUES expand in LINE order against the layers
+  `optional` says). A RELATIVE path anchors against the `PWD` the
+  chain holds at the entry's own position — `cwd: .` keeps the file
+  beside the config. THE FALLBACK (121, rule 4): a layer without a
+  `cwd` — process, preset or hook — runs where that `PWD` points
+  once its own files and map have loaded, whoever wrote it: the
+  opening, an earlier cwd step, or the layer's OWN `PWD` write
+  (`env: {PWD: <a directory>}` moves every cwd-less layer after it
+  and the child — the directory must exist, the standing
+  `WorkingDir` refusal); a DECLARED `cwd` is its layer's truth, the
+  map's write feeding expansions only. The files' VALUES expand in
+  LINE order against the layers
   above them (a reference to the same layer's `env` map refuses: the
   map joins after the files). An undefined variable fails the attempt
   with the variable named — no empty expansions, no pass-throughs; a
@@ -311,10 +336,11 @@ plus the split key:
   and included. The laws the split obeys: a process's relative paths
   (`cwd`, `watchs`, `snapshot_file`) anchor against its
   OWN file's dir (the `watchs` paths excepted — they anchor against
-  the process's `cwd`, else the daemon's own; the `env_files` entries
+  the process's effective `cwd`, else the chain's `PWD` (the
+  declaring file's own directory); the `env_files` entries
   excepted too — a relative one follows the `cwd`, itself anchored to
-  the declaring file, an undeclared `cwd` anchoring at the daemon's
-  own directory), so splitting a file
+  the declaring file, an undeclared `cwd` anchoring at that same
+  declaring file's directory (the chain's `PWD`)), so splitting a file
   never changes a relative path's meaning; every `depends_on` edge may only name a process declared in
   the edge's own file or in a file that file includes (the refusal
   names both files — the root's closure is everything composed, so
@@ -364,10 +390,10 @@ warned and applied to the stored copy only.
 Every composed file passes the deprecation registry's lint at load —
 deprecated keys, and instructions declaring no `cwd` — taught at the
 daemon's boot (one warn per sighting) and by `config verify` on both
-faces, never refusing. The cwd-less teaching names the hazard (the
-child inherits the daemon's own directory, wherever necroproc was
-launched) and suggests the declarations: `.` for a process anchored
-to its config's directory, `"~"` (quoted) or `$HOME` for one that
+faces, never refusing. The cwd-less teaching names the fallback (it
+runs where `PWD` points — this file's own directory unless a layer
+above rewrites it) and suggests the declarations: `.` pins the
+config's own directory, `"~"` (quoted) or `$HOME` for a process that
 does not care where it runs. The deprecated-key table's row:
 `env_file` is deprecated — write `env_files:` with the path as its
 one item (a list; each entry a path or `{path, optional}`); the

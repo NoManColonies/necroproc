@@ -634,8 +634,8 @@ fn the_daemon_boot_warns_each_cwdless_instruction_once() {
         "the taught home forms are declarations: {log}"
     );
     assert!(
-        log.contains("the daemon's own directory") && log.contains("\"~\""),
-        "the warn teaches the anchor and the quoted form: {log}"
+        log.contains("where `PWD` points") && log.contains("\"~\""),
+        "the warn teaches the fallback and the quoted form: {log}"
     );
 
     drop(daemon);

@@ -105,8 +105,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   thread and self-retiring on `Banished` like the healthcheck
   probes do (every death path lands there; no abort lever exists to
   forget) — watching every `env_files` entry the process declares at
-  its RESOLVED form (a relative path anchored under the `cwd` the
-  walk's first step resolved, else the daemon's own
+  its RESOLVED form (a relative path anchored under the `PWD` the
+  chain holds at the entry's position — the declared `cwd`'s
+  resolution, else the config's own
   directory; an absolute or `~` path as written) plus its `watchs`
   lists (process-level ⊕ the
   SELECTED preset's; a preset swap's selection move re-targets the
@@ -116,8 +117,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   WHOLE — one recursive kernel request, every file under it at any
   depth — its digest the whole subtree's fold; every RELATIVE
   `watchs` entry — file or directory alike — anchors against the
-  process's `cwd` (resolved as the spawn resolves it, else the
-  daemon's own directory). The kernel's
+  process's effective `cwd` (the declared resolution, else the
+  chain's `PWD` — 121's fallback). The kernel's
   overflow word — the Rescan notice that carries no path — is
   answered by looking at the disk: every entry re-read, the first
   warranting change restarting once. A settled

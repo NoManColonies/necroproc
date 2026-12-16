@@ -13,9 +13,10 @@
 //!   env-resolvable, so the watcher watches the EXPANDED
 //!   paths — never a literal `$VAR` (an unresolvable one simply
 //!   contributes nothing). The env_file's resolution is the spawn's
-//!   own anchor: a RELATIVE path against the `cwd` the walk's FIRST
-//!   step resolved (the eager cwd — 120's law; else the daemon's own
-//!   directory), an ABSOLUTE or `~` path never asking for the cwd —
+//!   own anchor: a RELATIVE path against the `PWD` the chain holds at
+//!   the entry's position — the eager cwd step's resolution when
+//!   declared, else the opening's (121: the declaring file's own
+//!   directory), an ABSOLUTE or `~` path never asking for it —
 //!   so a process-level file resolves under each preset's cwd, and
 //!   every resolution is watched. A config apply that changes the expansion
 //!   inputs can move a resolved path: the apply's classification
@@ -40,11 +41,12 @@
 //!   batch, one look at the tree, one in-place restart under the same
 //!   `file-change` voice. A child's coming, going or renaming moves
 //!   the tree's digest like any edit. THE ANCHOR: every RELATIVE
-//!   entry — file and directory alike — anchors against THE PROCESS'S
-//!   CWD: declared, resolved exactly as the spawn plan resolves it
-//!   (last, against the fully loaded env, anchored against the config
-//!   dir); undeclared, the child inherits, so the DAEMON'S own
-//!   directory is the base. A directory there is the tree's root, a
+//!   entry — file and directory alike — anchors against THE
+//!   PROCESS'S EFFECTIVE CWD (121): declared, resolved exactly as the
+//!   spawn plan resolves it (the eager cwd step of its layer);
+//!   undeclared, the `PWD` the chain holds — the declaring file's own
+//!   directory unless a layer above wrote it. A directory there is
+//!   the tree's root, a
 //!   file there a watched file — both at that very path. An ABSOLUTE
 //!   or `~` entry anchors against the config dir as today and takes
 //!   its kind from the probe. A file-kind entry that lands on a
@@ -214,20 +216,20 @@ pub(super) async fn run(
     };
 
     // The daemon env is the resolution's base — the same base the
-    // spawn path uses (shell-faithful `PWD` included). Read once: the
+    // spawn path uses (the inherited environment, verbatim; the
+    // walks' own openings write `PWD`). Read once: the
     // DAEMON's env does not change while it runs (a config apply cannot
     // rewrite it; only a daemon restart does, and that rebuilds every
     // watcher too).
     let daemon_env = crate::supervisor::spawn::daemon_env();
-    // THE INHERITED BASE: the DAEMON'S own directory — an undeclared
-    // `cwd` is inherited (the child spawns wherever the daemon
-    // stands), so a relative watchs DIRECTORY anchors there. Read
-    // once, beside the daemon env: the daemon never changes directory.
-    // A read failure leaves `.`, the degenerate the watches then warn
-    // about — watching is robustness, the daemon runs on.
-    let base = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut watched = watch_set(&meta, &daemon_env, &base);
-    attach(&mut debouncer, &watched, &base);
+    // THE DAEMON'S OWN DIRECTORY — the `DAEMON_PWD` the walks'
+    // openings write (121). Read once, beside the daemon env: the
+    // daemon never changes directory. A failed read injects none —
+    // the opening writes `PWD` alone, and nothing names the missing
+    // variable here.
+    let daemon_cwd = std::env::current_dir().ok();
+    let mut watched = watch_set(&meta, &daemon_env, daemon_cwd.as_deref());
+    attach(&mut debouncer, &watched);
     // THE SEED: what each watched entry reads NOW — a file's content
     // digest, a tree's whole-subtree fold. Every later event compares
     // against this: a digest that has not moved is a replay or a
@@ -302,10 +304,10 @@ pub(super) async fn run(
                 // set. An unchanged set costs one resolution and
                 // keeps its digests (edits that settled during the
                 // apply stay classifiable).
-                let fresh = watch_set(&meta, &daemon_env, &base);
+                let fresh = watch_set(&meta, &daemon_env, daemon_cwd.as_deref());
                 if fresh != watched {
                     detach(&mut debouncer, &watched);
-                    attach(&mut debouncer, &fresh, &base);
+                    attach(&mut debouncer, &fresh);
                     watched = fresh;
                     seen = seed(&watched).await;
                 }
@@ -322,10 +324,9 @@ pub(super) async fn run(
                 // is re-seen.
                 if batch.iter().any(|event| event.event.need_rescan()) {
                     let moved = re_look(&watched, &mut seen).await;
-                    if let Some(entry) = moved
-                        .iter()
-                        .find(|entry| restart_warranted(&meta, &daemon_env, &base, &entry.path))
-                    {
+                    if let Some(entry) = moved.iter().find(|entry| {
+                        restart_warranted(&meta, &daemon_env, daemon_cwd.as_deref(), &entry.path)
+                    }) {
                         restart_in_place(&grimoire, &name, entry, &entry.path).await;
                     }
                     continue;
@@ -366,7 +367,12 @@ pub(super) async fn run(
                         seen.insert(hit.entry.path.clone(), current);
                         if current.is_some()
                             && warranted.is_none()
-                            && restart_warranted(&meta, &daemon_env, &base, &hit.entry.path)
+                            && restart_warranted(
+                                &meta,
+                                &daemon_env,
+                                daemon_cwd.as_deref(),
+                                &hit.entry.path,
+                            )
                         {
                             warranted = Some(hit);
                         }
@@ -559,7 +565,6 @@ async fn restart_in_place(
 fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::FileIdCache>(
     debouncer: &mut Debouncer<W, C>,
     watched: &[Watched],
-    base: &std::path::Path,
 ) {
     for entry in watched {
         if !entry.tree && entry.optional && !entry.path.exists() {
@@ -588,14 +593,13 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
         if entry.tree {
             if !entry.path.is_dir() {
                 // A missing directory at attach: the failure posture,
-                // as a missing file — the warn names its base (the
-                // cwd it anchored against), and nothing is watched.
+                // as a missing file — nothing is watched (the path
+                // arrived RESOLVED — the `PWD` the chain held named
+                // its anchor at the walk).
                 tracing::warn!(
                     dir = %entry.path.display(),
-                    base = %base.display(),
-                    "the declared watchs directory is missing (anchored \
-                     against the shown base) — nothing is watched; the \
-                     daemon runs on"
+                    "the declared watchs directory is missing — nothing \
+                     is watched; the daemon runs on"
                 );
                 continue;
             }
@@ -713,14 +717,14 @@ fn names(path: &std::path::Path, entry: &Watched) -> bool {
 fn watch_set(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
-    base: &std::path::Path,
+    daemon_cwd: Option<&std::path::Path>,
 ) -> Vec<Watched> {
     let view = meta.config_view.read();
     let mut set: Vec<Watched> = view
         .presets
         .values()
         .flat_map(|instruction| {
-            resolved_layers(instruction, daemon_env, base)
+            resolved_layers(instruction, daemon_env, daemon_cwd)
                 .0
                 .into_iter()
                 .map(|(path, optional)| Watched {
@@ -731,7 +735,7 @@ fn watch_set(
         })
         .collect();
     drop(view);
-    set.extend(selected_watchs(meta, daemon_env, base));
+    set.extend(selected_watchs(meta, daemon_env, daemon_cwd));
     set.sort();
     set.dedup();
     set
@@ -750,7 +754,7 @@ fn watch_set(
 fn selected_watchs(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
-    base: &std::path::Path,
+    daemon_cwd: Option<&std::path::Path>,
 ) -> Vec<Watched> {
     let Some(selected) = meta.selection.borrow().clone() else {
         return Vec::new(); // unselected: nothing to follow
@@ -764,7 +768,7 @@ fn selected_watchs(
     let Some(current) = current else {
         return Vec::new(); // the selected preset left the view
     };
-    resolved_layers(&current, daemon_env, base).1
+    resolved_layers(&current, daemon_env, daemon_cwd).1
 }
 
 /// THE RESTART CLASSIFICATION, VERBATIM, per family, for one observed
@@ -784,7 +788,7 @@ fn selected_watchs(
 fn restart_warranted(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
-    base: &std::path::Path,
+    daemon_cwd: Option<&std::path::Path>,
     path: &std::path::Path,
 ) -> bool {
     if !matches!(
@@ -798,13 +802,13 @@ fn restart_warranted(
         .selection
         .borrow()
         .clone()
-        .map(|birth| resolved_layers(&birth, daemon_env, base).0)
+        .map(|birth| resolved_layers(&birth, daemon_env, daemon_cwd).0)
         .unwrap_or_default();
     if env_files.iter().any(|(file, _)| file == path) {
         return true;
     }
     // The watchs family: the selected preset's current declaration.
-    selected_watchs(meta, daemon_env, base)
+    selected_watchs(meta, daemon_env, daemon_cwd)
         .iter()
         .any(|entry| entry.path == path)
 }

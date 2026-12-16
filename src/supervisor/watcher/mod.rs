@@ -364,14 +364,14 @@ async fn drive(
                         // landed — nothing a hook does can move the verdict.
                         {
                             let daemon_env = crate::supervisor::spawn::daemon_env();
-                            let inherited = std::env::current_dir().ok();
+                            let daemon_cwd = std::env::current_dir().ok();
                             run_postmortem(
                                 &name,
                                 &meta,
                                 meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
                                 DeathReason::Crashed(CrashReason::HealthcheckFailed),
                                 &daemon_env,
-                                inherited.as_deref(),
+                                daemon_cwd.as_deref(),
                             );
                         }
                         // NO banish, NO selection clear: a corpse like any

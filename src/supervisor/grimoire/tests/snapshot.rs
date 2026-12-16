@@ -17,7 +17,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
             cmd: "postgres".into(),
             args: Vec::new(),
             cwd: None,
-            config_dir: PathBuf::new(),
+            config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
             env: crate::entity::EnvLayers {
                 process_env_files: Vec::new(),
                 process_env: Default::default(),

@@ -1,6 +1,7 @@
 //! Env expansion and env-file watching: the expanded cwd, the missing
 //! variable, the preset env, the file-change voice, the rapid edits,
-//! the moved watch.
+//! the moved watch — and the chain's own variables (121): the
+//! daemon's directory never reaching a child.
 
 use std::time::Duration;
 use std::time::Instant;
@@ -745,14 +746,18 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
 }
 
 /// SHELL-FAITHFUL `PWD` END TO END: boot a daemon with `PWD` REMOVED
-/// from its environment (the `devcontainer exec` / systemd / launchd
-/// launcher shape), load an included config whose process declares
+/// The child's `PWD` names its effective cwd (shell `cd` parity, the
+/// exec-time rewrite — 121's last-word law), with the daemon env
+/// carrying no `PWD` at all: the OPENING owns the variable, never the
+/// inheritance. The daemon launched from a directory that may lack
+/// the variable (the `devcontainer exec` / systemd / launchd launcher
+/// shape), loading an included config whose process declares
 /// `cwd: ../..` and references `"$PWD"` in its args — the process
 /// spawns cleanly, `$PWD` in args expands to the clean normalized
 /// effective `cwd` (no `..` segments), and the child's own `PWD` env
 /// var matches.
 #[test]
-fn pwd_expands_to_effective_cwd_even_when_daemon_env_lacks_pwd() {
+fn the_child_s_pwd_names_its_effective_cwd() {
     let dir = temp_e2e_dir("necroproc-e2e-pwd-")
         .canonicalize()
         .expect("canonicalize temp dir");
@@ -797,6 +802,113 @@ fn pwd_expands_to_effective_cwd_even_when_daemon_env_lacks_pwd() {
     assert!(
         !dump.contains(".."),
         "normalized PWD contains no parent-dir segments: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean temp dir");
+}
+
+/// THE DAEMON'S DIRECTORY NEVER REACHES A CHILD (121, end to end):
+/// the daemon launched from a directory that is NOT the config's — a
+/// cwd-less process, a cwd-less `postmortem` hook, a relative env
+/// file and a relative `watchs` entry. The chain opens `PWD` at the
+/// config dir: the child runs THERE (`cwd` receipt, the delivered
+/// `PWD`), `DAEMON_PWD` names the daemon's other directory, the env
+/// file's `$PWD` value reads the config dir, the watched entry roots
+/// there (one edit, one `file-change` restart), and the hook — its
+/// effective cwd the process's — prints the config dir too.
+#[test]
+fn the_daemon_s_directory_never_reaches_a_child() {
+    let dir = temp_e2e_dir("necro121-dpwd-")
+        .canonicalize()
+        .expect("canonicalize temp dir");
+    let elsewhere = dir.join("launched-from-here");
+    std::fs::create_dir_all(&elsewhere).expect("create the daemon's launch directory");
+    let nested = dir.join("nested");
+    std::fs::create_dir_all(&nested).expect("create the nested config dir");
+    // The declaring file's directory is where the chain opens `PWD`:
+    // the relative env file and the relative watched entry sit BESIDE
+    // the config (nested), not beside the fixture root.
+    std::fs::create_dir_all(nested.join("drifter-watch")).expect("create the watched directory");
+    std::fs::write(nested.join("drifter.env"), "HERE=$PWD\n").expect("write the env file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = nested.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback: 1000\n\nprocesses:\n  - name: drifter121\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - drifting\n      - --stdout-every\n      - \"200\"\n    env_files: [./drifter.env]\n    watchs: [./drifter-watch]\n    postmortem:\n      - cmd: {poltergeist}\n        args: [--print-cwd, --stdout-text, hook-cwd-proved, --exit-after, \"1\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+
+    // The break: the daemon's own directory is the OTHER directory.
+    let mut command = spawn_daemon(&config, &[]);
+    command.current_dir(&elsewhere);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    let (head, body) = post_json(&socket, "/pin", r#"{"names":["drifter121"]}"#);
+    assert!(head.starts_with("HTTP/1.1 2"), "pin landed: {head} {body}");
+    wait_for_process(&socket, "drifter121", |p| p["state"] == "alive");
+
+    let config_dir = dir.to_string_lossy().into_owned();
+    let other = elsewhere.to_string_lossy().into_owned();
+    let dump = wait_for_dump(&socket, "drifter121", "drifting");
+    assert!(
+        dump.contains(&format!("cwd {config_dir}")),
+        "the cwd-less child runs at the chain's `PWD` — the config dir: {dump:?}"
+    );
+    assert!(
+        dump.contains(&format!("PWD={config_dir}")),
+        "the delivered `PWD` names the child's directory: {dump:?}"
+    );
+    assert!(
+        dump.contains(&format!("DAEMON_PWD={other}")),
+        "`DAEMON_PWD` names the daemon's own — the other directory: {dump:?}"
+    );
+    assert!(
+        dump.contains(&format!("HERE={config_dir}")),
+        "the env file's `$PWD` value read the config dir: {dump:?}"
+    );
+
+    // The watched entry rooted at the config dir: one settled edit,
+    // one `file-change` restart.
+    std::fs::write(nested.join("drifter-watch/knob.conf"), "k=one\n")
+        .expect("seed the watched file");
+    let dump = wait_for_dump(&socket, "drifter121", "spawn #2 (file-change)");
+    assert!(
+        dump.contains("drifting"),
+        "the restart re-raised the child: {dump:?}"
+    );
+
+    // The witnessed death walks the postmortem hook — cwd-less, so it
+    // runs where the process's `PWD` pointed, printing the config dir.
+    let _ = post_json(&socket, "/unpin", r#"{"names":["drifter121"]}"#);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut final_dump = String::new();
+    while Instant::now() < deadline {
+        let (_, fresh) = get(&socket, "/processes/drifter121/output?history=true");
+        final_dump = fresh;
+        if final_dump.contains("hook-cwd-proved") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        final_dump.contains("hook-cwd-proved"),
+        "the postmortem hook spoke: {final_dump:?}"
+    );
+    assert!(
+        final_dump.matches(&format!("cwd {config_dir}")).count() >= 2,
+        "the hook's own `cwd` receipt reads the config dir too: {final_dump:?}"
+    );
+    assert!(
+        !final_dump.contains(&format!("cwd {other}")),
+        "the daemon's directory never reached the child or the hook: {final_dump:?}"
     );
 
     let _ = post_json(&socket, "/shutdown", "");

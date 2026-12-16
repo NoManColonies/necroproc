@@ -1,14 +1,17 @@
 //! The spawner: one call = one attempt. Expands the launcher fields'
-//! inline `$VAR` references by THE ENV-RESOLVING LAW (120): the walk
-//! opens with the `cwd` step — the shorthand's against the daemon env
-//! alone, a preset's after the process `env` map (the shape flag keys
-//! the order) — then the env layers load in order, each field
-//! expanding against the very env the child receives; paths anchor
-//! against the resolved cwd (a RELATIVE env file under it, an
-//! absolute or `~` one as written) or the config dir; a declared cwd
-//! rewrites `PWD` so every later `$PWD` names the child's directory.
-//! The env layers resolve fresh (files re-read every attempt), the
-//! `CommandBuilder` (cwd, clean-room env, TERM default) builds, opens the pty
+//! inline `$VAR` references by THE ENV-RESOLVING LAW (120/121): the
+//! walk OPENS with the chain's own variables — `PWD` is the declaring
+//! config file's directory, `DAEMON_PWD` the daemon's own — then the
+//! `cwd` step runs at the head of its layer (the shorthand's against
+//! the daemon env and the opening, a preset's after the process `env`
+//! map; the shape flag keys the order), a declared `cwd` rewriting
+//! `PWD`; then the env layers load in order, each field expanding
+//! against the very env the child receives; paths anchor against the
+//! `PWD` the chain holds (a RELATIVE env file under it, an absolute
+//! or `~` one as written); a layer WITHOUT a `cwd` runs where that
+//! `PWD` points — never the daemon's directory. The env layers
+//! resolve fresh (files re-read every attempt), the `CommandBuilder`
+//! (cwd, clean-room env, TERM default) builds, opens the pty
 //! at the screen's geometry, speaks the daemon banners — the RAISE edge
 //! before exec, and the DEATH edge for the endings the watcher
 //! witnesses, through [`write_death_banner`] (the screen itself is
@@ -160,16 +163,24 @@ fn raise_inner(
     reason: RaiseReason,
     progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> Result<Raised, SpawnError> {
-    // Capture the daemon base env ONCE per attempt (shell-faithful `PWD`
-    // seeded when absent) so the plan, every raise-time hook walk, and the
-    // final child env all read the exact same base snapshot. Beside it,
-    // the daemon's own directory — the INHERITED BASE an undeclared `cwd`
-    // anchors a relative env file against (the real directory, never the
-    // inherited `$PWD`: a shell's stale export lies). A failed read (a
-    // vanished directory) threads `None`: the entry that needed it fails
-    // as `EnvFile` at its seat, never a panic.
-    let base_env = daemon_env();
-    let inherited = std::env::current_dir().ok();
+    // Capture the daemon base env ONCE per attempt (the inherited
+    // environment, verbatim — the opening, not this read, owns `PWD`)
+    // so the plan, every raise-time hook walk, and the final child env
+    // all read the exact same base snapshot. Beside it, the daemon's
+    // own directory — THE `DAEMON_PWD` the chain opens with (121), the
+    // real directory, never the inherited `$PWD`: a shell's stale
+    // export lies. A failed read (a vanished directory) injects no
+    // `DAEMON_PWD` — a field naming it refuses `MissingVar`, the
+    // standing law for an absent variable — and it rides the base env
+    // so the delivered child env and every hook base carry it.
+    let mut base_env = daemon_env();
+    let daemon_cwd = std::env::current_dir().ok();
+    if let Some(dir) = daemon_cwd.as_deref() {
+        base_env.insert(
+            String::from("DAEMON_PWD"),
+            dir.to_string_lossy().into_owned(),
+        );
+    }
 
     // THE INLINE EXPANSION — the one
     // moment the config's vocabulary becomes exec vocabulary. Every
@@ -182,7 +193,7 @@ fn raise_inner(
     // directory that appears later works; a typo surfaces as
     // SpawnFailed). portable-pty would silently fall back to $HOME for
     // a missing dir — never acceptable for a supervisor.
-    let plan = spawn_plan_with(instruction, base_env.clone(), inherited.as_deref())?;
+    let plan = spawn_plan_with(instruction, base_env.clone(), daemon_cwd.as_deref())?;
     if let Some(dir) = plan.cwd.as_deref().filter(|dir| !dir.is_dir()) {
         return WorkingDirSnafu {
             path: dir.to_path_buf(),
@@ -206,15 +217,7 @@ fn raise_inner(
     let speaks = before_init_speaks(reason, &instruction.before_init, &birth);
     *meta.birth_before_init.lock() = instruction.before_init.clone();
     if speaks {
-        super::hooks::run_before_init(
-            name,
-            meta,
-            instruction,
-            &plan,
-            attempt,
-            &base_env,
-            inherited.as_deref(),
-        )?;
+        super::hooks::run_before_init(name, meta, instruction, &plan, attempt, &base_env)?;
     }
 
     // THE PRE-SPAWN WALK: the process's hook
@@ -230,15 +233,8 @@ fn raise_inner(
     if let Some(emitter) = progress {
         emitter.waiting_pre_spawn();
     }
-    let (deltas, stdin_bytes) = super::hooks::run_pre_spawn(
-        name,
-        meta,
-        instruction,
-        &plan,
-        attempt,
-        &base_env,
-        inherited.as_deref(),
-    )?;
+    let (deltas, stdin_bytes) =
+        super::hooks::run_pre_spawn(name, meta, instruction, &plan, attempt, &base_env)?;
 
     // THE DELIVERED ENV: the deltas OVERLAY the
     // expanded, agg'ed env maps — the full spawn-time env ⊕
@@ -421,22 +417,44 @@ fn before_init_speaks(
 
 /// The daemon's inherited env — the expansion's base layer, read the
 /// same way by every consumer (the spawn plan, the hook walks, the
-/// file watcher). SHELL-FAITHFUL `PWD`: the OS never promises that
-/// variable — a shell exports it, but a daemon raised by a
-/// non-shell parent (`devcontainer exec`, systemd, launchd, cron, a
-/// language runtime's `Command`) inherits none. When absent, it is
-/// seeded from the daemon's real working directory (`current_dir`),
-/// so `$PWD` in a config field always names a real directory and no
-/// launcher environment turns a config's `$PWD` into a
-/// `spawn failed` corpse.
+/// file watcher). THE INHERITED ENVIRONMENT, VERBATIM (121): the
+/// shell-faithful `PWD` seed is GONE — the OPENING owns `PWD` before
+/// any expansion (`open_env_chain`, the walk's first stroke), so no
+/// launcher environment turns a config's `$PWD` into a lie and no
+/// inherited value survives the opening's write. What the daemon's
+/// parent exported is what this reads — `DAEMON_PWD` (the real
+/// directory) is the addressable twin.
 pub(super) fn daemon_env() -> BTreeMap<String, String> {
-    let mut env: BTreeMap<String, String> = std::env::vars().collect();
-    if !env.contains_key("PWD")
-        && let Ok(dir) = std::env::current_dir()
-    {
-        env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    std::env::vars().collect()
+}
+
+/// THE OPENING (121, rules 2 and 3) — the chain's first stroke, every
+/// walk's, before any layer resolves: `PWD` is the declaring config
+/// file's directory (the instruction's `config_dir`; presets and
+/// hooks are inline, per-file vocabulary — the seat is one per
+/// instruction), `DAEMON_PWD` the daemon's own working directory.
+/// THE `PWD` IS WRITTEN BY THE WALK AND READ BY IT: this write
+/// OVERWRITES any inherited value (the base handed in may carry a
+/// shell's stale export — the opening owns the variable), and `cwd`
+/// — the next stroke — expands against it. `DAEMON_PWD` rides beside
+/// it in every walk, delivered to every child and hook; a failed read
+/// of the daemon's directory injects no `DAEMON_PWD` — a field naming
+/// it refuses `MissingVar`, the standing law for an absent variable.
+pub(super) fn open_env_chain(
+    agg: &mut BTreeMap<String, String>,
+    config_dir: &Path,
+    daemon_cwd: Option<&Path>,
+) {
+    agg.insert(
+        String::from("PWD"),
+        config_dir.to_string_lossy().into_owned(),
+    );
+    if let Some(dir) = daemon_cwd {
+        agg.insert(
+            String::from("DAEMON_PWD"),
+            dir.to_string_lossy().into_owned(),
+        );
     }
-    env
 }
 
 /// The per-attempt spawn plan: every launcher field expanded and every
@@ -459,16 +477,17 @@ pub(super) struct SpawnPlan {
     pub(super) preset_env: BTreeMap<String, String>,
 }
 
-/// Expand the launcher fields. THE ENV-RESOLVING LAW (120) — the walk,
-/// keyed on the instruction's shape flag:
+/// Expand the launcher fields. THE ENV-RESOLVING LAW (120/121) — the
+/// walk, keyed on the instruction's shape flag:
 ///
-/// **Law 1 (the shorthand)** — `load daemon env --> expand process
-/// "cwd" --> expand process "env_files" --> load process "env_files"
-/// (expand then load, in declaration order, one at a time) -->
-/// expand process "env" map --> load process "env" map --> expand
-/// "cmd" --> expand "args" --> expand "watches"`.
+/// **Law 1 (the shorthand)** — `open the chain (PWD = the config dir,
+/// DAEMON_PWD = the daemon's) --> expand process "cwd" --> expand
+/// process "env_files" --> load process "env_files" (expand then
+/// load, in declaration order, one at a time) --> expand process
+/// "env" map --> load process "env" map --> expand "cmd" --> expand
+/// "args" --> expand "watches"`.
 ///
-/// **Law 3 (explicit presets)** — `load daemon env --> expand process
+/// **Law 3 (explicit presets)** — `open the chain --> expand process
 /// "env" map --> load process "env" map --> expand preset "cwd" -->
 /// expand preset "env_files" --> load preset "env_files" --> expand
 /// preset "env" map --> load preset "env" map --> expand "cmd" -->
@@ -476,28 +495,35 @@ pub(super) struct SpawnPlan {
 ///
 /// The `cwd` is a STEP, never an on-demand anchor (Delta 1): it
 /// expands at the HEAD of its layer — the shorthand's against the
-/// daemon env alone, a preset's against the daemon env ⊕ the process
-/// map — so a `cwd` naming a variable its OWN layers define refuses
-/// `MissingVar { field: "cwd" }` (the CUTOFF). `anchor_env_file`
-/// takes the resolved cwd; the lazy exception is gone. When declared,
-/// the cwd step rewrites `PWD` in the agg (Delta 2) — every later
-/// layer and field's `$PWD` names the child's own directory, while
-/// `cwd: $PWD/...` itself still expands against the daemon's (the
-/// rewrite follows the expansion). The layers load IN ORDER, each
-/// entry's path expanding before its contents join — a file cannot
-/// feed its own path; the maps' values expand SEQUENTIALLY in
-/// declaration order; values are taken as-is — no recursive
-/// expansion; relative results anchor against the config dir after
-/// expansion (a relative env file against the resolved cwd).
-/// [`spawn_plan_with`] over an explicit daemon env — the pure core,
-/// unit-testable without touching the process's own environment. The
-/// caller's map is the base layer as given; [`daemon_env`] seeds
-/// `PWD` when absent for live raises. `inherited` is the daemon's own
-/// directory — the undeclared-`cwd` anchor for the env files.
+/// daemon env and the opening, a preset's against the daemon env ⊕
+/// the opening ⊕ the process map — so a `cwd` naming a variable its
+/// OWN layers define refuses `MissingVar { field: "cwd" }` (the
+/// CUTOFF). When declared, the step rewrites `PWD` (Delta 2) — every
+/// later layer and field's `$PWD` names the child's own directory;
+/// `cwd: $PWD/...` itself reads the OPENING's `PWD` (the config dir —
+/// the rewrite follows the expansion), and `cwd: $DAEMON_PWD/...`
+/// names the daemon's (121: the chain's own variables). The layers
+/// load IN ORDER, each entry's path expanding before its contents
+/// join — a file cannot feed its own path; the maps' values expand
+/// SEQUENTIALLY in declaration order; values are taken as-is — no
+/// recursive expansion; relative results anchor against the config
+/// dir after expansion (a relative env file against the `PWD` the
+/// chain holds at the entry's position). THE FALLBACK (121, rule 4):
+/// a layer WITHOUT a declared `cwd` runs where the `PWD` it left in
+/// the agg points — the opening's (the config dir) unless an earlier
+/// layer's own `PWD` write moved it; the plan's `cwd` is that
+/// EFFECTIVE directory, the declared resolution ruling over any
+/// later map write (the layer's truth: the directory AND the
+/// delivered `PWD` are the declared one's — a later layer's `PWD`
+/// feeds expansions only). [`spawn_plan_with`] over an explicit
+/// daemon env — the pure core, unit-testable without touching the
+/// process's own environment. `daemon_cwd` is the daemon's own
+/// directory — the `DAEMON_PWD` the opening writes (`None`: a failed
+/// read, no `DAEMON_PWD`, a naming field refuses).
 pub(super) fn spawn_plan_with(
     instruction: &ProcessInstruction,
     mut agg: BTreeMap<String, String>,
-    inherited: Option<&Path>,
+    daemon_cwd: Option<&Path>,
 ) -> Result<SpawnPlan, SpawnError> {
     let anchor = |field: &'static str,
                   raw: &str,
@@ -505,6 +531,10 @@ pub(super) fn spawn_plan_with(
      -> Result<PathBuf, SpawnError> {
         expand_and_anchor(field, raw, env, &instruction.config_dir)
     };
+
+    // THE OPENING (121): the chain's own variables join first — `PWD`
+    // is the declaring config's directory, `DAEMON_PWD` the daemon's.
+    open_env_chain(&mut agg, &instruction.config_dir, daemon_cwd);
 
     // Law 3's head: under explicit presets the process `env` map opens
     // the walk — the preset's `cwd` expands against it next.
@@ -515,10 +545,10 @@ pub(super) fn spawn_plan_with(
     };
 
     // THE CWD STEP (Delta 1, the law's first step of its layer): the
-    // shorthand's `cwd` expands against the daemon env alone; a
-    // preset's against the daemon env ⊕ the process map. When
-    // declared it rewrites `PWD` (Delta 2) — `$PWD` in every later
-    // layer and field speaks the child's directory.
+    // shorthand's `cwd` expands against the daemon env and the
+    // opening; a preset's against the daemon env ⊕ the opening ⊕ the
+    // process map. When declared it rewrites `PWD` (Delta 2) — `$PWD`
+    // in every later layer and field speaks the child's directory.
     let cwd = instruction
         .cwd
         .as_deref()
@@ -528,19 +558,11 @@ pub(super) fn spawn_plan_with(
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
 
-    // The env-file anchor: the cwd step's RESOLUTION — never a re-read
-    // (the lazy exception is gone); undeclared, the inherited
-    // directory.
-    let resolved_cwd = cwd.clone();
+    // The env-file anchor: the `PWD` the chain holds at the entry's
+    // own position — the cwd step's RESOLUTION when declared, else the
+    // opening's (or an earlier layer's own `PWD` write).
     let env_anchor = |raw: &Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
-        anchor_env_file(
-            "env file",
-            raw,
-            resolved_cwd.as_deref(),
-            env,
-            &instruction.config_dir,
-            inherited,
-        )
+        anchor_env_file("env file", raw, env, &instruction.config_dir)
     };
 
     // The env layers load in merge order — the process files and map
@@ -558,6 +580,15 @@ pub(super) fn spawn_plan_with(
     };
     let preset_file = load_env_layer(&instruction.env.preset_env_files, &mut agg, &env_anchor)?;
     let preset_env = expand_env_map(&instruction.env.preset_env, &mut agg)?;
+
+    // THE EFFECTIVE CWD (121, rule 4): a DECLARED `cwd` is its
+    // layer's truth — the directory AND the delivered `PWD` are its
+    // resolved value, whatever a later layer's own `PWD` write fed
+    // the expansions. UNDECLARED: the `PWD` the chain holds once this
+    // layer's files and map have loaded — the moment before `cmd` and
+    // `args` expand — whoever wrote it: the opening, an earlier cwd
+    // step, or the layer's own `PWD` write.
+    let cwd = cwd.or_else(|| agg.get("PWD").map(PathBuf::from));
 
     // The launcher fields expand LAST — against the child's own env.
     Ok(SpawnPlan {
@@ -597,51 +628,44 @@ pub(super) fn expand_and_anchor(
 }
 
 /// THE ENV-FILE ANCHOR: a relative env-file entry anchors against the
-/// cwd step's RESOLUTION — the directory the process is spawned in.
-/// `cwd` arrives RESOLVED (expanded + anchored at the law's first
-/// step of its layer, 120's eager walk — never re-read here; the lazy
-/// exception is gone), or `None` when undeclared: the inherited base
-/// stands (the daemon's own; a failed read of it fails the entry as
-/// `EnvFile`, never a panic). The entry's `$VAR`s still expand against
-/// the agg at its layer position first; an ABSOLUTE or `~` result
-/// anchors as always (the config dir law) and asks for no cwd — but
-/// the cwd it once sheltered is gone too: the cwd step already ran,
-/// and a variable only this file defines refuses THERE, the variable
-/// named (the cutoff).
+/// `PWD` the chain holds AT ITS OWN POSITION (121) — the cwd step's
+/// resolution when the layer declared one (the step rewrote `PWD`
+/// before the files load), else the opening's (the declaring config's
+/// directory), else an earlier layer's own `PWD` write. `agg`
+/// arrives as the walk has built it — the opening's stroke is in
+/// every real walk, so the variable is there; its absence (a bare
+/// call outside a walk) fails the entry as `EnvFile`, never a panic.
+/// The entry's `$VAR`s still expand against the agg at its layer
+/// position first; an ABSOLUTE or `~` result anchors as always (the
+/// config dir law) and asks for no `PWD` — but the anchor it once
+/// sheltered is gone too: the cwd step already ran, and a variable
+/// only this file defines refuses THERE, the variable named (the
+/// cutoff).
 pub(super) fn anchor_env_file(
     field: &'static str,
     raw: &Path,
-    cwd: Option<&Path>,
     agg: &BTreeMap<String, String>,
     config_dir: &Path,
-    inherited: Option<&Path>,
 ) -> Result<PathBuf, SpawnError> {
     let expanded = expand_field(field, &raw.to_string_lossy(), agg)?;
     let expanded = Path::new(&expanded);
     let home = crate::util::paths::home_dir();
-    // An ABSOLUTE or `~` entry never asks for the cwd — and the cwd
+    // An ABSOLUTE or `~` entry never asks for the `PWD` — and the cwd
     // step already ran (the eager law): no lazy resolution hides here.
     if expanded.is_absolute() || expanded.to_string_lossy().starts_with('~') {
         return Ok(crate::config::anchor_path(expanded, config_dir, &home));
     }
-    // RELATIVE: the resolved cwd — the cwd step's product; else the
-    // inherited base.
-    let dir = match cwd {
-        Some(dir) => dir.to_path_buf(),
-        None => {
-            let Some(dir) = inherited else {
-                return Err(crate::config::EnvFileError::Io {
-                    kind: std::io::ErrorKind::Other,
-                    message: String::from("the daemon's working directory could not be read")
-                        .into(),
-                })
-                .context(EnvFileSnafu {
-                    path: raw.to_path_buf(),
-                });
-            };
-            dir.to_path_buf()
-        }
+    // RELATIVE: the `PWD` the chain holds — the walk's own variable.
+    let Some(dir) = agg.get("PWD") else {
+        return Err(crate::config::EnvFileError::Io {
+            kind: std::io::ErrorKind::Other,
+            message: String::from("no `cwd` is declared and no `PWD` stands in the env").into(),
+        })
+        .context(EnvFileSnafu {
+            path: raw.to_path_buf(),
+        });
     };
+    let dir = PathBuf::from(dir);
     Ok(crate::config::anchor_path(expanded, &dir, &home))
 }
 
@@ -650,8 +674,8 @@ pub(super) type EnvFileAnchor<'a> =
 
 /// One env-FILE layer of the sequential expansion: the entries load IN
 /// ORDER, each raw path expanding against the agg SO FAR and anchoring
-/// (a RELATIVE path against the cwd step's resolution —
-/// [`anchor_env_file`]'s law); the file reads + parses (values RAW,
+/// (a RELATIVE path against the `PWD` the chain holds at the entry's
+/// position — [`anchor_env_file`]'s law); the file reads + parses (values RAW,
 /// line order — dotenvy's substitution-against-the-daemon-env with
 /// silent empties is gone); then every value expands against the agg
 /// as of its own line, the EXPANDED result joining both the agg and

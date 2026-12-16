@@ -437,7 +437,7 @@ fn every_relative_entry_anchors_against_the_spawned_cwd() {
         true,
     );
     let empty = BTreeMap::new();
-    let (env_files, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
+    let (env_files, watchs, declared) = resolved_layers(&instruction, &empty, None);
     assert!(env_files.is_empty(), "no env files declared: {env_files:?}");
     assert_eq!(
         declared.as_deref(),
@@ -457,26 +457,63 @@ fn every_relative_entry_anchors_against_the_spawned_cwd() {
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
 
-/// THE INHERITED BASE: an UNDECLARED cwd is the daemon's own
-/// directory — the base passed in is where the relative directory
-/// roots.
+/// THE DAEMON'S DIRECTORY IS NO ANCHOR'S FALLBACK (121's inversion of
+/// 118's inherited base): an UNDECLARED cwd anchors nothing at the
+/// daemon's own directory — the daemon_cwd handed in (the walk's
+/// `DAEMON_PWD`) is heard by nothing here: the relative entry anchors
+/// at the chain's `PWD` (the config dir, where it is missing —
+/// file-kind), never under the daemon's home, and the walk's
+/// effective cwd says so.
 #[test]
-fn an_undeclared_cwd_is_the_daemons_directory() {
-    let dir = temp_tree("inherited");
+fn the_daemon_s_directory_is_no_anchors_fallback() {
+    let dir = temp_tree("no-fallback");
     let base = dir.join("daemon-home");
     let tree_root = base.join("conf.d");
-    std::fs::create_dir_all(&tree_root).expect("the tree under the base");
+    std::fs::create_dir_all(&tree_root).expect("the tree under the daemon's home");
     let instruction = instruction(&dir, None, &["./conf.d"], &[], &[], true);
     let empty = BTreeMap::new();
-    let (_, watchs, declared) = resolved_layers(&instruction, &empty, &base);
+    let (_, watchs, effective) = resolved_layers(&instruction, &empty, Some(&base));
     assert_eq!(
-        declared, None,
-        "an undeclared cwd stays unknown: {declared:?}"
+        effective.as_deref(),
+        Some(dir.as_path()),
+        "the effective cwd is the chain's `PWD` — the config dir, \
+         never the daemon's: {effective:?}"
     );
-    assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
+    assert_eq!(watchs.len(), 1, "the entry still resolves: {watchs:?}");
+    assert!(
+        watchs[0].path == dir.join("conf.d") && !watchs[0].tree,
+        "the entry anchored at the config dir — missing there, \
+         file-kind — the daemon's own directory unheard: {watchs:?}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+/// THE UNDECLARED CWD ANCHORS WATCHES AT `PWD` (121, rule 4): the
+/// chain opens with `PWD` at the declaring config's directory — a
+/// cwd-less process's relative watchs entries root THERE, tree and
+/// file alike; the walk's effective cwd slot says so.
+#[test]
+fn an_undeclared_cwd_anchors_watches_at_pwd() {
+    let dir = temp_tree("pwd-anchor");
+    let tree_root = dir.join("conf.d");
+    std::fs::create_dir_all(&tree_root).expect("the tree beside the config");
+    std::fs::write(dir.join("app.conf"), "a=one\n").expect("the file beside the config");
+    let instruction = instruction(&dir, None, &["./conf.d", "./app.conf"], &[], &[], true);
+    let empty = BTreeMap::new();
+    let (_, watchs, effective) = resolved_layers(&instruction, &empty, None);
+    assert_eq!(
+        effective.as_deref(),
+        Some(dir.as_path()),
+        "the walk's effective cwd is the opening's `PWD` — the config dir: {effective:?}"
+    );
+    assert_eq!(watchs.len(), 2, "both entries resolve: {watchs:?}");
     assert!(
         watchs[0].tree && watchs[0].path == tree_root,
-        "the tree roots under the daemon's own directory: {watchs:?}"
+        "the tree roots at the config dir: {watchs:?}"
+    );
+    assert!(
+        !watchs[1].tree && watchs[1].path == dir.join("app.conf"),
+        "the file roots at the config dir: {watchs:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
@@ -504,7 +541,7 @@ fn the_preset_cwd_follows_the_process_map_as_at_spawn() {
         .process_env
         .set("PRESET_DIR", resolved_dir.to_string_lossy().as_ref());
     let empty = BTreeMap::new();
-    let (_, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
+    let (_, watchs, declared) = resolved_layers(&instruction, &empty, None);
     assert_eq!(
         declared.as_deref(),
         Some(resolved_dir.join("work").as_path()),
@@ -541,7 +578,7 @@ fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_con
         true,
     );
     let empty = BTreeMap::new();
-    let (_, watchs, _) = resolved_layers(&instruction, &empty, &dir);
+    let (_, watchs, _) = resolved_layers(&instruction, &empty, None);
     assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
     assert!(
         !watchs[0].tree && watchs[0].path == work.join("conf.d"),
@@ -592,7 +629,7 @@ fn the_watchers_walk_continues_past_a_missing_optional_entry_naming_it() {
         crate::config::EnvFile::Path(PathBuf::from("./real.env")),
     ];
     let empty = BTreeMap::new();
-    let (env_files, _, _) = resolved_layers(&instruction, &empty, &dir);
+    let (env_files, _, _) = resolved_layers(&instruction, &empty, None);
     assert_eq!(
         env_files.len(),
         2,
@@ -637,8 +674,8 @@ fn the_watchers_walk_opens_with_the_cwd() {
     shorthand.env.process_env_files =
         vec![crate::config::EnvFile::Path(PathBuf::from("./app.env"))];
     let daemon = BTreeMap::from([(String::from("ROOT"), dir.to_string_lossy().into_owned())]);
-    let (env_files, watchs, declared) = resolved_layers(&shorthand, &daemon, &dir);
-    let plan = crate::supervisor::spawn::spawn_plan_with(&shorthand, daemon, Some(dir.as_path()))
+    let (env_files, watchs, declared) = resolved_layers(&shorthand, &daemon, None);
+    let plan = crate::supervisor::spawn::spawn_plan_with(&shorthand, daemon, None)
         .expect("the plan builds");
     assert_eq!(
         declared.as_deref(),
@@ -683,9 +720,9 @@ fn the_watchers_walk_opens_with_the_cwd() {
         .set("ROOT", dir.to_string_lossy().as_ref());
     preset.env.preset_env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./own.env"))];
     let empty = BTreeMap::new();
-    let (env_files, watchs, declared) = resolved_layers(&preset, &empty, &dir);
-    let plan = crate::supervisor::spawn::spawn_plan_with(&preset, empty, Some(dir.as_path()))
-        .expect("the plan builds");
+    let (env_files, watchs, declared) = resolved_layers(&preset, &empty, None);
+    let plan =
+        crate::supervisor::spawn::spawn_plan_with(&preset, empty, None).expect("the plan builds");
     assert_eq!(
         declared.as_deref(),
         plan.cwd.as_deref(),

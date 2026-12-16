@@ -140,17 +140,18 @@ pub struct HookScript {
     /// inline `$VAR` / `${VAR}` references (`$$` escapes).
     #[serde(default)]
     pub args: Vec<String>,
-    /// Working directory for this hook; relative paths resolve against
-    /// the config file's directory. THE HOOK LAYER'S FIRST STEP: this
+    /// Working directory for this hook; a RELATIVE result anchors at
+    /// the `PWD` the hook INHERITS — the process's effective directory
+    /// — never the config dir. THE HOOK LAYER'S FIRST STEP: this
     /// `cwd` expands at the layer's head — against the spawn-time base,
     /// the deltas and the context vars, never against this hook's own
     /// `env_files` or `env` (naming a variable only they define refuses,
     /// the variable named) — and, when declared, rewrites `PWD` so the
-    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs in
-    /// the process's own resolved cwd. A RELATIVE `env_files` entry of
-    /// this hook resolves against the hook's EFFECTIVE cwd — this
-    /// resolved directory, else the process's resolved `cwd`, else the
-    /// daemon's own.
+    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs
+    /// where the chain's `PWD` points — the process's effective cwd.
+    /// A RELATIVE `env_files` entry of this hook resolves against the
+    /// hook's EFFECTIVE cwd — this resolved directory, else the
+    /// process's (the chain's `PWD`).
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention),
@@ -159,7 +160,7 @@ pub struct HookScript {
     /// `{path, optional}` table; `optional: true` excuses a file that
     /// does not exist (nothing else). A RELATIVE path resolves against
     /// the hook's effective `cwd` (its declared one, else the
-    /// process's resolved `cwd`, else the daemon's own directory); an
+    /// process's — the chain's `PWD`); an
     /// absolute or `~` path resolves as written. The path's inline
     /// `$VAR` / `${VAR}` references expand before the file's contents
     /// load. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:
@@ -323,17 +324,18 @@ pub struct LifecycleHook {
     /// inline `$VAR` / `${VAR}` references (`$$` escapes).
     #[serde(default)]
     pub args: Vec<String>,
-    /// Working directory for this hook; relative paths resolve against
-    /// the config file's directory. THE HOOK LAYER'S FIRST STEP: this
+    /// Working directory for this hook; a RELATIVE result anchors at
+    /// the `PWD` the hook INHERITS — the process's effective directory
+    /// — never the config dir. THE HOOK LAYER'S FIRST STEP: this
     /// `cwd` expands at the layer's head — against the spawn-time base,
     /// the deltas and the context vars, never against this hook's own
     /// `env_files` or `env` (naming a variable only they define refuses,
     /// the variable named) — and, when declared, rewrites `PWD` so the
-    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs in
-    /// the process's own resolved cwd. A RELATIVE `env_files` entry of
-    /// this hook resolves against the hook's EFFECTIVE cwd — this
-    /// resolved directory, else the process's resolved `cwd`, else the
-    /// daemon's own.
+    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs
+    /// where the chain's `PWD` points — the process's effective cwd.
+    /// A RELATIVE `env_files` entry of this hook resolves against the
+    /// hook's EFFECTIVE cwd — this resolved directory, else the
+    /// process's (the chain's `PWD`).
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention),
@@ -342,7 +344,7 @@ pub struct LifecycleHook {
     /// `{path, optional}` table; `optional: true` excuses a file that
     /// does not exist (nothing else). A RELATIVE path resolves against
     /// the hook's effective `cwd` (its declared one, else the
-    /// process's resolved `cwd`, else the daemon's own directory); an
+    /// process's — the chain's `PWD`); an
     /// absolute or `~` path resolves as written. The path's inline
     /// `$VAR` / `${VAR}` references expand before the file's contents
     /// load. Shapes THIS hook's execution only. THE DEPRECATED ALIAS:
@@ -399,13 +401,16 @@ pub struct LifecycleHook {
 /// by the file watcher (`crate::supervisor::file_watch`), never by the
 /// spawn path: a watchs path is not an env input. The resolution law
 /// is the spawn walk's OWN (one resolution law, two consumers): the
-/// walk opens with the `cwd` step (the law's first step of its layer),
+/// walk opens with the chain's variables and the `cwd` step (the
+/// law's first step of its layer),
 /// each layer position expands against the agg as of its position —
 /// the process-level paths see the daemon env and the process env
 /// layers, the preset-level paths see the preset's too — and every
 /// relative path, file or directory alike, anchors against the
-/// process's resolved cwd (else the daemon's own), a path that IS a
-/// directory watched whole (every file under it, at any depth).
+/// process's effective cwd (the declared resolution, else the
+/// chain's `PWD` — the config dir unless a layer wrote it), a path
+/// that IS a directory watched whole (every file under it, at any
+/// depth).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WatchLayers {
     /// Process-level watchs paths — AS WRITTEN (the config's
@@ -464,15 +469,18 @@ pub struct ProcessInstruction {
     pub args: Vec<String>,
     /// Working directory for the spawn — AS WRITTEN (relative and
     /// `$VAR` forms intact). THE LAW'S FIRST STEP OF ITS LAYER (120):
-    /// it expands at the HEAD of the walk — against the daemon env
-    /// alone under the shorthand, against the daemon env ⊕ the process
-    /// `env` map under explicit presets — NEVER against this preset's
+    /// it expands at the HEAD of the walk — against the daemon env and
+    /// the chain's opening (`PWD` at the config dir, `DAEMON_PWD` at
+    /// the daemon's) under the shorthand, with the process `env` map
+    /// joined under explicit presets — NEVER against this preset's
     /// own `env_files` or `env` (a `cwd` naming a variable only they
     /// define refuses, the variable named — the cutoff). A relative
     /// result anchors against [`ProcessInstruction::config_dir`]; the
     /// resolved directory is the anchor every relative `env_files`
     /// entry of the walk resolves against, and (when declared) the
-    /// `PWD` every later layer and field reads.
+    /// `PWD` every later layer and field reads. UNDECLARED, the layer
+    /// runs where the chain's `PWD` points — the config dir unless a
+    /// layer above wrote the variable (121's fallback).
     pub cwd: Option<PathBuf>,
     /// The config file's directory — the anchor the spawn path applies
     /// to every relative path AFTER expansion (a `$VAR` may hold a

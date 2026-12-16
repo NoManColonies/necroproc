@@ -1,5 +1,4 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -34,7 +33,7 @@ fn metadata() -> Arc<ProcessMetadata> {
             cmd: "/bin/sh".to_string(),
             args: Vec::new(),
             cwd: None,
-            config_dir: PathBuf::new(),
+            config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
             env: crate::entity::EnvLayers {
                 process_env_files: Vec::new(),
                 process_env: Default::default(),

@@ -112,21 +112,27 @@ pub(super) fn settle_ok_hook(
 }
 
 /// The postmortem walk's env prep — the spawn walk's second copy, THE
-/// ENV-RESOLVING LAW verbatim (120): daemon base; under explicit
-/// presets the process `env` map opens the walk; the `cwd` step next
-/// (the shorthand's against the daemon env alone, a preset's after
-/// the process map; declared, it rewrites `PWD` so the layers' `$PWD`
-/// reads the child's directory); then the env files and maps in
-/// merge order (process before preset), each relative file anchored
-/// against the RESOLVED cwd, else `inherited` (the daemon's own
-/// directory). A failure here (an unreadable env file, a cutoff cwd)
-/// is the walk's own ending: there is nothing left to continue into.
+/// ENV-RESOLVING LAW verbatim (120/121): the OPENING first (`PWD` =
+/// the declaring config's directory, `DAEMON_PWD` = the daemon's);
+/// under explicit presets the process `env` map opens the walk; the
+/// `cwd` step next (the shorthand's against the daemon env and the
+/// opening, a preset's after the process map; declared, it rewrites
+/// `PWD` so the layers' `$PWD` reads the child's directory); then the
+/// env files and maps in merge order (process before preset), each
+/// relative file anchored against the `PWD` the chain holds at its
+/// position. The yield's cwd is the EFFECTIVE one (121, rule 4): the
+/// declared resolution, else where `PWD` points — the moment before
+/// `cmd`/`args` expand. A failure here (an unreadable env file, a
+/// cutoff cwd) is the walk's own ending: there is nothing left to
+/// continue into.
 pub(super) fn postmortem_prep(
     instruction: &ProcessInstruction,
     daemon_env: BTreeMap<String, String>,
-    inherited: Option<&std::path::Path>,
+    daemon_cwd: Option<&std::path::Path>,
 ) -> Result<(BTreeMap<String, String>, Option<PathBuf>), SpawnError> {
     let mut agg = daemon_env;
+    // THE OPENING (121): the chain's own variables join first.
+    crate::supervisor::spawn::open_env_chain(&mut agg, &instruction.config_dir, daemon_cwd);
     // Law 3's head: the preset shape's process `env` map opens the walk.
     if !instruction.implicit_default {
         expand_env_map(&instruction.env.process_env, &mut agg)?;
@@ -142,14 +148,7 @@ pub(super) fn postmortem_prep(
     }
     let env_anchor =
         |raw: &std::path::Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
-            crate::supervisor::spawn::anchor_env_file(
-                "env file",
-                raw,
-                cwd.as_deref(),
-                env,
-                &instruction.config_dir,
-                inherited,
-            )
+            crate::supervisor::spawn::anchor_env_file("env file", raw, env, &instruction.config_dir)
         };
     load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
     if instruction.implicit_default {
@@ -157,6 +156,9 @@ pub(super) fn postmortem_prep(
     }
     load_env_layer(&instruction.env.preset_env_files, &mut agg, &env_anchor)?;
     expand_env_map(&instruction.env.preset_env, &mut agg)?;
+    // THE EFFECTIVE CWD (121, rule 4): the declared layer's truth,
+    // else the `PWD` the chain holds — whoever wrote it.
+    let cwd = cwd.or_else(|| agg.get("PWD").map(PathBuf::from));
     Ok((agg, cwd))
 }
 

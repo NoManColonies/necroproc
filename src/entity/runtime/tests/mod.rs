@@ -17,7 +17,6 @@ use crate::entity::instruction::State;
 use parking_lot::Mutex;
 use portable_pty::MasterPty;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
@@ -78,7 +77,7 @@ fn sample_instruction(process: &str, preset: &str) -> ProcessInstruction {
         cmd: "/bin/true".to_string(),
         args: Vec::new(),
         cwd: None,
-        config_dir: PathBuf::new(),
+        config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
         env: EnvLayers {
             process_env_files: Vec::new(),
             process_env: HashMap::new().into_iter().collect(),
@@ -133,7 +132,7 @@ fn view_instruction(preset: &str, cmd: &str) -> ProcessInstruction {
         cmd: cmd.to_string(),
         args: Vec::new(),
         cwd: None,
-        config_dir: PathBuf::new(),
+        config_dir: std::env::temp_dir().canonicalize().expect("temp dir"),
         env: EnvLayers {
             process_env_files: Vec::new(),
             process_env: Default::default(),

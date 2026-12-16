@@ -189,7 +189,10 @@ pub(super) type PreSpawnYield = (BTreeMap<String, String>, Option<Vec<u8>>);
 
 /// The spawn-time agg — daemon ⊕ the plan's four expanded env maps
 /// (process file, process map, preset file, preset map, in merge
-/// order). The raise-time walks' shared base: a hook is any other
+/// order), its `PWD` set to the plan's EFFECTIVE directory (121 — the
+/// declared one, else where the chain's `PWD` pointed; the opening
+/// made it always-some) and its `DAEMON_PWD` riding the daemon env.
+/// The raise-time walks' shared base: a hook is any other
 /// instruction, its fields expanding against the same agg the main
 /// command's launcher fields expanded against.
 pub(super) fn spawn_agg_base(
@@ -209,6 +212,9 @@ pub(super) fn spawn_agg_base(
     for (key, value) in &plan.preset_env {
         base.insert(key.clone(), value.clone());
     }
+    // THE EFFECTIVE `PWD` (121): the plan's cwd is the declared
+    // resolution or the chain's fallback — always present under the
+    // opening; a hook without its own `cwd` runs where it points.
     if let Some(dir) = plan.cwd.as_deref() {
         base.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
@@ -232,7 +238,6 @@ pub(super) fn run_pre_spawn(
     plan: &SpawnPlan,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
 ) -> Result<PreSpawnYield, SpawnError> {
     let hooks = &instruction.pre_spawn;
     if hooks.is_empty() {
@@ -268,7 +273,6 @@ pub(super) fn run_pre_spawn(
             &deltas,
             &instruction.config_dir,
             plan.cwd.as_deref(),
-            inherited,
         ) {
             Ok(built) => built,
             Err(err) => {
@@ -394,7 +398,7 @@ pub(super) fn run_postmortem(
     attempt: u32,
     death: DeathReason,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
+    daemon_cwd: Option<&Path>,
 ) {
     // The dead attempt's instruction — the selection survives the
     // death at every walk site (a corpse keeps its revive target; a
@@ -407,7 +411,7 @@ pub(super) fn run_postmortem(
         return;
     }
 
-    let (base, default_cwd) = match postmortem_prep(&instruction, daemon_env.clone(), inherited) {
+    let (base, default_cwd) = match postmortem_prep(&instruction, daemon_env.clone(), daemon_cwd) {
         Ok(prep) => prep,
         Err(err) => {
             meta.write_banner(&format!("postmortem failed ({err})"));
@@ -435,7 +439,6 @@ pub(super) fn run_postmortem(
             &deltas,
             &instruction.config_dir,
             default_cwd.as_deref(),
-            inherited,
         ) {
             Ok(built) => built,
             Err(err) => {
@@ -545,7 +548,6 @@ pub(super) fn run_before_init(
     plan: &SpawnPlan,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
 ) -> Result<(), SpawnError> {
     let hooks = &instruction.before_init;
     if hooks.is_empty() {
@@ -571,7 +573,6 @@ pub(super) fn run_before_init(
             &no_deltas,
             &instruction.config_dir,
             plan.cwd.as_deref(),
-            inherited,
         ) {
             Ok(built) => built,
             Err(err) => {
@@ -662,8 +663,9 @@ pub(super) fn run_before_init(
 /// - The hooks are [`crate::entity::LifecycleHook`]s — plain scripts,
 ///   the screen voice streaming live; no deltas, no feed.
 /// - The base is the postmortem prep law verbatim (daemon ⊕ the
-///   ended attempt's four layers, fresh-reloaded, the resolved cwd
-///   beside) — read from the selection BEFORE `banish()` clears it.
+///   ended attempt's four layers, fresh-reloaded, the EFFECTIVE cwd
+///   beside — 121: the declared one, else where `PWD` points) — read
+///   from the selection BEFORE `banish()` clears it.
 ///   The context vars are `NECROPROC_PROCESS` +
 ///   `NECROPROC_ATTEMPT` (the ended attempt) — no death reason: the
 ///   cleanup follows every ending alike, it does not judge them.
@@ -687,12 +689,12 @@ pub(super) fn run_post_cleanup(
     meta: &Arc<ProcessMetadata>,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
+    daemon_cwd: Option<&Path>,
 ) {
     let Some(instruction) = meta.selection.borrow().clone() else {
         return;
     };
-    post_cleanup_walk(name, meta, &instruction, attempt, daemon_env, inherited);
+    post_cleanup_walk(name, meta, &instruction, attempt, daemon_env, daemon_cwd);
 }
 
 /// The swap voice's ending entry: the RETIRING body, carried by the
@@ -707,9 +709,9 @@ pub(super) fn run_retiring_cleanup(
     instruction: &ProcessInstruction,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
+    daemon_cwd: Option<&Path>,
 ) {
-    post_cleanup_walk(name, meta, instruction, attempt, daemon_env, inherited);
+    post_cleanup_walk(name, meta, instruction, attempt, daemon_env, daemon_cwd);
 }
 
 /// The walk's one body — both entries above.
@@ -719,14 +721,14 @@ fn post_cleanup_walk(
     instruction: &ProcessInstruction,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
-    inherited: Option<&Path>,
+    daemon_cwd: Option<&Path>,
 ) {
     let hooks = &instruction.post_cleanup;
     if hooks.is_empty() {
         return;
     }
 
-    let (base, default_cwd) = match postmortem_prep(instruction, daemon_env.clone(), inherited) {
+    let (base, default_cwd) = match postmortem_prep(instruction, daemon_env.clone(), daemon_cwd) {
         Ok(prep) => prep,
         Err(err) => {
             meta.write_banner(&format!("post-cleanup failed ({err})"));
@@ -753,7 +755,6 @@ fn post_cleanup_walk(
             &no_deltas,
             &instruction.config_dir,
             default_cwd.as_deref(),
-            inherited,
         ) {
             Ok(built) => built,
             Err(err) => {

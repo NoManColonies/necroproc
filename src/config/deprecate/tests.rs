@@ -114,8 +114,11 @@ processes:
     let found = lint(text, Path::new("/rig/necroproc.yaml"));
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0].address, "process 'api'");
+    assert!(found[0].message.contains("where `PWD` points"), "{found:?}");
     assert!(
-        found[0].message.contains("the daemon's own directory"),
+        found[0]
+            .message
+            .contains("this file's own directory unless a layer above rewrites it"),
         "{found:?}"
     );
     assert!(found[0].message.contains("\"~\""), "{found:?}");

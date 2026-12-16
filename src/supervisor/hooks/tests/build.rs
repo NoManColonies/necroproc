@@ -85,7 +85,6 @@ fn the_hook_env_layers_under_the_base_rule_map_wins() {
         &deltas,
         &dir,
         Some(Path::new("/proc/cwd")),
-        None,
     )
     .expect("the hook builds");
 
@@ -134,7 +133,6 @@ fn the_hook_env_layers_under_the_base_rule_map_wins() {
         &deltas,
         &dir,
         Some(Path::new("/proc/cwd")),
-        None,
     )
     .expect("the hook builds");
     assert_eq!(
@@ -177,7 +175,6 @@ fn the_hook_expansion_base_is_the_full_spawn_agg() {
         &BTreeMap::new(),
         &std::env::temp_dir(),
         None,
-        None,
     )
     .expect("the hook builds");
     assert_eq!(
@@ -211,16 +208,16 @@ fn build_hook_updates_pwd_to_the_hook_effective_cwd() {
         &base,
         &BTreeMap::new(),
         Path::new("/repo/sub"),
-        Some(Path::new("/proc/cwd")),
-        None,
+        Some(Path::new("/old")),
     )
     .expect("the hook builds");
-    assert_eq!(built.cwd.as_deref(), Some(Path::new("/repo/sibling")));
-    assert_eq!(built.args, vec!["/repo/sibling"]);
-    assert_eq!(
-        built.env.get("PWD").map(String::as_str),
-        Some("/repo/sibling")
-    );
+    // THE HOOK'S RELATIVE CWD ANCHORS AT THE INHERITED `PWD` (121's
+    // Strike 10): `../sibling` resolves against `/old` — the base's,
+    // the process's effective directory — and the config dir
+    // (`/repo/sub`) is never consulted for it.
+    assert_eq!(built.cwd.as_deref(), Some(Path::new("/sibling")));
+    assert_eq!(built.args, vec!["/sibling"]);
+    assert_eq!(built.env.get("PWD").map(String::as_str), Some("/sibling"));
 }
 
 #[test]
@@ -262,7 +259,6 @@ ONLY_TWO=second
         &daemon(&[("NECRO119_DAEMON", "d")]),
         &BTreeMap::new(),
         &dir,
-        None,
         None,
     )
     .expect("the hook builds");
@@ -311,7 +307,6 @@ fn law_two_the_hook_walk_in_order() {
         &BTreeMap::new(),
         &dir,
         Some(Path::new("/proc/cwd")),
-        None,
     )
     .expect("the hook builds");
     let hooks_dir = dir.join("hooks");
@@ -339,7 +334,6 @@ fn law_two_the_hook_walk_in_order() {
         &BTreeMap::new(),
         &dir,
         Some(Path::new("/proc/cwd")),
-        None,
     )
     .unwrap_err();
     match err {
@@ -364,12 +358,113 @@ fn law_two_the_hook_walk_in_order() {
         &BTreeMap::new(),
         &dir,
         Some(Path::new("/proc/cwd")),
-        None,
     )
     .expect("the hook builds");
     assert_eq!(built.cwd.as_deref(), Some(Path::new("/proc/cwd")));
     assert_eq!(built.args, vec!["/proc/cwd"], "the inherited `PWD` stands");
     assert_eq!(built.env.get("PWD").map(String::as_str), Some("/proc/cwd"));
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+#[test]
+fn a_hook_without_cwd_runs_where_pwd_says() {
+    // RULE 4'S HOOK ARM (121): a hook WITHOUT a `cwd` runs where the
+    // chain's `PWD` points — the process's EFFECTIVE directory (the
+    // base's `PWD`), whatever the daemon's own directory is; and a
+    // process that itself declared none runs at the config dir, the
+    // hook following.
+    let dir = std::env::temp_dir().join(format!("necro121-hookpwd-{}", std::process::id()));
+    let app = dir.join("app");
+    std::fs::create_dir_all(&app).expect("create the process's directory");
+
+    // ARM 1 — the process in `<config>/app` (declared cwd resolved at
+    // spawn, carried to the hook base as its `PWD`): the hook follows.
+    let hook = make_hook("/bin/echo", &["$PWD"]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[("PWD", app.to_string_lossy().as_ref())]),
+        &BTreeMap::new(),
+        &dir,
+        Some(app.as_path()),
+    )
+    .expect("the hook builds");
+    assert_eq!(
+        built.cwd.as_deref(),
+        Some(app.as_path()),
+        "the hook runs where the process's `PWD` points"
+    );
+    assert_eq!(
+        built.env.get("PWD").map(String::as_str),
+        Some(app.to_string_lossy().as_ref()),
+        "the delivered `PWD` names the hook's own directory"
+    );
+
+    // ARM 2 — the process itself declared none: the base's `PWD` is
+    // the chain's opening (the config dir); the hook follows it there.
+    let hook = make_hook("/bin/echo", &[]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[("PWD", dir.to_string_lossy().as_ref())]),
+        &BTreeMap::new(),
+        &dir,
+        Some(dir.as_path()),
+    )
+    .expect("the hook builds");
+    assert_eq!(
+        built.cwd.as_deref(),
+        Some(dir.as_path()),
+        "the cwd-less process's hook runs at the config dir"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+#[test]
+fn a_hooks_relative_cwd_anchors_at_the_inherited_pwd() {
+    // STRIKE 10'S HOOK ARM (121): a hook's RELATIVE declared `cwd`
+    // anchors against the `PWD` it inherits — the process's effective
+    // directory — never the config dir: the process in
+    // `<config>/app`, the hook's `cwd: ./sub`, lands `<config>/app/sub`.
+    let dir = std::env::temp_dir().join(format!("necro121-hookrel-{}", std::process::id()));
+    let app = dir.join("app");
+    std::fs::create_dir_all(app.join("sub")).expect("create the app and its sub");
+
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.cwd = Some(PathBuf::from("./sub"));
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[("PWD", app.to_string_lossy().as_ref())]),
+        &BTreeMap::new(),
+        &dir,
+        Some(app.as_path()),
+    )
+    .expect("the hook builds");
+    assert_eq!(
+        built.cwd.as_deref(),
+        Some(app.join("sub").as_path()),
+        "the hook's relative cwd anchored at the inherited `PWD`"
+    );
+    assert_eq!(
+        built.env.get("PWD").map(String::as_str),
+        Some(app.join("sub").to_string_lossy().as_ref()),
+        "the delivered `PWD` follows the hook's own resolution"
+    );
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
