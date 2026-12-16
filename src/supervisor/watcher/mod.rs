@@ -362,17 +362,31 @@ async fn drive(
                         );
                         // The walk: after the banner, after the state has
                         // landed — nothing a hook does can move the verdict.
-                        {
-                            let daemon_env = crate::supervisor::spawn::daemon_env();
-                            let daemon_cwd = std::env::current_dir().ok();
-                            run_postmortem(
-                                &name,
-                                &meta,
-                                meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                                DeathReason::Crashed(CrashReason::HealthcheckFailed),
-                                &daemon_env,
-                                daemon_cwd.as_deref(),
-                            );
+                        // THE BASE (122): the daemon env (inherited, then
+                        // the server layer) resolved fresh for this walk;
+                        // a failed layer speaks the walk's own ending —
+                        // the walk is skipped, warned, and the corpse
+                        // stands as any self-exit's (revivable).
+                        match crate::supervisor::spawn::daemon_env() {
+                            Ok(daemon_env) => {
+                                let daemon_cwd = std::env::current_dir().ok();
+                                run_postmortem(
+                                    &name,
+                                    &meta,
+                                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                                    DeathReason::Crashed(CrashReason::HealthcheckFailed),
+                                    &daemon_env,
+                                    daemon_cwd.as_deref(),
+                                );
+                            }
+                            Err(error) => {
+                                meta.write_banner(&format!("postmortem failed ({error})"));
+                                tracing::warn!(
+                                    %name,
+                                    "the daemon env layer failed to resolve — \
+                                     the postmortem walk is skipped: {error}"
+                                );
+                            }
                         }
                         // NO banish, NO selection clear: a corpse like any
                         // self-exit — revivable, its deps held, its

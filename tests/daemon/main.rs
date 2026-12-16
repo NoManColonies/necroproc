@@ -45,6 +45,7 @@ mod operations;
 mod rederive;
 mod retry;
 mod seats;
+mod server_env;
 mod shutdown;
 mod snapshots;
 mod stats;

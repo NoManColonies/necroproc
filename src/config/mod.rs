@@ -35,9 +35,14 @@ pub(crate) use normalize::cyclic_marks;
 pub use normalize::normalize;
 pub(crate) use normalize::resolve_path as anchor_path;
 pub use server_env::EffectiveServer;
+pub use server_env::ServerLayer;
 pub use server_env::apply_env_seed;
+pub use server_env::current_server_layer;
+pub use server_env::install_server_layer;
 pub use server_env::plan_env_seed;
 pub use server_env::resolve_server;
+pub use server_env::resolve_server_layer;
+pub use server_env::server_layer_watch_paths;
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -316,8 +321,9 @@ pub fn schema_json() -> String {
         // still list them — deprecated-in-favor, the descriptions
         // pointing at the new keys — or every editor flags an honest
         // old key as unknown. `stdout_as_env_bequest` is HookScript's
-        // own; `env_file` is the alias on all four structs that carry
-        // `env_files` — one loop, the precedent generalized.
+        // own; `env_file` is the alias on all five structs that carry
+        // `env_files` — one loop, the precedent generalized (122 put
+        // the list on `[server]` too).
         if let Some(hook) = defs
             .get_mut("HookScript")
             .and_then(|hook| hook.as_object_mut())
@@ -333,7 +339,7 @@ pub fn schema_json() -> String {
                 }),
             );
         }
-        for name in ["Process", "Preset", "HookScript", "LifecycleHook"] {
+        for name in ["Process", "Preset", "HookScript", "LifecycleHook", "Server"] {
             if let Some(def) = defs.get_mut(name).and_then(|def| def.as_object_mut())
                 && let Some(props) = def
                     .get_mut("properties")
@@ -479,6 +485,45 @@ pub struct Server {
     pub cols: Option<u16>,
     /// Scrollback lines kept per process screen. Defaults to 1000.
     pub scrollback: Option<u32>,
+    /// THE SERVER LAYER (122) — the daemon-wide env files, the rung
+    /// between the daemon's inherited environment and every process's
+    /// own layers. Each entry is a path or a `{path, optional}` spec,
+    /// the process vocabulary's own shapes; the files are re-read
+    /// FRESH at every spawn attempt, every ending walk and every
+    /// watcher re-resolution (never cached). The values expand
+    /// sequentially, and a value's `$PWD` reads the ROOT config file's
+    /// directory — the same directory for every process, whatever file
+    /// declared it; a RELATIVE path anchors there too (the section is
+    /// root-only, so the anchor is always the root config's own
+    /// directory). A missing REQUIRED entry or a malformed one fails
+    /// the load (the boot, `config verify`, a pending parse) and,
+    /// broken later, fails the walk where it stands — the attempt, the
+    /// ending, the watcher's re-resolution — never the daemon;
+    /// `optional: true` excuses a MISSING file alone. A settled edit
+    /// to a server file is watched and HOT-RELOADS: every process's
+    /// watcher re-targets, nothing restarts, the next walk reads the
+    /// new bytes. THE DEPRECATED ALIAS: the old `env_file` key still
+    /// reads — exactly as `env_files` with that path as its one
+    /// REQUIRED item — but the old key beside the new one refuses the
+    /// config; write the new key.
+    #[serde(
+        default,
+        alias = "env_file",
+        deserialize_with = "crate::config::env::one_or_many"
+    )]
+    pub env_files: Vec<EnvFile>,
+    /// The server layer's hardcoded env vars — the map after the
+    /// files, values expanding SEQUENTIALLY in declaration order
+    /// against everything beneath them (the inherited environment,
+    /// then each file as it loads), so a later value may reference an
+    /// earlier one, and the section's values OVERWRITE inherited ones
+    /// (what `[server]` names, the children receive; what it does not
+    /// name survives from the daemon's own environment). A value's
+    /// `$PWD` reads the root config file's directory, the section's
+    /// own anchor.
+    #[serde(default)]
+    #[schemars(schema_with = "crate::config::env::schema_env_map")]
+    pub env: EnvMap,
 }
 
 /// One process definition. Launcher fields directly on the process (`cmd`,

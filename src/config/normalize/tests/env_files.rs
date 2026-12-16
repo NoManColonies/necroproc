@@ -313,53 +313,55 @@ fn the_gate_still_refuses_a_missing_required_entry() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 4 (120's Delta 3) at the gate: a top-level `env_files` beside
-/// explicit presets REFUSES the load — `ShorthandConflict { field:
-/// "env_files" }`, both spellings (the alias folds first — 119's) —
-/// a top-level list has no `cwd` of its own to anchor against. The
-/// SHORTHAND'S OWN list stands.
+/// RULE 4 (122) FALLEN at the gate: a top-level `env_files` beside
+/// explicit presets PASSES the load — both spellings (the alias folds
+/// into the list first — 119's) — and the list rides EVERY preset's
+/// instruction (`EnvLayers.process_env_files`), its relative entries
+/// anchored at the walk's second stroke (the declaring file's
+/// directory). The SHORTHAND'S OWN list stands.
 #[test]
-fn env_files_beside_explicit_presets_refuse_at_load() {
-    // THE LIST, beside presets — the process's ONLY top-level
-    // conflict field is `env_files` (the presets carry their own cmd).
+fn env_files_beside_explicit_presets_pass_at_load() {
+    // THE LIST, beside presets — the load carries it into every
+    // preset's instruction, RAW.
     let mut list = shorthand("split", "node");
     list.cmd = None;
     list.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
     list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./shared.env"))];
-    let err = normalize_of(Config {
+    let resolved = normalize_of(Config {
         processes: vec![list],
         ..Config::default()
     })
-    .expect_err("the list beside presets refuses");
-    match &err {
-        ConfigError::ShorthandConflict { field, .. } => {
-            assert_eq!(*field, "env_files");
-        }
-        other => panic!("the shorthand conflict names env_files: {other:?}"),
-    }
-    assert!(
-        err.to_string().contains("env_files"),
-        "the field named in the words: {err}"
+    .expect("the list beside presets passes (122, rule 4 fallen)");
+    let dev = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("dev")];
+    let prod = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("prod")];
+    assert_eq!(
+        dev.env.process_env_files[0].path(),
+        Path::new("./shared.env"),
+        "the dev preset's instruction carries the process list RAW"
+    );
+    assert_eq!(
+        prod.env.process_env_files.len(),
+        1,
+        "the prod preset's instruction carries the same list"
     );
 
-    // THE ALIAS, beside presets — the same refusal (the alias folds
-    // into the list before the field is ever seen).
-    let mut aliased = shorthand("split", "node");
-    aliased.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
-    let config = "processes:\n  - name: split\n    presets:\n      - name: dev\n        cmd: node-dev\n      - name: prod\n        cmd: node-prod\n    env_file: ./shared.env\n".to_string();
-    let parsed: Config = yaml_serde::from_str(&config).expect("the alias parses");
+    // THE ALIAS, beside presets — the same pass (the alias folds into
+    // the list before the field is ever seen).
+    let aliased = "processes:\n  - name: split\n    presets:\n      - name: dev\n        cmd: node-dev\n      - name: prod\n        cmd: node-prod\n    env_file: ./shared.env\n".to_string();
+    let parsed: Config = yaml_serde::from_str(&aliased).expect("the alias parses");
     assert_eq!(
         parsed.processes[0].env_files.len(),
         1,
         "the alias folded into the list"
     );
-    let err = normalize_of(parsed).expect_err("the alias beside presets refuses");
-    match &err {
-        ConfigError::ShorthandConflict { field, .. } => {
-            assert_eq!(*field, "env_files");
-        }
-        other => panic!("the alias's conflict names env_files: {other:?}"),
-    }
+    let resolved =
+        normalize_of(parsed).expect("the alias beside presets passes too — the same list");
+    let dev = &resolved.processes[&ProcessName::new("split")].presets[&PresetName::new("dev")];
+    assert_eq!(
+        dev.env.process_env_files[0].path(),
+        Path::new("./shared.env"),
+        "the alias's folded list rides the instruction"
+    );
 
     // THE SHORTHAND'S OWN list stands.
     let mut solo = shorthand("solo", "node");
@@ -369,4 +371,114 @@ fn env_files_beside_explicit_presets_refuse_at_load() {
         ..Config::default()
     })
     .expect("the shorthand's own list stands");
+}
+
+/// THE SERVER LAYER'S GATE (122) — a STATIC entry is read at the
+/// load: a missing REQUIRED entry fails (`EnvFile`, the anchored path
+/// named — the root config's directory is always known, no `cwd`
+/// question), a MALFORMED one fails whatever `optional` says.
+#[test]
+fn the_gate_reads_a_static_server_entry_at_load() {
+    let dir = std::env::temp_dir().join(format!(
+        "necroproc-server-gate-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).expect("create the fake config dir");
+    std::fs::write(dir.join("daemon.env"), "PORT=8080\n").expect("write the server env file");
+
+    // THE PRESENT entry passes (checked at the root dir, the anchor
+    // no cwd question).
+    let config: Config = yaml_serde::from_str(
+        "server:\n  socket: /tmp/s.sock\n  env_files: [./daemon.env]\nprocesses: []\n",
+    )
+    .expect("the section parses");
+    let resolved = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect("daemon.env exists beside the root config");
+    assert_eq!(
+        resolved
+            .server
+            .as_ref()
+            .expect("the section rides")
+            .env_files
+            .len(),
+        1,
+        "the RAW list rides the resolved section"
+    );
+
+    // THE MISSING REQUIRED entry fails the load, the anchored path
+    // named (the root dir — NOT any process's declaring dir).
+    let config: Config = yaml_serde::from_str(
+        "server:\n  socket: /tmp/s.sock\n  env_files: [./ghosts.env]\nprocesses: []\n",
+    )
+    .expect("the section parses");
+    let err = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("ghosts.env does not exist beside the root config");
+    assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
+    assert!(
+        err.to_string().contains("ghosts.env"),
+        "the path named: {err}"
+    );
+
+    // THE MALFORMED entry fails whatever `optional` says.
+    std::fs::write(dir.join("broken.env"), "this is not KEY=VALUE\n{{{\n")
+        .expect("write the broken file");
+    let config: Config = yaml_serde::from_str(
+        "server:\n  socket: /tmp/s.sock\n  env_files:\n    - path: ./broken.env\n      optional: true\nprocesses: []\n",
+    )
+    .expect("the section parses");
+    let err = normalize(
+        Loaded {
+            config,
+            dir: dir.clone(),
+            composition: crate::config::compose::Composition::default(),
+            deprecations: Vec::new(),
+        },
+        Path::new(HOME),
+    )
+    .expect_err("a malformed entry fails the load whatever optional says");
+    assert!(matches!(err, ConfigError::EnvFile { .. }), "{err:?}");
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SERVER LAYER'S GATE (122) — the ONE excuse: an ABSENT OPTIONAL
+/// entry passes the load (carried raw, the walks re-judge its
+/// posture at every resolve).
+#[test]
+fn the_gate_passes_an_absent_optional_server_entry() {
+    let config: Config = yaml_serde::from_str(
+        "server:\n  socket: /tmp/s.sock\n  env_files:\n    - path: ./ghosts.env\n      optional: true\nprocesses: []\n",
+    )
+    .expect("the section parses");
+    let resolved = normalize_of(config).expect("an absent optional entry passes the load");
+    assert_eq!(
+        resolved
+            .server
+            .as_ref()
+            .expect("the section rides")
+            .env_files
+            .len(),
+        1,
+        "the RAW entry rides — the walks re-judge the posture"
+    );
 }

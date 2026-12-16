@@ -65,8 +65,15 @@ pub(super) async fn config_rescan(
 /// sync-only family swapping
 /// silently). The response AND a `ConfigApplied` lifecycle event
 /// carry the same diff DTO — every client re-targets from it.
-/// `[server]` cannot hot-reload (the socket cannot move mid-flight) —
-/// the change is warned and stored wholesale. 409: nothing pending,
+/// THE SERVER SECTION'S OWN LAW (122): the `env_files` and `env`
+/// keys are the daemon-wide env layer — the applied section
+/// re-installs the cell (the ledger's storage stroke) and the diff
+/// sees no instruction change, so an env-only `[server]` edit reads
+/// as an EMPTY diff: synced, nothing restarted. The warn is what
+/// remains of "cannot hot-reload" — the socket and the geometry
+/// (`EffectiveServer`'s four fields exactly): they cannot move
+/// mid-flight; the change is warned and takes effect at the next
+/// daemon restart. 409: nothing pending,
 /// or a pending ERROR (nothing appliable — the discard is the error's
 /// escape, the next edit supersedes it).
 pub(super) async fn config_apply(
@@ -82,6 +89,10 @@ pub(super) async fn config_apply(
         };
         return Err(Failure(ApiError::new(why), StatusCode::CONFLICT));
     };
+    // THE HONESTY WARN (122's narrowing): `EffectiveServer` carries the
+    // socket and the geometry alone — the env keys' change never
+    // reaches here (it synced: the cell re-installed in
+    // `store_applied`, the diff empty).
     if config.server() != appliable.server {
         tracing::warn!(
             "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"

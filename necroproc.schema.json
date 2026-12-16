@@ -2316,6 +2316,26 @@
           "maximum": 65535,
           "minimum": 0
         },
+        "env": {
+          "description": "The server layer's hardcoded env vars — the map after the\nfiles, values expanding SEQUENTIALLY in declaration order\nagainst everything beneath them (the inherited environment,\nthen each file as it loads), so a later value may reference an\nearlier one, and the section's values OVERWRITE inherited ones\n(what `[server]` names, the children receive; what it does not\nname survives from the daemon's own environment). A value's\n`$PWD` reads the root config file's directory, the section's\nown anchor.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "description": "THE SERVER LAYER (122) — the daemon-wide env files, the rung\nbetween the daemon's inherited environment and every process's\nown layers. Each entry is a path or a `{path, optional}` spec,\nthe process vocabulary's own shapes; the files are re-read\nFRESH at every spawn attempt, every ending walk and every\nwatcher re-resolution (never cached). The values expand\nsequentially, and a value's `$PWD` reads the ROOT config file's\ndirectory — the same directory for every process, whatever file\ndeclared it; a RELATIVE path anchors there too (the section is\nroot-only, so the anchor is always the root config's own\ndirectory). A missing REQUIRED entry or a malformed one fails\nthe load (the boot, `config verify`, a pending parse) and,\nbroken later, fails the walk where it stands — the attempt, the\nending, the watcher's re-resolution — never the daemon;\n`optional: true` excuses a MISSING file alone. A settled edit\nto a server file is watched and HOT-RELOADS: every process's\nwatcher re-targets, nothing restarts, the next walk reads the\nnew bytes. THE DEPRECATED ALIAS: the old `env_file` key still\nreads — exactly as `env_files` with that path as its one\nREQUIRED item — but the old key beside the new one refuses the\nconfig; write the new key.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
+        },
         "rows": {
           "description": "PTY rows for every process screen. Unconfigured, it falls to the\nlauncher's `--default-parser-row` (the auto-summon passes its own\nterminal's height minus the window chrome) — or 24 with neither.",
           "type": [

@@ -88,20 +88,25 @@ pub enum HookFailureMode {
 pub struct EnvLayers {
     /// KEY=VALUE files at process level — AS WRITTEN in the config
     /// (relative and `$VAR` forms intact), re-expanded + re-read fresh
-    /// at every spawn. THE SHORTHAND'S ALONE (Law 1): the list loads
-    /// IN ORDER right after the `cwd` step, each entry's PATH expanding
-    /// against the agg at its own position, each file's values joining
-    /// as it loads (a later file's value stands over an earlier's for
-    /// one key). Under explicit presets the slot is EMPTY — a
-    /// top-level `env_files` there is refused at load (no `cwd` of its
-    /// own to anchor against). Each entry carries its own `optional`
-    /// posture (119).
+    /// at every spawn. BOTH SHAPES CARRY IT (122, rule 4 fallen): the
+    /// list loads IN ORDER at its layer's head — the shorthand's right
+    /// after the `cwd` step, the preset shape's BEFORE the process
+    /// `env` map (files before maps, rule 2's letter) — each entry's
+    /// PATH expanding against the agg at its own position, each file's
+    /// values joining as it loads (a later file's value stands over an
+    /// earlier's for one key). THE ANCHOR, one law for both shapes: a
+    /// relative entry resolves against the `PWD` the chain holds at
+    /// its position — the `cwd` step's resolution under the
+    /// shorthand; under presets (no `cwd` of the process's own) the
+    /// second stroke's `PWD`, the DECLARING file's directory. Each
+    /// entry carries its own `optional` posture (119).
     pub process_env_files: Vec<crate::config::EnvFile>,
     /// Hardcoded process-level env. THE SHAPE SEATS IT: the
     /// shorthand's layer — it joins right after the process files, its
     /// values expanding SEQUENTIALLY in declaration order; under
-    /// explicit presets it OPENS the walk (before the `cwd` step, so
-    /// the preset's `cwd` may name its variables).
+    /// explicit presets it follows the process files (the map after
+    /// them, before the `cwd` step, so the preset's `cwd` may name its
+    /// variables).
     pub process_env: EnvMap,
     /// KEY=VALUE files at preset level — AS WRITTEN, re-expanded +
     /// re-read fresh at every spawn. Each entry's path expands against

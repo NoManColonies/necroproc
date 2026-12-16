@@ -694,19 +694,21 @@ fn config_verify_renders_the_cwd_warnings_on_both_faces() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RULE 4 (120's Delta 3) on the wire: a top-level `env_files` beside
-/// explicit `presets` refuses the load — no `cwd` of its own to
-/// anchor against, the `cwd`'s own reason. The broken-verdict face
-/// carries the words, exit non-zero.
+/// RULE 4 (122) FALLEN on the wire: a top-level `env_files` beside
+/// explicit `presets` PASSES the load again — `config verify` exits 0
+/// (`config ok`), the pending lands as a plain PENDING (never the
+/// error verdict), the conflict's words unspoken. The process list
+/// rides every preset's instruction, its relative entries anchored at
+/// the declaring file's directory.
 #[test]
-fn env_files_beside_presets_refuse_at_config_verify() {
-    let (dir, socket, config) = config_verb_world("envfiles-presets");
+fn env_files_beside_presets_pass_config_verify() {
+    let (dir, socket, config) = config_verb_world("envfiles-pass");
 
     let mut command = spawn_daemon(&config, &[]);
     let mut daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket));
 
-    // The break: the runner's launcher shorthand becomes an explicit
+    // The edit: the runner's launcher shorthand becomes an explicit
     // `presets` block — with a top-level `env_files` riding beside it
     // (its ONLY conflict field; the cmd/args lines are gone).
     let edited = std::fs::read_to_string(&config).expect("read the config");
@@ -719,21 +721,21 @@ fn env_files_beside_presets_refuse_at_config_verify() {
         "",
     );
     std::fs::write(&config, edited).expect("rewrite the config");
-    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "error");
+    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "pending");
 
+    // THE VERB'S FACE: exit 0, `config ok` — the load passed.
     let output = run_config_verb(&dir, &config, &["verify"]);
-    assert!(!output.status.success(), "{:?}", output.status);
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("config ok"), "the load passed: {stdout}");
     assert!(
-        stderr.contains("`env_files` is set alongside explicit `presets`"),
-        "the refusal's words, verbatim: {stderr}"
+        !stdout.contains("alongside explicit"),
+        "the conflict's words unspoken: {stdout}"
     );
-    // The daemon's ledger holds the same verdict (the event's words).
-    let message = pending["pending"]["message"].as_str().expect("the verdict");
-    assert!(
-        message.contains("`env_files` is set alongside explicit `presets`"),
-        "{message}"
-    );
+    // The daemon's ledger holds the same verdict — a PENDING, never
+    // the error.
+    let digest = pending["pending"]["digest"].as_str().expect("the digest");
+    assert!(!digest.is_empty(), "a plain pending: {pending}");
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();

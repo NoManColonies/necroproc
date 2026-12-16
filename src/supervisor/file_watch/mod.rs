@@ -18,11 +18,17 @@
 //!   declared, else the opening's (121: the declaring file's own
 //!   directory), an ABSOLUTE or `~` path never asking for it —
 //!   so a process-level file resolves under each preset's cwd, and
-//!   every resolution is watched. A config apply that changes the expansion
+//!   every resolution is watched. THE SERVER LAYER rides the same
+//!   law (122): a server value may feed an env-file path or a
+//!   `watches` entry, so the base re-resolves on EVERY tick — the
+//!   read-once law fell with the layer (an apply rewrites the cell; a
+//!   settled server-file edit hot-reloads it) and a moved value moves
+//!   the watch set with it. A config apply that changes the expansion
 //!   inputs can move a resolved path: the apply's classification
 //!   already restarts the attempt for the env's own change, and the
 //!   view's generation tick
-//!   (bumped by every `sync_config`) tells this watcher to re-derive
+//!   (bumped by every `sync_config` — and by the config watcher's
+//!   server-file hot-reload stroke) tells this watcher to re-derive
 //!   the watch list onto the newly resolved set — for the
 //!   watchs family a field edit is config sync only, the attempt
 //!   untouched.
@@ -215,19 +221,19 @@ pub(super) async fn run(
         }
     };
 
-    // The daemon env is the resolution's base — the same base the
-    // spawn path uses (the inherited environment, verbatim; the
-    // walks' own openings write `PWD`). Read once: the
-    // DAEMON's env does not change while it runs (a config apply cannot
-    // rewrite it; only a daemon restart does, and that rebuilds every
-    // watcher too).
-    let daemon_env = crate::supervisor::spawn::daemon_env();
-    // THE DAEMON'S OWN DIRECTORY — the `DAEMON_PWD` the walks'
-    // openings write (121). Read once, beside the daemon env: the
-    // daemon never changes directory. A failed read injects none —
-    // the opening writes `PWD` alone, and nothing names the missing
-    // variable here.
-    let daemon_cwd = std::env::current_dir().ok();
+    // THE FRESH BASE (122): the daemon env and the daemon's own
+    // directory re-resolve on EVERY tick now — the read-once law fell
+    // with the server layer (the inherited environment cannot change,
+    // but the layer above it is CONFIG: an apply rewrites the cell, a
+    // settled server-file edit hot-reloads it, and the next
+    // resolution must read the new bytes — a server value feeding an
+    // env-file path or a `watches` entry moves the watch set with it).
+    // A failed walk (a missing required server entry, a malformed one)
+    // keeps the previous set and warns — the watcher never acts on a
+    // broken layer; the raise refuses the same way.
+    let Some((mut daemon_env, mut daemon_cwd)) = fresh_base(&name) else {
+        return;
+    };
     let mut watched = watch_set(&meta, &daemon_env, daemon_cwd.as_deref());
     attach(&mut debouncer, &watched);
     // THE SEED: what each watched entry reads NOW — a file's content
@@ -303,7 +309,13 @@ pub(super) async fn run(
                 // re-attach — unwatch everything, watch the fresh
                 // set. An unchanged set costs one resolution and
                 // keeps its digests (edits that settled during the
-                // apply stay classifiable).
+                // apply stay classifiable). THE BASE RE-RESOLVES
+                // first (122): the server layer may have moved.
+                let Some((env, cwd)) = fresh_base(&name) else {
+                    continue;
+                };
+                daemon_env = env;
+                daemon_cwd = cwd;
                 let fresh = watch_set(&meta, &daemon_env, daemon_cwd.as_deref());
                 if fresh != watched {
                     detach(&mut debouncer, &watched);
@@ -313,6 +325,13 @@ pub(super) async fn run(
                 }
             }
             Tick::Batch(Ok(batch)) => {
+                // THE FRESH BASE (122), per batch: a server-file hot
+                // reload may have landed since the last event.
+                let Some((env, cwd)) = fresh_base(&name) else {
+                    continue;
+                };
+                daemon_env = env;
+                daemon_cwd = cwd;
                 // THE KERNEL'S OVERFLOW WORD: the Rescan-flagged
                 // notice (dropped events under a write storm) arrives
                 // as its own batch one window later, carrying no path
@@ -391,6 +410,29 @@ pub(super) async fn run(
                     );
                 }
             }
+        }
+    }
+}
+
+/// THE FRESH BASE (122): the daemon env re-resolves on every tick —
+/// the inherited environment, then the server layer folded
+/// (`daemon_env()`'s walk), beside the daemon's own directory (the
+/// `DAEMON_PWD` the walks' openings write). A failed walk warns and
+/// yields `None` — the caller keeps its previous set (the watcher
+/// never acts on a broken layer; the raise refuses the same way).
+fn fresh_base(
+    name: &crate::entity::ProcessName,
+) -> Option<(BTreeMap<String, String>, Option<std::path::PathBuf>)> {
+    match crate::supervisor::spawn::daemon_env() {
+        Ok(env) => Some((env, std::env::current_dir().ok())),
+        Err(error) => {
+            tracing::warn!(
+                process = %name.as_str(),
+                error = %error,
+                "the daemon env layer failed to resolve — the watcher \
+                 keeps its previous set; the raise refuses the same way"
+            );
+            None
         }
     }
 }

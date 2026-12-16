@@ -1,5 +1,7 @@
 //! Daemon boot (docs/architecture.md): env seeding → config load + validation → server
-//! resolution (envy layer) → UDS bind → pid file → axum serve. The daemon
+//! resolution (envy layer) → THE SERVER LAYER'S CELL INSTALLED (122:
+//! the `[server] env_files`/`env` vocabulary the walks read fresh) →
+//! UDS bind → pid file → axum serve. The daemon
 //! runs in the foreground (tracing straight to the terminal) and exits
 //! cleanly on ctrl-c — which threads the SAME graceful path as
 //! `POST /shutdown` (release the pins, settle at rest, then the
@@ -78,6 +80,15 @@ fn prepare(
     }
     let config_dir = loaded.dir.clone();
     let resolved = crate::config::normalize(loaded, &home).context(ConfigSnafu)?;
+    // THE SERVER LAYER'S CELL (122): the boot installs the section's
+    // RAW vocabulary — the walks (`daemon_env()`) read it fresh at
+    // every resolve from here on; the apply's storage re-installs it.
+    crate::config::install_server_layer(
+        resolved
+            .server
+            .as_ref()
+            .map(|server| crate::config::ServerLayer::from_server(server, &config_dir)),
+    );
     let server = crate::config::resolve_server(
         resolved.server.as_ref(),
         &config_dir,
@@ -196,7 +207,11 @@ pub async fn serve(prepared: Prepared) -> Result<(), DaemonError> {
     // The config watcher: the daemon notices its own config changing
     // — every settled edit lands as the PENDING config
     // and announces on the lifecycle hub.
-    config_watch::spawn_config_watcher(prepared.ledger.clone(), prepared.grimoire.events.clone());
+    config_watch::spawn_config_watcher(
+        prepared.ledger.clone(),
+        prepared.grimoire.clone(),
+        prepared.grimoire.events.clone(),
+    );
     // The stats sampler: ONE daemon-wide task sampling the live
     // children each tick and marking `/sse/stats`' watch. Its handle is
     // OBSERVED — the loop is infallible by construction, so an exit is

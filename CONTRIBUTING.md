@@ -118,6 +118,18 @@ plus the split key:
 
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
   and every process screen's birth geometry (24×80 floors stand beneath).
+  Plus THE SERVER LAYER (122): `env_files` (a list — a path or a
+  `{path, optional}` spec; the `env_file` alias deprecated) and `env`
+  (the ordered map) — the daemon-wide env layer every process's own
+  layers load beneath, resolved fresh at every spawn/ending/watch
+  resolution. A RELATIVE entry anchors at the ROOT config's directory
+  (the section is root-only — one anchor for every process), and a
+  value's `$PWD` reads that same directory; the section's values
+  OVERWRITE inherited ones, what it does not name survives. A missing
+  required entry or a malformed one fails the LOAD (boot, `config
+  verify`, a pending parse) — and, broken later, the walk where it
+  stands, never the daemon; the files are WATCHED and a settled edit
+  hot-reloads the layer (every watcher re-targets, nothing restarts).
   ROOT-ONLY: an included file declaring `[server]` (or `[ui]`) refuses —
   the daemon must stay visible to the client's discovery peek.
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
@@ -137,10 +149,12 @@ plus the split key:
   `snapshot_file`, `summary`, `description`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/
   `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time.
-  The top-level `env_files` is the shorthand's alone: beside explicit
-  `presets` it is refused (no `cwd` of its own to anchor against) — a
-  file every preset shares is the first entry of each preset's
-  `env_files` list.
+  The top-level `env_files` is EVERY process's (122, rule 4 fallen):
+  beside explicit `presets` the list rides each preset's instruction —
+  its relative entries anchored at the DECLARING file's directory (the
+  process layer has no `cwd` of its own under presets, so the chain's
+  `PWD` — that same directory — is the anchor); the other launcher
+  shorthand fields still refuse beside explicit `presets`.
   A `cwd` (the process's, or a preset's own) may ride the tilde —
   written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
   `cwd` at all) it expands against the home directory, with `$HOME`
@@ -243,18 +257,25 @@ plus the split key:
   ENV-RESOLVING LAW — the expansion and load order, `A -> B` meaning B
   overrides A:
   - WITHOUT explicit presets (the shorthand): the daemon env loads ->
-    the chain OPENS (`PWD` at the declaring config's directory,
-    `DAEMON_PWD` at the daemon's own) -> the `cwd` expands FIRST ->
-    the `env_files` list expands and loads IN ORDER (each entry: path
-    first, then contents, one at a time) -> the `env` map expands and
-    loads -> `cmd` -> `args` -> `watchs`.
-  - WITH explicit presets: the daemon env loads -> the chain OPENS ->
-    the process `env` map expands and loads -> the preset's `cwd`
-    expands FIRST of its own layer -> the preset's `env_files` expand
-    and load in order -> the preset's `env` map -> the preset's `cmd`
-    -> `args` -> `watchs`. (The top-level `env_files` is refused
-    beside presets; the process `env` map is the preset `cwd`'s
-    feeder.)
+    the SERVER LAYER folds (122: `[server] env_files` in order — a
+    RELATIVE entry anchored at the ROOT config's directory, a value's
+    `$PWD` reading that same directory — then `[server] env`, the
+    section's values overwriting inherited ones) -> the chain OPENS
+    (`PWD` at the declaring config's directory, `DAEMON_PWD` at the
+    daemon's own) -> the `cwd` expands FIRST -> the `env_files` list
+    expands and loads IN ORDER (each entry: path first, then
+    contents, one at a time) -> the `env` map expands and loads ->
+    `cmd` -> `args` -> `watchs`.
+  - WITH explicit presets: the daemon env loads -> the SERVER LAYER
+    folds (the same rung) -> the chain OPENS -> the process
+    `env_files` expand and load IN ORDER (122, rule 4 fallen: the
+    top-level list rides BOTH shapes again, its relative entries
+    anchored at the DECLARING file's directory — the `PWD` the
+    second stroke wrote; the process layer has no `cwd` of its own
+    under presets) -> the process `env` map expands and loads -> the
+    preset's `cwd` expands FIRST of its own layer -> the preset's
+    `env_files` expand and load in order -> the preset's `env` map ->
+    the preset's `cmd` -> `args` -> `watchs`.
   - The HOOKS walk the same law one layer deeper: after the process
     (or preset) layers, the hook's `cwd` expands first of its layer
     (against the base, the deltas and the context vars — never against
@@ -263,7 +284,8 @@ plus the split key:
     config dir), then the hook's `env_files` in order, then the
     hook's `env` map, then the hook's `cmd` and `args`. A hook
     without a `cwd` runs where the chain's `PWD` points — the
-    process's effective cwd.
+    process's effective cwd. (A hook's base is the process agg — the
+    server layer resolved ONCE per walk, never twice.)
   The chain's own variables (121): `PWD` opens at the config file's
   directory that declared the process — the preset's and the hooks'
   are that same file — and `DAEMON_PWD` at the daemon's own working
@@ -274,7 +296,8 @@ plus the split key:
   The `cwd` step's product is the walk's anchor and its `cd`: a
   `cwd` naming a variable only its OWN layers define refuses the
   attempt (the variable named) — the fix: the variable belongs to the
-  daemon's env, or (a preset's `cwd`) to the process `env` map, or
+  daemon's env (the SERVER LAYER beside it — `[server] env` or a
+  server file), or (a preset's `cwd`) to the process `env` map, or
   the path is written absolute. A declared `cwd` rewrites `PWD`
   before the layers load, so `$PWD` in every later layer and field —
   a file value, a map value, an arg — names the child's own
@@ -383,9 +406,15 @@ windows, hooks, latch checks, and role defaults sync silently (the
 next raise speaks them). The response and a lifecycle event carry the
 same `{released, restarted, added}` diff. The birth law holds — a
 live attempt's own death edge (its kill grace, its postmortem
-requiem) speaks what it was BORN under until it ends. `[server]`
-changes cannot hot-reload (the socket cannot move mid-flight) —
-warned and applied to the stored copy only.
+requiem) speaks what it was BORN under until it ends. THE SERVER
+SECTION'S OWN LAW (122): the `[server] env_files` and `env` keys are
+the daemon-wide env layer — an env-only `[server]` edit applies as a
+SYNC (the diff empty, nothing restarted, the next walk reads the new
+layer), and the server layer's env FILES are watched too: a settled
+edit hot-reloads the layer — every process's watcher re-targets, no
+process restarts, no pending lands. What remains of "cannot
+hot-reload" is the socket and the geometry (they cannot move
+mid-flight) — warned and applied to the stored copy only.
 
 Every composed file passes the deprecation registry's lint at load —
 deprecated keys, and instructions declaring no `cwd` — taught at the

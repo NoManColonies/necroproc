@@ -394,7 +394,15 @@ impl ConfigLedger {
     /// drops files re-targets the watcher here) — and the RESOLVED
     /// copy itself takes `current`'s seat: the registry the category
     /// wire and the category verbs read (a stale seat would have
-    /// `/categories` speaking the boot world forever).
+    /// `/categories` speaking the boot world forever). THE SERVER
+    /// LAYER'S CELL (122) re-installs here too: the applied
+    /// `[server]` `env_files` and `env` — the RAW vocabulary, the
+    /// root dir beside it — become the daemon-wide layer the walks
+    /// read fresh from the next resolve on. One storage stroke: the
+    /// ledger's CURRENT and the daemon-wide env layer can never
+    /// disagree about which `[server]` section is respected. The
+    /// diff's own truth is untouched (a server-only apply reads as an
+    /// empty diff — no instruction changed).
     pub fn store_applied(
         &self,
         server: EffectiveServer,
@@ -404,9 +412,15 @@ impl ConfigLedger {
     ) {
         let mut inner = self.inner.lock();
         inner.server = server;
-        inner.current = current;
+        inner.current = current.clone();
         inner.current_digest = digest;
         inner.current_files = files;
+        crate::config::install_server_layer(
+            current
+                .server
+                .as_ref()
+                .map(|section| crate::config::ServerLayer::from_server(section, &self.dir)),
+        );
     }
 
     /// The pending's slot swap: the digest, the file set, and the
@@ -465,6 +479,12 @@ impl ConfigLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cell's test lock (122): `store_applied` re-installs the
+    /// daemon-wide layer — a process-global. The two tests that drive
+    /// the stroke share one mutex so a sibling's clear cannot race an
+    /// assert.
+    static CELL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn ledger_with(body: &str) -> (ConfigLedger, PathBuf) {
         static FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -642,6 +662,12 @@ mod tests {
 
     #[test]
     fn the_applied_digest_moves_the_no_op_gate() {
+        // The cell guard: `store_applied` re-installs the daemon-wide
+        // layer (122) — a global. The two tests that drive the stroke
+        // share one lock so a sibling's clear cannot race an assert.
+        let _cell = CELL_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (ledger, path) = ledger_with(GOOD);
         std::fs::write(&path, GOOD_OTHER).expect("rewrite the config");
         ledger.observe();
@@ -794,5 +820,81 @@ mod tests {
             "cbf29ce484222325",
             "the FNV offset basis — the unreadable mark"
         );
+    }
+
+    /// THE APPLIED SERVER LAYERS REACH THE CELL (122): the apply's
+    /// storage stroke re-installs the daemon-wide layer — the applied
+    /// `[server]` `env_files` and `env` (the RAW vocabulary) and the
+    /// root dir beside it — under the same commit that moves CURRENT.
+    /// A server-only apply's diff is empty by the classifier's own
+    /// truth; the cell is the sync's whole face.
+    #[test]
+    fn the_applied_server_layers_reach_the_cell() {
+        let _cell = CELL_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let boot_yaml = "server:\n  socket: /tmp/necro122-cell.sock\n  env:\n    PORT: \"3000\"\nprocesses:\n  - name: one\n    cmd: /usr/bin/true\n";
+        let applied_yaml = "server:\n  socket: /tmp/necro122-cell.sock\n  env:\n    PORT: \"4000\"\n    LOG: quiet\n  env_files: [./daemon.env]\nprocesses:\n  - name: one\n    cmd: /usr/bin/true\n";
+        let (ledger, path) = ledger_with(boot_yaml);
+        // The boot's install is `prepare`'s (the daemon's stroke) — the
+        // pin starts from an empty cell and watches the APPLY land it.
+        crate::config::install_server_layer(None);
+        let dir = path.parent().expect("the ledger's dir").to_path_buf();
+        std::fs::write(dir.join("daemon.env"), "FROM_FILE=yes\n")
+            .expect("write the server env file beside the root config");
+
+        // The apply: the file rewritten, the applied copy re-derived
+        // from disk, committed — the real flow's three strokes.
+        std::fs::write(&path, applied_yaml).expect("rewrite the config");
+        let loaded = crate::config::load(&path).expect("parses");
+        let home = dirs::home_dir().expect("home");
+        let applied =
+            Arc::new(crate::config::normalize(loaded, &home).expect("the applied copy normalizes"));
+        let server = crate::config::EffectiveServer {
+            socket: PathBuf::from("/tmp/necro122-cell.sock"),
+            rows: std::num::NonZeroU16::new(24).expect("rows"),
+            cols: std::num::NonZeroU16::new(80).expect("cols"),
+            scrollback: 1000,
+        };
+        ledger.store_applied(
+            server,
+            String::from("digest-necro122"),
+            Arc::new(Vec::new()),
+            applied,
+        );
+
+        // THE CELL CARRIES THE APPLIED LAYER: the root dir, the RAW
+        // files list, the map's values — and CURRENT names the same
+        // section (one storage stroke).
+        let layer =
+            crate::config::current_server_layer().expect("the cell carries the applied layer");
+        assert_eq!(
+            layer.root_dir, dir,
+            "the root config's directory is the anchor"
+        );
+        assert_eq!(layer.env_files.len(), 1, "the RAW files list rides");
+        assert_eq!(
+            layer.env_files[0].path(),
+            Path::new("./daemon.env"),
+            "carried AS WRITTEN — the walks expand and re-read fresh"
+        );
+        assert_eq!(layer.env.get("PORT").map(String::as_str), Some("4000"));
+        assert_eq!(layer.env.get("LOG").map(String::as_str), Some("quiet"));
+        assert_eq!(
+            ledger
+                .current()
+                .server
+                .as_ref()
+                .expect("CURRENT carries the section")
+                .env
+                .get("PORT")
+                .map(String::as_str),
+            Some("4000"),
+            "the cell and CURRENT moved in one stroke"
+        );
+
+        // CLEANUP: the cell cleared — no sibling test inherits layers.
+        crate::config::install_server_layer(None);
+        assert!(crate::config::current_server_layer().is_none());
     }
 }

@@ -112,9 +112,12 @@ pub(super) fn settle_ok_hook(
 }
 
 /// The postmortem walk's env prep — the spawn walk's second copy, THE
-/// ENV-RESOLVING LAW verbatim (120/121): the OPENING first (`PWD` =
-/// the declaring config's directory, `DAEMON_PWD` = the daemon's);
-/// under explicit presets the process `env` map opens the walk; the
+/// ENV-RESOLVING LAW verbatim (120/121/122): the OPENING first (`PWD` =
+/// the declaring config's directory, `DAEMON_PWD` = the daemon's; the
+/// SERVER LAYER is already in the base — `daemon_env()` folded it,
+/// resolved fresh per walk); under explicit presets the process
+/// `env_files` load first, then the process `env` map (122, rule 4
+/// fallen — files before maps); the
 /// `cwd` step next (the shorthand's against the daemon env and the
 /// opening, a preset's after the process map; declared, it rewrites
 /// `PWD` so the layers' `$PWD` reads the child's directory); then the
@@ -131,10 +134,22 @@ pub(super) fn postmortem_prep(
     daemon_cwd: Option<&std::path::Path>,
 ) -> Result<(BTreeMap<String, String>, Option<PathBuf>), SpawnError> {
     let mut agg = daemon_env;
-    // THE OPENING (121): the chain's own variables join first.
+    // THE OPENING (121): the chain's own variables join first — the
+    // SERVER LAYER is already in the base (122: `daemon_env()` folded
+    // it; this stroke's `PWD` rewrite sits above it).
     crate::supervisor::spawn::open_env_chain(&mut agg, &instruction.config_dir, daemon_cwd);
-    // Law 3's head: the preset shape's process `env` map opens the walk.
+    // The env-file anchor: the `PWD` the chain holds at the entry's
+    // own position — the cwd step's RESOLUTION when declared, else the
+    // opening's (or an earlier layer's own `PWD` write).
+    let env_anchor =
+        |raw: &std::path::Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
+            crate::supervisor::spawn::anchor_env_file("env file", raw, env, &instruction.config_dir)
+        };
+    // Law 3's head (122, rule 4 FALLEN): the preset shape's process
+    // layers open the walk — the FILES then the map (rule 2's letter),
+    // the files anchored at the `PWD` the second stroke wrote.
     if !instruction.implicit_default {
+        load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
         expand_env_map(&instruction.env.process_env, &mut agg)?;
     }
     // THE CWD STEP (Delta 1 + Delta 2).
@@ -146,10 +161,6 @@ pub(super) fn postmortem_prep(
     if let Some(dir) = cwd.as_deref() {
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
-    let env_anchor =
-        |raw: &std::path::Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
-            crate::supervisor::spawn::anchor_env_file("env file", raw, env, &instruction.config_dir)
-        };
     load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
     if instruction.implicit_default {
         expand_env_map(&instruction.env.process_env, &mut agg)?;

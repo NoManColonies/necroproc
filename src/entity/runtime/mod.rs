@@ -632,9 +632,19 @@ impl ProcessMetadata {
         }
         // THE WATCHER'S TICK: the view's bodies changed —
         // the resolved env_file paths may have moved with them (an env
-        // map is an expansion input). The bump is unconditional: the
-        // per-process watcher re-derives its watch set on every apply,
-        // and a set that did not move costs one resolution.
+        // map is an expansion input). The bump rides its own method
+        // (122): the config watcher's server-file hot-reload stroke
+        // lands through the same door.
+        self.bump_watch_generation();
+    }
+
+    /// THE WATCHER'S TICK, one method (122): every re-target lands
+    /// through here — the apply's `sync_config` stroke and the config
+    /// watcher's server-file hot-reload stroke alike. The bump is
+    /// unconditional: the per-process watcher re-derives its watch set
+    /// on every stroke, and a set that did not move costs one
+    /// resolution.
+    pub fn bump_watch_generation(&self) {
         self.watch_generation.send_modify(|generation| {
             *generation = generation.wrapping_add(1);
         });

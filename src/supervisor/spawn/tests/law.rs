@@ -401,3 +401,163 @@ fn a_layer_s_pwd_write_is_the_fallback_cwd() {
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+// === THE SERVER LAYER (122): the base's new rung, the root-dir
+// `PWD`, the walk's failures. ===
+
+/// THE CELL'S TEST LOCK (122): the pins that install the daemon-wide
+/// layer share one mutex — the cell is a process-global, and a
+/// sibling's clear must never race an assert.
+static SERVER_CELL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// THE SERVER LAYER OPENS THE WALK (122): the base handed in — the
+/// inherited environment with the server layer folded — IS the
+/// child's floor. The process layers read it: a shorthand's `cmd` and
+/// map, a preset's process files and map, all expand against server
+/// values; what the server layer names, the children receive.
+#[test]
+fn the_server_layer_opens_the_walk() {
+    let dir = std::env::temp_dir().join(format!("necro122-opens-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the fixture dir");
+    std::fs::write(dir.join("proc.env"), "FROM_FILE=yes\n").expect("write the process file");
+
+    // THE SHORTHAND: `cmd` and the map read the server values.
+    let mut raw = instruction("/bin/serve-$PORT", &["$LOG"]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env.set("EXTRA", "$PORT/plus");
+    let base = super::daemon_env(&[
+        ("PORT", "4000"),      // the server layer's
+        ("LOG", "quiet"),      // the server layer's
+        ("SHELL", "/bin/zsh"), // the inherited survivor
+    ]);
+    let plan = spawn_plan_with(&raw, base, None).expect("the plan builds");
+    assert_eq!(plan.cmd, "/bin/serve-4000", "cmd reads the server layer");
+    assert_eq!(plan.args, vec!["quiet"], "args read the server layer");
+    assert_eq!(
+        plan.process_env.get("EXTRA").map(String::as_str),
+        Some("4000/plus"),
+        "the process map expands against the server layer"
+    );
+
+    // THE PRESET SHAPE: the process FILES load after the server layer
+    // — a file value may reference a server value, and the map
+    // follows the files.
+    let mut preset = instruction("/bin/serve-$FROM_FILE", &[]);
+    preset.implicit_default = false;
+    preset.config_dir = dir.clone();
+    preset.env.process_env_files = vec![EnvFile::Path(PathBuf::from("./proc.env"))];
+    preset.env.process_env.set("JOINED", "$PORT-and-$FROM_FILE");
+    let base = super::daemon_env(&[("PORT", "4000")]);
+    let plan = spawn_plan_with(&preset, base, None).expect("the preset plan builds");
+    assert_eq!(
+        plan.cmd, "/bin/serve-yes",
+        "the preset's cmd reads the process file's value over the server layer"
+    );
+    assert_eq!(
+        plan.process_env.get("JOINED").map(String::as_str),
+        Some("4000-and-yes"),
+        "the map sees the server layer and the file together"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SERVER LAYER'S `PWD` IS THE ROOT CONFIG'S DIRECTORY (122): a
+/// server value's `$PWD` reads the ROOT's directory — for a process
+/// declared in an INCLUDED file too — while the process's own
+/// `cwd: ./x` anchors at the DECLARING file's directory (the second
+/// stroke's rewrite). The pure core resolves the layer; the walk
+/// proves the two directories apart.
+#[test]
+fn the_server_pwd_is_the_root_config_s_directory() {
+    let root = std::env::temp_dir().join(format!("necro122-root-{}", std::process::id()));
+    let included = root.join("included");
+    std::fs::create_dir_all(&included).expect("create the declaring dir");
+    std::fs::create_dir_all(included.join("x")).expect("create the cwd dir");
+
+    // The pure core: a server value's `$PWD` reads the ROOT dir.
+    let layer = crate::config::ServerLayer {
+        root_dir: root.clone(),
+        env_files: Vec::new(),
+        env: crate::config::EnvMap::from([("AT_ROOT", "$PWD/here")]),
+    };
+    let base = crate::config::resolve_server_layer(&layer, &super::daemon_env(&[]), None)
+        .expect("the layer resolves");
+    assert_eq!(
+        base.get("AT_ROOT").map(String::as_str),
+        Some(&*format!("{}/here", root.display())),
+        "a server value's `$PWD` names the root config's directory"
+    );
+
+    // THE WALK: the declaring file is the INCLUDED dir — the process's
+    // own `cwd: ./x` anchors THERE, never at the root the server
+    // layer's `PWD` spoke.
+    let mut raw = instruction("/bin/run", &[]);
+    raw.implicit_default = false;
+    raw.config_dir = included.clone();
+    raw.cwd = Some(PathBuf::from("./x"));
+    let plan = spawn_plan_with(&raw, base, None).expect("the plan builds");
+    assert_eq!(
+        plan.cwd,
+        Some(included.join("x")),
+        "the process's own `cwd` anchors at the declaring file's directory"
+    );
+    std::fs::remove_dir_all(&root).expect("clean the temp dir");
+}
+
+/// A MISSING REQUIRED SERVER ENTRY FAILS THE WALK, NAMED (122): the
+/// base resolution refuses with the path spoken — the raise's
+/// `spawn failed`, the ending's own ending, the watcher's warn all
+/// sit on this one refusal.
+#[test]
+fn a_missing_required_server_entry_fails_the_walk_named() {
+    let _cell = SERVER_CELL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let layer = crate::config::ServerLayer {
+        root_dir: PathBuf::from("/nonexistent-necro122"),
+        env_files: vec![EnvFile::Path(PathBuf::from("./ghosts.env"))],
+        env: crate::config::EnvMap::default(),
+    };
+    crate::config::install_server_layer(Some(layer));
+    let err = crate::supervisor::spawn::daemon_env().expect_err("the missing entry fails the walk");
+    match &err {
+        SpawnError::EnvFile { path, .. } => {
+            assert!(
+                path.to_string_lossy().contains("ghosts.env"),
+                "the path named: {err}"
+            );
+        }
+        other => panic!("the env-file error speaks: {other:?}"),
+    }
+    crate::config::install_server_layer(None);
+}
+
+/// A MISSING OPTIONAL SERVER ENTRY IS SKIPPED (122): the walk goes on,
+/// the base carrying neither the entry nor an error — 119's one
+/// excuse, the server layer's own.
+#[test]
+fn a_missing_optional_server_entry_is_skipped() {
+    let _cell = SERVER_CELL_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let layer = crate::config::ServerLayer {
+        root_dir: PathBuf::from("/nonexistent-necro122"),
+        env_files: vec![EnvFile::Spec {
+            path: PathBuf::from("./ghosts.env"),
+            optional: true,
+        }],
+        env: crate::config::EnvMap::from([("PRESENT", "yes")]),
+    };
+    crate::config::install_server_layer(Some(layer));
+    let base = crate::supervisor::spawn::daemon_env().expect("the optional miss is excused");
+    assert_eq!(
+        base.get("PRESENT").map(String::as_str),
+        Some("yes"),
+        "the walk went on to the map"
+    );
+    assert!(
+        !base.contains_key("FROM_GHOST"),
+        "the absent entry folded nothing"
+    );
+    crate::config::install_server_layer(None);
+}

@@ -24,9 +24,12 @@ use crate::supervisor::spawn::expand_env_map;
 /// OPENS with the chain's own variables (`PWD` = the declaring
 /// config's directory, `DAEMON_PWD` = the daemon's own), then the
 /// `cwd` step — the shorthand's against the daemon env and the
-/// opening, a preset's after the process `env` map (the shape flag
+/// opening, a preset's after the process layers (the FILES then the
+/// map, 122's rule 4 fallen; the shape flag
 /// keys the order) — and a declared cwd rewrites `PWD` before the
-/// layers load (the layers' `$PWD` is the child's). The process-level
+/// layers load (the layers' `$PWD` is the child's). The server layer
+/// is already in the base (122: `daemon_env()` folded it; the second
+/// stroke's `PWD` rewrite sits above it). The process-level
 /// watchs expand against the agg as of the process level (the cwd
 /// step's agg ⊕ the process layers),
 /// preset-level against the completed agg (the preset's own env feeds
@@ -53,13 +56,28 @@ pub(super) fn resolved_layers(
     daemon_cwd: Option<&std::path::Path>,
 ) -> (Vec<(PathBuf, bool)>, Vec<Watched>, Option<PathBuf>) {
     let mut agg = daemon_env.clone();
-    // THE OPENING (121): the chain's own variables join first.
+    // THE OPENING (121): the chain's own variables join first — the
+    // SERVER LAYER is already in the base (122: `daemon_env()` folded
+    // it; this stroke's `PWD` rewrite sits above it).
     crate::supervisor::spawn::open_env_chain(&mut agg, &instruction.config_dir, daemon_cwd);
-    // Law 3's head: the preset shape's process `env` map opens the walk.
+    let mut env_files = Vec::new();
+    // Law 3's head (122, rule 4 FALLEN): the preset shape's process
+    // layers open the walk — the FILES then the map (rule 2's letter),
+    // the files anchored at the `PWD` the second stroke wrote.
+    if !instruction.implicit_default
+        && !resolve_file_layer(
+            &instruction.env.process_env_files,
+            &mut agg,
+            &instruction.config_dir,
+            &mut env_files,
+        )
+    {
+        return (env_files, Vec::new(), None);
+    }
     if !instruction.implicit_default
         && expand_env_map(&instruction.env.process_env, &mut agg).is_err()
     {
-        return (Vec::new(), Vec::new(), None);
+        return (env_files, Vec::new(), None);
     }
     // THE CWD STEP — the law's first step of its layer; declared, the
     // `PWD` rewrite joins before the layers load. Unresolvable: the
@@ -71,7 +89,6 @@ pub(super) fn resolved_layers(
     if let Some(dir) = declared.as_deref() {
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
-    let mut env_files = Vec::new();
     if !resolve_file_layer(
         &instruction.env.process_env_files,
         &mut agg,
@@ -82,7 +99,8 @@ pub(super) fn resolved_layers(
     }
     // The process map joins where the law seats it — after the cwd
     // step under the shorthand (it already joined above under
-    // presets), before the preset file's path loads either way.
+    // presets, after its files), before the preset file's path loads
+    // either way.
     if instruction.implicit_default
         && expand_env_map(&instruction.env.process_env, &mut agg).is_err()
     {

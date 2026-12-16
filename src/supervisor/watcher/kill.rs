@@ -65,16 +65,31 @@ pub(super) async fn drive_kill(
         // The walk after the banner, BEFORE the banish: the selection is
         // still the dead attempt's, and `Banished` — what `at_rest` waits
         // for — only lands once the walk is done. Hooks inside the settle.
-        let daemon_env = crate::supervisor::spawn::daemon_env();
-        let daemon_cwd = std::env::current_dir().ok();
-        run_postmortem(
-            name,
-            meta,
-            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            DeathReason::Unpin,
-            &daemon_env,
-            daemon_cwd.as_deref(),
-        );
+        // THE BASE (122): the daemon env (inherited, then the server
+        // layer) resolved fresh for this walk; a failed layer speaks
+        // the walk's own ending — the walk is skipped, warned, and
+        // the banish completes either way.
+        match crate::supervisor::spawn::daemon_env() {
+            Ok(daemon_env) => {
+                let daemon_cwd = std::env::current_dir().ok();
+                run_postmortem(
+                    name,
+                    meta,
+                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                    DeathReason::Unpin,
+                    &daemon_env,
+                    daemon_cwd.as_deref(),
+                );
+            }
+            Err(error) => {
+                meta.write_banner(&format!("postmortem failed ({error})"));
+                tracing::warn!(
+                    %name,
+                    "the daemon env layer failed to resolve — the \
+                     postmortem walk is skipped: {error}"
+                );
+            }
+        }
     }
     banish(name, meta, grimoire);
 }
@@ -194,15 +209,29 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
     // under. Whatever the walk did — every ending is warn-and-
     // continue — the banish completes: the attribution, the clear,
     // and the release ride after it.
-    let daemon_env = crate::supervisor::spawn::daemon_env();
-    let daemon_cwd = std::env::current_dir().ok();
-    crate::supervisor::hooks::run_post_cleanup(
-        name,
-        meta,
-        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-        &daemon_env,
-        daemon_cwd.as_deref(),
-    );
+    // THE BASE (122): the daemon env (inherited, then the server
+    // layer) resolved fresh for this walk — a failed layer skips the
+    // walk, warned (every ending is warn-and-continue), and the
+    // banish completes.
+    match crate::supervisor::spawn::daemon_env() {
+        Ok(daemon_env) => {
+            let daemon_cwd = std::env::current_dir().ok();
+            crate::supervisor::hooks::run_post_cleanup(
+                name,
+                meta,
+                meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                &daemon_env,
+                daemon_cwd.as_deref(),
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                %name,
+                "the daemon env layer failed to resolve — the \
+                 post-cleanup walk is skipped: {error}"
+            );
+        }
+    }
     // Attribution BEFORE the release: `deps` still holds the released
     // strong refs alive while `restore_ownership` migrates any surviving
     // pin-rooted cyclic peers; only `Direct` edges carry keep-alive

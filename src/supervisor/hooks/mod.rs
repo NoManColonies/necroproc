@@ -384,7 +384,9 @@ pub(super) fn run_pre_spawn(
 ///   words).
 ///
 /// The hook base is the FULL agg law rebuilt for a dead attempt: the
-/// daemon env ⊕ the dead attempt's own four layers (the selection is
+/// daemon env (122: the inherited environment with THE SERVER LAYER
+/// folded — resolved fresh for this walk, never cached) ⊕ the dead
+/// attempt's own four layers (the selection is
 /// still the dead attempt's at every walk site — `banish` clears it
 /// after). The `env_bequest` voice keeps its channel semantics
 /// (protocol stdout, never echoed) but bequeaths nothing beyond the

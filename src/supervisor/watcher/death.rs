@@ -80,17 +80,31 @@ pub(super) fn detect_death(
             DeathReason::Crashed(reason),
         );
         // The walk after the banner — adjacency pinned, the state
-        // already landed `Crashed`.
-        let daemon_env = crate::supervisor::spawn::daemon_env();
-        let daemon_cwd = std::env::current_dir().ok();
-        run_postmortem(
-            name,
-            meta,
-            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            DeathReason::Crashed(reason),
-            &daemon_env,
-            daemon_cwd.as_deref(),
-        );
+        // already landed `Crashed`. THE BASE (122): the daemon env
+        // (inherited, then the server layer) resolved fresh for this
+        // walk; a failed layer speaks the walk's own ending — the
+        // walk is skipped, warned, and the death stands complete.
+        match crate::supervisor::spawn::daemon_env() {
+            Ok(daemon_env) => {
+                let daemon_cwd = std::env::current_dir().ok();
+                run_postmortem(
+                    name,
+                    meta,
+                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                    DeathReason::Crashed(reason),
+                    &daemon_env,
+                    daemon_cwd.as_deref(),
+                );
+            }
+            Err(error) => {
+                meta.write_banner(&format!("postmortem failed ({error})"));
+                tracing::warn!(
+                    %name,
+                    "the daemon env layer failed to resolve — the \
+                     postmortem walk is skipped: {error}"
+                );
+            }
+        }
     }
 }
 

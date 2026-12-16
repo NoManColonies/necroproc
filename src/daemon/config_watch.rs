@@ -1,7 +1,12 @@
 //! The config watcher: the daemon watches its resolved config path
 //! AND every file its current composition includes — each with its
 //! parent directory (editors write through rename-over) — and every
-//! settled change on any member becomes THE pending config. The rules
+//! settled change on any member becomes THE pending config. THE
+//! SERVER LAYER'S FILES (122) join the same set — watched so a
+//! settled edit on one is THE HOT-RELOAD STROKE: every process's
+//! watcher re-targets, NO process restarts and no pending lands (a
+//! server env file is not a config edit; the next walk reads the new
+//! bytes). The rules
 //! the watch obeys:
 //!
 //! - LAST ONE WINS: the ledger's pending slot is a slot, not a queue;
@@ -15,7 +20,8 @@
 //! - The WATCH SET re-targets onto the latest composition's files (an
 //!   `includes:` edit that adds or drops files is itself a root edit —
 //!   the new set joins the watch at the apply and, belt-and-suspenders,
-//!   at each reconcile beat).
+//!   at each reconcile beat) — beside the current `[server] env_files`'
+//!   resolved paths (a `$VAR`-bearing entry joins when it resolves).
 //! - Watching is robustness, not liveness: a watcher that cannot
 //!   start warns and the daemon runs on (the files are still the
 //!   acknowledge's source of truth — the verbs re-read nothing; the
@@ -63,6 +69,7 @@ const RECONCILE_BEAT: Duration = Duration::from_secs(2);
 /// runtime drops, the task unwinds).
 pub(crate) fn spawn_config_watcher(
     ledger: Arc<ConfigLedger>,
+    grimoire: Arc<crate::supervisor::Grimoire>,
     events: broadcast::Sender<LifecycleEvent>,
 ) {
     let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
@@ -91,10 +98,13 @@ pub(crate) fn spawn_config_watcher(
 
     // The first re-target joins the boot composition's files at once;
     // the beat re-checks (an apply re-targets by the same stroke).
+    // THE SERVER LAYER'S FILES (122) ride the same re-target: the
+    // current `[server] env_files` entries join the set, watched so a
+    // settled edit hot-reloads the layer.
     retarget(&mut debouncer, &ledger, &mut watched);
 
     tokio::spawn(async move {
-        run_watch(batch_rx, ledger, events, &mut debouncer, watched).await;
+        run_watch(batch_rx, ledger, grimoire, events, &mut debouncer, watched).await;
         // The debouncer stays alive for the daemon's life.
         drop(debouncer);
     });
@@ -130,10 +140,21 @@ fn watch_member(debouncer: &mut Watcher, member: &Path, watched: &mut BTreeSet<P
 /// THE RE-TARGET: the watch set follows the ledger's CURRENT
 /// composition — new members join (an `includes:` edit that adds
 /// files re-targets here); stale handles stay (a dropped file's watch
-/// is harmless — its events name no member and filter out).
+/// is harmless — its events name no member and filter out). THE
+/// SERVER LAYER'S FILES (122) join beside them: the current
+/// `[server] env_files` entries, RESOLVED the way the walk resolves
+/// them (a `$VAR`-bearing entry joins when it resolves; an
+/// unresolvable one contributes nothing — watching is robustness, not
+/// liveness). A settled edit to one is THE HOT-RELOAD STROKE, never a
+/// pending.
 fn retarget(debouncer: &mut Watcher, ledger: &ConfigLedger, watched: &mut BTreeSet<PathBuf>) {
     for member in ledger.composed_files() {
         watch_member(debouncer, &member, watched);
+    }
+    if let Some(layer) = crate::config::current_server_layer() {
+        for path in crate::config::server_layer_watch_paths(&layer) {
+            watch_member(debouncer, &path, watched);
+        }
     }
 }
 
@@ -150,6 +171,7 @@ fn retarget(debouncer: &mut Watcher, ledger: &ConfigLedger, watched: &mut BTreeS
 async fn run_watch(
     mut batches: tokio::sync::mpsc::UnboundedReceiver<DebounceEventResult>,
     ledger: Arc<ConfigLedger>,
+    grimoire: Arc<crate::supervisor::Grimoire>,
     events: broadcast::Sender<LifecycleEvent>,
     debouncer: &mut Watcher,
     mut watched: BTreeSet<PathBuf>,
@@ -169,6 +191,23 @@ async fn run_watch(
                             || needs_rescan(&batch)
                         {
                             announce(&ledger, &events);
+                        } else if touches_server_file(&batch) {
+                            // THE HOT-RELOAD STROKE (122): a settled
+                            // edit to a server env file re-targets
+                            // every process's watcher and lands NO
+                            // pending — the next walk reads the new
+                            // bytes. A server env file is NOT a
+                            // process env file: it joins no process's
+                            // `watch_set` — that watch RESTARTS (the
+                            // dev loop's law).
+                            let watchers = bump_all_watchers(&grimoire);
+                            tracing::info!(
+                                watchers,
+                                "a server env file changed — the \
+                                 daemon-wide env layer hot-reloads: \
+                                 every watcher re-targets, no process \
+                                 restarts"
+                            );
                         }
                     }
                     Some(Err(errors)) => {
@@ -206,6 +245,38 @@ fn touches_config(batch: &[DebouncedEvent], root: &Path, members: &[PathBuf]) ->
                     .any(|member| path == member || is_rename_of(path, member))
         })
     })
+}
+
+/// Does this settled batch speak a SERVER env file (122)? The current
+/// server layer's resolved entry paths, the rename law beside them —
+/// the same face [`touches_config`] reads members with. The cell read
+/// per batch: a concurrent apply may have swapped the layer wholesale.
+fn touches_server_file(batch: &[DebouncedEvent]) -> bool {
+    let Some(layer) = crate::config::current_server_layer() else {
+        return false;
+    };
+    let server_files = crate::config::server_layer_watch_paths(&layer);
+    batch.iter().any(|event| {
+        event.paths.iter().any(|path| {
+            server_files
+                .iter()
+                .any(|file| path == file || is_rename_of(path, file))
+        })
+    })
+}
+
+/// THE STROKE'S HALF: every live process's watcher re-targets — the
+/// extracted tick ([`ProcessMetadata::bump_watch_generation`], the
+/// apply's `sync_config` stroke beside it). Returns the count, the
+/// log line's fact. Kept and idle alike: an idle process's watcher
+/// re-deriving its set costs one resolution.
+fn bump_all_watchers(grimoire: &crate::supervisor::Grimoire) -> usize {
+    let metas = grimoire.metadata.read();
+    let count = metas.len();
+    for meta in metas.values() {
+        meta.bump_watch_generation();
+    }
+    count
 }
 
 /// Does this settled batch speak the RESCAN notice? FSEvents reports
@@ -289,8 +360,9 @@ mod tests {
     use crate::wire::LifecycleEvent;
 
     /// A ledger over a real temp file (the stumble reconciles against
-    /// the DISK — its truth is the subject).
-    fn ledger_with(body: &str) -> (Arc<ConfigLedger>, PathBuf) {
+    /// the DISK — its truth is the subject), beside its grimoire (the
+    /// hot-reload stroke's bump target).
+    fn ledger_with(body: &str) -> (Arc<ConfigLedger>, PathBuf, Arc<crate::supervisor::Grimoire>) {
         static FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir =
@@ -305,6 +377,9 @@ mod tests {
         let server =
             crate::config::resolve_server(resolved.server.as_ref(), &dir, &home, (None, None))
                 .expect("resolves");
+        let grimoire = Arc::new(crate::supervisor::Grimoire::from_resolved(
+            &resolved, &server,
+        ));
         (
             Arc::new(ConfigLedger::boot(
                 path.clone(),
@@ -314,6 +389,7 @@ mod tests {
                 (None, None),
             )),
             path,
+            grimoire,
         )
     }
 
@@ -338,14 +414,23 @@ mod tests {
     /// announced and held.
     #[tokio::test]
     async fn a_stumbled_batch_reconciles_the_pending_against_the_file() {
-        let (ledger, path) = ledger_with(GOOD);
+        let (ledger, path, grimoire) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
         let mut debouncer = idle_debouncer();
         let watched = BTreeSet::new();
-        let (task_ledger, task_events) = (Arc::clone(&ledger), events.clone());
+        let (task_ledger, task_grimoire, task_events) =
+            (Arc::clone(&ledger), grimoire, events.clone());
         tokio::spawn(async move {
-            run_watch(batch_rx, task_ledger, task_events, &mut debouncer, watched).await;
+            run_watch(
+                batch_rx,
+                task_ledger,
+                task_grimoire,
+                task_events,
+                &mut debouncer,
+                watched,
+            )
+            .await;
         });
 
         // The loop is up and the ledger at its boot digest. THE FIRST
@@ -395,14 +480,23 @@ mod tests {
     /// never saw still lands its pending when the notice arrives.
     #[tokio::test]
     async fn a_rescan_notice_reconciles_the_pending_against_the_file() {
-        let (ledger, path) = ledger_with(GOOD);
+        let (ledger, path, grimoire) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
         let mut debouncer = idle_debouncer();
         let watched = BTreeSet::new();
-        let (task_ledger, task_events) = (Arc::clone(&ledger), events.clone());
+        let (task_ledger, task_grimoire, task_events) =
+            (Arc::clone(&ledger), grimoire, events.clone());
         tokio::spawn(async move {
-            run_watch(batch_rx, task_ledger, task_events, &mut debouncer, watched).await;
+            run_watch(
+                batch_rx,
+                task_ledger,
+                task_grimoire,
+                task_events,
+                &mut debouncer,
+                watched,
+            )
+            .await;
         });
 
         // The unseen edit, then the ancestor-named rescan notice —
@@ -489,7 +583,7 @@ mod tests {
     /// nothing (dedup).
     #[test]
     fn the_watch_set_tracks_the_composition_and_dedups() {
-        let (ledger, _path) = ledger_with(GOOD);
+        let (ledger, _path, _grimoire) = ledger_with(GOOD);
         let members = ledger.composed_files();
         assert_eq!(members.len(), 1, "the single-file composition: {members:?}");
 
@@ -578,5 +672,84 @@ mod tests {
             3,
             "two files + the shared parent: {watched:?}"
         );
+    }
+
+    /// THE PURE STROKE (122): a settled edit speaking a SERVER env
+    /// file is classified by the cell's resolved paths (the rename
+    /// law beside them), and the stroke bumps every process's
+    /// watcher through the extracted tick — the count is the log
+    /// line's fact, no process restarts (nothing here touches the
+    /// grimoire's views or the ledger's pending).
+    #[test]
+    fn a_settled_server_env_file_edit_bumps_the_watchers_and_restarts_nothing() {
+        let (ledger, _path, grimoire) = ledger_with(GOOD);
+        let dir = ledger
+            .path()
+            .parent()
+            .expect("the fixture dir")
+            .to_path_buf();
+        let server_file = dir.join("daemon.env");
+        std::fs::write(&server_file, "PORT=8080\n").expect("write the server env file");
+
+        // THE CELL HOLDS THE RAW LAYER; the resolved path joins the
+        // stroke's classification set.
+        crate::config::install_server_layer(Some(crate::config::ServerLayer {
+            root_dir: dir.clone(),
+            env_files: vec![crate::config::EnvFile::Path(PathBuf::from("./daemon.env"))],
+            env: crate::config::EnvMap::default(),
+        }));
+
+        // THE CLASSIFICATION: the file's own path speaks; a sibling
+        // does not; a rename-over (same name, same parent) does.
+        let batch = |path: &PathBuf| {
+            vec![DebouncedEvent {
+                event: notify_debouncer_full::notify::Event::new(
+                    notify_debouncer_full::notify::EventKind::Other,
+                )
+                .add_path(path.clone()),
+                time: std::time::Instant::now(),
+            }]
+        };
+        assert!(
+            super::touches_server_file(&batch(&server_file)),
+            "the server file's own event speaks"
+        );
+        assert!(
+            !super::touches_server_file(&batch(&dir.join("sibling.env"))),
+            "a sibling's event does not"
+        );
+        let renamed = dir.join("daemon.env"); // the rename-over's NEW path
+        assert!(
+            super::touches_server_file(&batch(&renamed)),
+            "the rename-over's new path speaks"
+        );
+
+        // THE STROKE: every process's watcher re-targets through the
+        // extracted tick — the subscriber sees the bump, the count is
+        // the grimoire's size, and nothing else moved (the pending is
+        // untouched — `/config/pending` would read `none`).
+        let meta = grimoire
+            .metadata
+            .read()
+            .get(&crate::entity::ProcessName::new("one"))
+            .expect("the process's metadata")
+            .clone();
+        let mut generation = meta.watch_generation.subscribe();
+        assert_eq!(*generation.borrow_and_update(), 0, "no stroke yet");
+        let count = super::bump_all_watchers(&grimoire);
+        assert_eq!(count, 1, "the log line's fact: every watcher bumped");
+        assert_eq!(
+            *generation.borrow_and_update(),
+            1,
+            "the watcher's tick landed"
+        );
+        assert_eq!(
+            ledger.state(),
+            crate::config::reload::PendingState::None,
+            "no pending lands — the edit is not a config edit"
+        );
+
+        // CLEANUP: the cell cleared.
+        crate::config::install_server_layer(None);
     }
 }

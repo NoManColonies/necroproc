@@ -51,11 +51,12 @@ pub(super) fn normalize_process(
 
     // The launcher shorthand only applies without explicit presets; the env
     // layers are exempt — they sit in `EnvLayers` alongside every preset.
-    // RULE 4 (120's Delta 3) ends the exemption for `env_files`: a
-    // top-level list beside explicit presets is REFUSED — it has no
-    // `cwd` of its own to anchor against (the `cwd`'s own reason). The
-    // shared file is the first entry of each preset's `env_files`
-    // list. BOTH spellings (the alias folds first — 119's).
+    // RULE 4 (122) FALLS: a top-level `env_files` beside explicit presets
+    // is LEGAL again — the list rides `EnvLayers.process_env_files` for
+    // BOTH shapes, its relative entries anchored at the declaring file's
+    // directory (the `PWD` the walks' second stroke wrote; the process
+    // layer has no `cwd` of its own under presets). 120's refusal — one
+    // item old — is gone; the conflict list is otherwise untouched.
     if !process.presets.is_empty() {
         for (field, present) in [
             ("summary", process.summary.is_some()),
@@ -63,7 +64,6 @@ pub(super) fn normalize_process(
             ("cmd", process.cmd.is_some()),
             ("args", !process.args.is_empty()),
             ("cwd", process.cwd.is_some()),
-            ("env_files", !process.env_files.is_empty()),
             ("depends_on", !process.depends_on.is_empty()),
             ("deferred", process.deferred.is_some()),
             ("stop_timeout", process.stop_timeout.is_some()),
@@ -377,6 +377,48 @@ fn resolve_env_files(
         }
     }
     Ok(entries.to_vec())
+}
+
+/// THE SERVER LAYER'S LOAD GATE (122): the root `[server]` section's
+/// `env_files` entries are read at EVERY load — the boot, `config
+/// verify`, a pending parse — as a process's own `$`-free entries are
+/// ([`resolve_env_files`]'s law): a missing REQUIRED entry or a
+/// malformed one fails the load; an absent OPTIONAL one passes; the
+/// load still carries the RAW list. THE ONE DIFFERENCE: the anchor is
+/// always the ROOT config's directory (the section is root-only —
+/// there is no `cwd` question), so every static entry is checkable.
+/// A `$VAR`-bearing path rides unchecked (the variable may
+/// legitimately be unset for THIS boot); its failures land at the
+/// walks. A CHECK whose result is discarded, not a cache.
+pub(super) fn gate_server_env_files(
+    entries: &[crate::config::EnvFile],
+    config_dir: &Path,
+    home: &Path,
+) -> Result<(), ConfigError> {
+    for entry in entries {
+        let path = entry.path();
+        // Uncheckable at load: the path names a variable — carried
+        // raw and unchecked, the walks re-expand + re-read it fresh.
+        if path.to_string_lossy().contains('$') {
+            continue;
+        }
+        let absolute = resolve_path(path, config_dir, home);
+        match env::read_env_file(&absolute) {
+            Ok(_) => {}
+            // THE ONE EXCUSE: a missing OPTIONAL entry passes the load.
+            Err(crate::config::EnvFileError::Io {
+                kind: std::io::ErrorKind::NotFound,
+                ..
+            }) if entry.optional() => {}
+            Err(err) => {
+                return Err(err).context(EnvFileSnafu {
+                    path: absolute.clone(),
+                    cwd_anchored: true,
+                });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Tilde-expand, anchor relative paths against the config dir, and

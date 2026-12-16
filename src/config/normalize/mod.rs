@@ -99,6 +99,13 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         composition,
         ..
     } = loaded;
+    // THE SERVER LAYER'S GATE (122): the root section's `$`-free env
+    // file entries are read HERE — a missing required entry or a
+    // malformed one fails the load, an absent optional one passes.
+    // The load still carries the RAW list; the walks re-read fresh.
+    if let Some(server) = &config.server {
+        steps::gate_server_env_files(&server.env_files, &dir, home)?;
+    }
     let mut processes = BTreeMap::new();
     for process in &config.processes {
         let name = ProcessName::new(process.name.clone());

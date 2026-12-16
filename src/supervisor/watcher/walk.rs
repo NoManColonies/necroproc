@@ -501,16 +501,30 @@ pub(super) async fn drive_restart(
     // here all the same: the era ends at the swap, wherever its
     // attempt stood.
     if let Some(retiring) = plan.retiring.as_ref() {
-        let daemon_env = crate::supervisor::spawn::daemon_env();
-        let daemon_cwd = std::env::current_dir().ok();
-        crate::supervisor::hooks::run_retiring_cleanup(
-            name,
-            meta,
-            retiring,
-            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            &daemon_env,
-            daemon_cwd.as_deref(),
-        );
+        // THE BASE (122): the daemon env (inherited, then the server
+        // layer) resolved fresh for this walk — a failed layer skips
+        // the walk, warned (the swap's warn-and-continue law), and
+        // the swap completes.
+        match crate::supervisor::spawn::daemon_env() {
+            Ok(daemon_env) => {
+                let daemon_cwd = std::env::current_dir().ok();
+                crate::supervisor::hooks::run_retiring_cleanup(
+                    name,
+                    meta,
+                    retiring,
+                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                    &daemon_env,
+                    daemon_cwd.as_deref(),
+                );
+            }
+            Err(error) => {
+                tracing::warn!(
+                    %name,
+                    "the daemon env layer failed to resolve — the \
+                     retiring-cleanup walk is skipped: {error}"
+                );
+            }
+        }
     }
 
     // THE ANNOUNCE — between the death and the birth, the raise's own

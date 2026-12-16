@@ -164,16 +164,21 @@ fn raise_inner(
     progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> Result<Raised, SpawnError> {
     // Capture the daemon base env ONCE per attempt (the inherited
-    // environment, verbatim — the opening, not this read, owns `PWD`)
-    // so the plan, every raise-time hook walk, and the final child env
-    // all read the exact same base snapshot. Beside it, the daemon's
-    // own directory — THE `DAEMON_PWD` the chain opens with (121), the
-    // real directory, never the inherited `$PWD`: a shell's stale
-    // export lies. A failed read (a vanished directory) injects no
-    // `DAEMON_PWD` — a field naming it refuses `MissingVar`, the
-    // standing law for an absent variable — and it rides the base env
-    // so the delivered child env and every hook base carry it.
-    let mut base_env = daemon_env();
+    // environment, verbatim, then THE SERVER LAYER folded above it —
+    // 122's rung, resolved fresh at every attempt; the opening, not
+    // this read, owns `PWD`) so the plan, every raise-time hook walk,
+    // and the final child env all read the exact same base snapshot.
+    // A server layer failure (a missing required entry, a malformed
+    // one, an unset variable) refuses THE ATTEMPT — `EnvFileSnafu`,
+    // the `spawn failed` voice — never the daemon. Beside it, the
+    // daemon's own directory — THE `DAEMON_PWD` the chain opens with
+    // (121), the real directory, never the inherited `$PWD`: a
+    // shell's stale export lies. A failed read (a vanished directory)
+    // injects no `DAEMON_PWD` — a field naming it refuses
+    // `MissingVar`, the standing law for an absent variable — and it
+    // rides the base env so the delivered child env and every hook
+    // base carry it.
+    let mut base_env = daemon_env()?;
     let daemon_cwd = std::env::current_dir().ok();
     if let Some(dir) = daemon_cwd.as_deref() {
         base_env.insert(
@@ -415,17 +420,31 @@ fn before_init_speaks(
     }
 }
 
-/// The daemon's inherited env — the expansion's base layer, read the
-/// same way by every consumer (the spawn plan, the hook walks, the
-/// file watcher). THE INHERITED ENVIRONMENT, VERBATIM (121): the
-/// shell-faithful `PWD` seed is GONE — the OPENING owns `PWD` before
-/// any expansion (`open_env_chain`, the walk's first stroke), so no
-/// launcher environment turns a config's `$PWD` into a lie and no
-/// inherited value survives the opening's write. What the daemon's
-/// parent exported is what this reads — `DAEMON_PWD` (the real
-/// directory) is the addressable twin.
-pub(super) fn daemon_env() -> BTreeMap<String, String> {
-    std::env::vars().collect()
+/// The daemon's base env — the expansion's base layer, read the same
+/// way by every consumer (the spawn plan, the hook walks, the file
+/// watcher). THE INHERITED ENVIRONMENT, VERBATIM (121: the OPENING
+/// owns `PWD` before any expansion, so no launcher environment turns
+/// a config's `$PWD` into a lie and no inherited value survives the
+/// opening's write; `DAEMON_PWD` — the real directory — is the
+/// addressable twin), THEN THE SERVER LAYER (122): the cell's
+/// `env_files` and `env` fold ABOVE the inherited environment and
+/// BENEATH every process layer, resolved FRESH at every call — no
+/// caching (a config apply or a server-file hot reload moves the
+/// layer; the next walk reads the new bytes). The walk's failure is
+/// the CALLER's posture: the raise refuses the attempt
+/// (`EnvFileSnafu`, the attempt's `spawn failed`), an ending speaks
+/// its own ending, the watcher warns and keeps its set — never the
+/// daemon.
+pub(super) fn daemon_env() -> Result<BTreeMap<String, String>, SpawnError> {
+    let inherited: BTreeMap<String, String> = std::env::vars().collect();
+    match crate::config::current_server_layer() {
+        Some(layer) => crate::config::resolve_server_layer(
+            &layer,
+            &inherited,
+            std::env::current_dir().ok().as_deref(),
+        ),
+        None => Ok(inherited),
+    }
 }
 
 /// THE OPENING (121, rules 2 and 3) — the chain's first stroke, every
@@ -477,8 +496,11 @@ pub(super) struct SpawnPlan {
     pub(super) preset_env: BTreeMap<String, String>,
 }
 
-/// Expand the launcher fields. THE ENV-RESOLVING LAW (120/121) — the
-/// walk, keyed on the instruction's shape flag:
+/// Expand the launcher fields. THE ENV-RESOLVING LAW (120/121/122) —
+/// the walk, keyed on the instruction's shape flag; the BASE handed in
+/// is the daemon's own (the inherited environment, then THE SERVER
+/// LAYER folded — 122's rung, resolved fresh per walk above it and
+/// beneath every process layer):
 ///
 /// **Law 1 (the shorthand)** — `open the chain (PWD = the config dir,
 /// DAEMON_PWD = the daemon's) --> expand process "cwd" --> expand
@@ -488,10 +510,14 @@ pub(super) struct SpawnPlan {
 /// "args" --> expand "watches"`.
 ///
 /// **Law 3 (explicit presets)** — `open the chain --> expand process
-/// "env" map --> load process "env" map --> expand preset "cwd" -->
-/// expand preset "env_files" --> load preset "env_files" --> expand
-/// preset "env" map --> load preset "env" map --> expand "cmd" -->
-/// expand "args" --> expand "watches"`.
+/// "env_files" --> load process "env_files" --> expand process "env"
+/// map --> load process "env" map --> expand preset "cwd" --> expand
+/// preset "env_files" --> load preset "env_files" --> expand preset
+/// "env" map --> load preset "env" map --> expand "cmd" --> expand
+/// "args" --> expand "watches"`. (122, rule 4 FALLEN: the process
+/// file list rides BOTH shapes again — its relative entries anchor
+/// at the `PWD` the second stroke wrote, the declaring file's
+/// directory.)
 ///
 /// The `cwd` is a STEP, never an on-demand anchor (Delta 1): it
 /// expands at the HEAD of its layer — the shorthand's against the
@@ -534,10 +560,33 @@ pub(super) fn spawn_plan_with(
 
     // THE OPENING (121): the chain's own variables join first — `PWD`
     // is the declaring config's directory, `DAEMON_PWD` the daemon's.
+    // THE SERVER LAYER IS ALREADY IN THE BASE (122: `daemon_env()`
+    // folded it; the second stroke's `PWD` rewrite sits above it).
     open_env_chain(&mut agg, &instruction.config_dir, daemon_cwd);
 
-    // Law 3's head: under explicit presets the process `env` map opens
-    // the walk — the preset's `cwd` expands against it next.
+    // The env-file anchor: the `PWD` the chain holds at the entry's
+    // own position — the cwd step's RESOLUTION when declared, else the
+    // opening's (or an earlier layer's own `PWD` write).
+    let env_anchor = |raw: &Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
+        anchor_env_file("env file", raw, env, &instruction.config_dir)
+    };
+
+    // Law 3's head (122, rule 4 FALLEN): under explicit presets the
+    // process layers open the walk — the FILES then the map (rule 2's
+    // letter, files before maps), the files' relative entries anchored
+    // at the `PWD` the second stroke wrote (the declaring file's
+    // directory: the process layer has no `cwd` of its own under
+    // presets — one law for both shapes, no special case). The preset's
+    // `cwd` expands against the map next.
+    let early_process_file = if instruction.implicit_default {
+        None
+    } else {
+        Some(load_env_layer(
+            &instruction.env.process_env_files,
+            &mut agg,
+            &env_anchor,
+        )?)
+    };
     let early_process_env = if instruction.implicit_default {
         None
     } else {
@@ -558,22 +607,17 @@ pub(super) fn spawn_plan_with(
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
 
-    // The env-file anchor: the `PWD` the chain holds at the entry's
-    // own position — the cwd step's RESOLUTION when declared, else the
-    // opening's (or an earlier layer's own `PWD` write).
-    let env_anchor = |raw: &Path, env: &BTreeMap<String, String>| -> Result<PathBuf, SpawnError> {
-        anchor_env_file("env file", raw, env, &instruction.config_dir)
-    };
-
     // The env layers load in merge order — the process files and map
-    // the shorthand's (the preset shape's file slot is empty: the load
-    // refusal), the process map joining where its law seats it
-    // (already loaded above under presets), then the preset layers.
-    // The MAPS' values expand SEQUENTIALLY in declaration order (the
-    // shell-mimic law): each value sees the agg as of its own
-    // position, so `DEF: "$ABC/456"` resolves against ABC's value and
-    // a later entry referencing DEF gets the EXPANDED one.
-    let process_file = load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
+    // the shorthand's (already loaded above under presets, files
+    // before the map), then the preset layers. The MAPS' values expand
+    // SEQUENTIALLY in declaration order (the shell-mimic law): each
+    // value sees the agg as of its own position, so `DEF: "$ABC/456"`
+    // resolves against ABC's value and a later entry referencing DEF
+    // gets the EXPANDED one.
+    let process_file = match early_process_file {
+        Some(loaded) => loaded,
+        None => load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?,
+    };
     let process_env = match early_process_env {
         Some(loaded) => loaded,
         None => expand_env_map(&instruction.env.process_env, &mut agg)?,
