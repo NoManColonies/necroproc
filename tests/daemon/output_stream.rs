@@ -180,3 +180,192 @@ fn a_stream_follower_ends_when_the_daemon_shuts_down() {
         .read_to_end(&mut remainder)
         .expect("the tape body ended when the daemon shut down (no graceful-shutdown hang)");
 }
+
+// ── 126: the client adopts the tape ──
+
+/// A stderr mirror of [`crate::helpers::Pipe`]: the same reader
+/// thread over the child's stderr, for the tests that read the
+/// follower's own words (the version warning, the recovery's gap
+/// line).
+fn take_stderr(child: &mut std::process::Child) -> crate::helpers::Pipe {
+    use std::io::Read;
+    use std::sync::Mutex;
+    let mut stderr = child.stderr.take().expect("piped stderr");
+    let buffer = std::sync::Arc::new(Mutex::new(String::new()));
+    let shared = std::sync::Arc::clone(&buffer);
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        loop {
+            match stderr.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut buffer = shared.lock().expect("pipe lock");
+                    buffer.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                }
+            }
+        }
+    });
+    crate::helpers::Pipe(buffer)
+}
+
+/// THE OLD DAEMON'S WORLD, END TO END: an axum fixture that speaks
+/// `/health` (a version, so the mismatch warning speaks its piece)
+/// and `/sse/output/{name}` — but NO tape route. The real
+/// `necroproc tail` meets the bare 404 and falls back: the fixture's
+/// base64 frames arrive on tail's stdout DECODED — the client's own
+/// adaptation, live.
+#[test]
+fn a_client_meeting_a_daemon_without_the_stream_route_falls_back() {
+    use std::sync::atomic::AtomicUsize;
+
+    let dir = temp_e2e_dir("necro126-fb-");
+    let socket = dir.join("fixture.sock");
+
+    // The stale daemon: health names 0.0.1; the output face speaks
+    // the old frames — a snapshot, then a marker every 200ms; the
+    // tape route does not exist (a bare 404 answers it).
+    let _ = std::fs::remove_file(&socket);
+    let socket_for_serve = socket.clone();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("the fixture runtime");
+        runtime.block_on(async move {
+            let hits = std::sync::Arc::new(AtomicUsize::new(0));
+            let router = axum::Router::new()
+                .route(
+                    "/health",
+                    axum::routing::get(|| async {
+                        axum::Json(necroproc::wire::HealthFrame {
+                            version: Some("0.0.1".to_owned()),
+                        })
+                    }),
+                )
+                .route(
+                    "/sse/output/{name}",
+                    axum::routing::get(move |_p: axum::extract::Path<String>| {
+                        let hits = std::sync::Arc::clone(&hits);
+                        async move {
+                            use tokio_stream::StreamExt;
+                            let _ = hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+                            let _ = tx.send(Ok(axum::response::sse::Event::default()
+                                .event("snapshot")
+                                .data(necroproc::wire::sse::encode_snapshot(
+                                    "fixture-126-snapshot",
+                                ))));
+                            std::thread::spawn(move || loop {
+                                std::thread::sleep(Duration::from_millis(200));
+                                if tx
+                                    .send(Ok(axum::response::sse::Event::default()
+                                        .event("output")
+                                        .data(necroproc::wire::sse::encode_output(
+                                            &necroproc::entity::OutputChunk::from(
+                                                b"fixture-126-marker\n".to_vec(),
+                                            ),
+                                        ))))
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            });
+                            let frames = tokio_stream::wrappers::UnboundedReceiverStream::new(rx);
+                            axum::response::sse::Sse::new(frames)
+                        }
+                    }),
+                );
+            let listener =
+                tokio::net::UnixListener::bind(&socket_for_serve).expect("bind the fixture");
+            let _ = axum::serve(listener, router).await;
+        });
+    });
+
+    // The follower: the socket env names the fixture; the mismatch
+    // warning rides stderr (a stale daemon, named), the frames ride
+    // stdout decoded.
+    let mut tail = crate::helpers::spawn_cli(
+        &dir,
+        &["tail", "fixture", "--history"],
+        &[(
+            "NECROPROC_SOCKET",
+            socket.to_str().expect("the fixture socket is utf-8"),
+        )],
+    )
+    .spawn()
+    .expect("spawn tail against the stale daemon");
+    let pipe = crate::helpers::Pipe::take(&mut tail);
+    let stderr = take_stderr(&mut tail);
+    crate::helpers::wait_pipe(&pipe, "fixture-126-marker", 10);
+    assert!(
+        pipe.contains("fixture-126-snapshot"),
+        "the snapshot frame decoded first: {}",
+        pipe.text()
+    );
+    let spoken = stderr.text();
+    assert!(
+        spoken.contains("0.0.1"),
+        "the version mismatch still speaks its warning: {spoken}"
+    );
+    necroproc::util::signal::signal_group(tail.id(), libc::SIGINT);
+    let _ = crate::helpers::wait_exit(&mut tail, 15);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE STRETCH: a real daemon, a real flood, a real follower wedged
+/// on its own stdout pipe. The lag arms the quiet window; the flood
+/// ends; the follower un-wedges, the window expires, the body ends —
+/// and the recovery speaks: ONE gap line on stderr, the follow
+/// continues, the post-gap markers ride stdout.
+#[test]
+fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
+    let dir = temp_e2e_dir("necro126-gap-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    // The flood: ~8MB through the PTY — far past the 64KB stdout
+    // pipe and the 1024-chunk ring — then two seconds of quiet (the
+    // window's whole span, several times over), then the post-gap
+    // markers forever.
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 8000000; sleep 2; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let _daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    pin_and_wait(&socket, &["gapflood"]);
+    wait_for_process(&socket, "gapflood", |p| p["state"] == "alive");
+
+    // The follower, BEFORE the flood's bulk: it subscribes, then its
+    // stdout pipe fills and it wedges — the reader side of the test
+    // stays silent through the whole flood.
+    let mut tail = crate::helpers::spawn_cli(&dir, &["tail", "gapflood", "--history"], &[])
+        .spawn()
+        .expect("spawn tail into the flood");
+    let pipe = crate::helpers::Pipe::take(&mut tail);
+    let stderr = take_stderr(&mut tail);
+
+    // The flood runs, the lag arms, the quiet passes — the recovery
+    // cannot land while the follower is wedged (nobody polls the
+    // body), so the test stays silent, then un-wedges the follower.
+    std::thread::sleep(Duration::from_secs(6));
+
+    // THE GAP, on stderr: one line, and the follow continues.
+    crate::helpers::wait_pipe(&stderr, "output stream dropped", 30);
+    // THE PROOF OF CONTINUATION: the post-gap markers ride stdout.
+    crate::helpers::wait_pipe(&pipe, "post-gap-marker-126", 30);
+    assert!(
+        !stderr.text().contains("the daemon refused"),
+        "the recovery's own refusals never surface: {}",
+        stderr.text()
+    );
+
+    necroproc::util::signal::signal_group(tail.id(), libc::SIGINT);
+    let _ = crate::helpers::wait_exit(&mut tail, 15);
+    std::fs::remove_dir_all(&dir).ok();
+}

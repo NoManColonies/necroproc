@@ -330,6 +330,23 @@ writes it out. The route exists because the double encoding costs
 CPU on both sides, not because the old one lies. An unknown process
 refuses with the same 404 `ApiError` shape as every read route.
 
+**The client's order**: clients open THIS route first. An older
+daemon has no tape route — its absence is a bare 404 (an empty body,
+where the daemon's own refusals always carry the `ApiError` JSON) —
+and the client opens the SSE face instead, adapting its two events
+into the same items.
+
+**The recovery is the client's own**: a dropped body probes
+`GET /health`. Answered — the client says so with a reset to its
+consumer (a parser is replaced; a follower speaks the gap on stderr),
+waits its connect backoff, and re-subscribes with the same history
+flag. Unanswered — the stream ends, as it does when a re-subscribe is
+refused for a name that is gone (the `ApiError` 404), or after three
+re-subscribes that end before a byte (the goodbye race). The quiet
+window is what makes the recovery cheap: the daemon has already
+waited for quiet, so a re-subscription lands with the pump idle and
+the client needs no calm-detection of its own.
+
 **The quiet window** governs both output routes, one law: a lagged
 subscriber (the 1024-chunk ring overflowed behind it) is never cut
 mid-stream — the ring pushes what it still holds through, every pushed
@@ -344,9 +361,11 @@ pump idle — is the client's own.
 
 ### `GET /sse/output/{name}` — a process's screen
 
-The older face of the output tape, kept for older clients — it speaks
-the same bytes base64-encoded, and the quiet window governs it too
-(see above).
+The older face of the output tape. It stands for two reasons: CLIENTS
+older than the tape route (they speak `/sse/output` only), and
+DAEMONS older than it (the client's fallback above — the tape route's
+bare 404 sends a current client here). The quiet window governs it
+too — one law, both faces.
 
 1. `snapshot` — the screen + scrollback rendered (`contents_formatted()`),
    base64-encoded (standard alphabet, newline-free).
@@ -354,8 +373,11 @@ the same bytes base64-encoded, and the quiet window governs it too
    the pump feeds the parser. Restart-immune: the new attempt's spawn
    separator arrives as bytes, not as a re-snapshot.
 
-`tail` consumes this stream raw; `attach` and the TUI's pane feed it
-through a vt100 parser (the mirror law).
+The old face's frames decode to the same bytes the tape carries: the
+current clients read the octet route instead (a `tail` writes them
+out; `attach` and the TUI's pane feed them through a vt100 parser —
+the mirror law); a client on this face writes the decoded bytes or
+feeds the parser the same way.
 
 ### `GET /sse/events` — the lifecycle hub
 

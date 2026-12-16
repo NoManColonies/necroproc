@@ -1,7 +1,9 @@
 //! to the daemon over a UDS (`ClientBuilder::unix_socket` — the request's host is ignored by the
 //! socket connector, so the base URL is a fixed nominal `http://necroproc`),
-//! JSON calls via the workspace's serde types, and manual SSE parsing
-//! ([`sse`]).
+//! JSON calls via the workspace's serde types, manual SSE parsing
+//! ([`sse`]), and the process-output stream ([`output`]) — the
+//! client's two faces on the tape: the octet route first, the old
+//! face for an older daemon, the recovery riding inside.
 //!
 //! The connect ritual ([`connect`]) is what CLI verbs and the TUI open
 //! with: probe `/health` on a doubling, jittered backoff; if a
@@ -23,6 +25,7 @@
 //! is up but sick: no retry fixes that, so it surfaces immediately as
 //! [`ClientError::Api`].
 
+pub mod output;
 pub mod sse;
 
 use std::os::unix::process::CommandExt;
@@ -236,7 +239,8 @@ impl Client {
     pub async fn octet(
         &self,
         route: &str,
-    ) -> Result<impl futures_core::Stream<Item = reqwest::Result<bytes::Bytes>>, ClientError> {
+    ) -> Result<impl futures_core::Stream<Item = reqwest::Result<bytes::Bytes>> + use<>, ClientError>
+    {
         let request = self.http.get(format!("{BASE}{route}"));
         let response = self.send(route, request, PROBE_TIMEOUT).await?;
         let status = response.status();
@@ -247,6 +251,18 @@ impl Client {
             return Err(api_error(route, status, &body));
         }
         Ok(response.bytes_stream())
+    }
+
+    /// Open a process's output stream — the client's two faces
+    /// ([`output`]): the octet tape first, the old face for an older
+    /// daemon, and the recovery riding inside ([`output::Output`]
+    /// carries the law).
+    pub async fn output_stream(
+        &self,
+        name: &str,
+        history: bool,
+    ) -> Result<output::OutputStream, ClientError> {
+        output::OutputStream::open(self, name, history).await
     }
 
     /// GET a route's body as raw bytes — the read surface's one non-JSON

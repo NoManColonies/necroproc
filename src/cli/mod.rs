@@ -66,7 +66,6 @@ use crate::cli::progress::pump_progress;
 use crate::cli::style::Styles;
 use crate::config;
 use crate::entity::CategoryName;
-use crate::entity::OutputChunk;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::tui::PaneScreen;
@@ -81,7 +80,6 @@ use tui_term::widget::PseudoTerminal;
 use vt100::Parser;
 
 use crate::error::cli::Error;
-use crate::error::cli::FrameSnafu;
 use crate::error::cli::IoSnafu;
 use crate::error::cli::VerdictSnafu;
 use crate::error::client::ClientError;
@@ -106,9 +104,6 @@ use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
 use crate::wire::WalkReceipt;
-use crate::wire::sse::OUTPUT_EVENT;
-use crate::wire::sse::SNAPSHOT_EVENT;
-use crate::wire::sse::decode_output;
 
 /// Connect to the daemon, raising it on first use: every client
 /// surface auto-summons. The socket is DISCOVERED, not assumed — the
@@ -722,8 +717,8 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
         None,
     ));
 
-    let route = format!("/sse/output/{name}");
-    let mut stream = client.sse(&route).await?;
+    let route = crate::wire::stream::output_route(&name);
+    let mut stream = client.output_stream(&name, history).await?;
     let mut out = stdout();
 
     // SIGWINCH: the viewport moved — the holder speaks the new truth.
@@ -731,7 +726,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
     // only the resize interleaves with the follow.
     let mut winch = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
         .context(IoSnafu)?;
-    let mut followed = Box::pin(follow(&mut stream, &route, &mut out, history));
+    let mut followed = Box::pin(follow(&mut stream, &route, &name, &mut out));
     loop {
         tokio::select! {
             followed = followed.as_mut() => return followed,
@@ -790,11 +785,13 @@ pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<
 pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("attach {name}"));
-    let route = format!("/sse/output/{name}");
     // Subscribe BEFORE entering the alternate screen: a 404 for an
     // unknown name must fail on the ordinary terminal, with the ordinary
-    // error line.
-    let mut stream = client.sse(&route).await?;
+    // error line. The output stream carries the recovery: attach's
+    // parser is replaced on every reset, the new body's snapshot
+    // re-seeds it.
+    let mut stream = client.output_stream(&name, true).await?;
+    let route = crate::wire::stream::output_route(&name);
     // The daemon's server-side screen size is the summon truth: the
     // parser is its exact shape — the same law the monitor's panes
     // wear (a client screen indistinguishable from the server's).
@@ -828,7 +825,7 @@ pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
 /// means no lock: the parser is this loop's alone, unlike the
 /// monitor's (whose subscription tasks share it under a mutex).
 async fn view(
-    stream: &mut rpc::sse::SseStream,
+    stream: &mut rpc::output::OutputStream,
     route: &str,
     parser: &mut Parser,
     terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
@@ -844,20 +841,25 @@ async fn view(
             .context(IoSnafu)?;
         tokio::select! {
             frame = stream.next() => {
-                let Some(event) = frame else {
+                let Some(item) = frame else {
                     return Err(StreamEndedSnafu {
                         route: route.to_owned(),
                     }
                     .build()
                     .into());
                 };
-                let event = event?;
-                match event.name.as_str() {
-                    SNAPSHOT_EVENT | OUTPUT_EVENT => {
-                        let chunk = decode(&event.data)?;
-                        parser.process(chunk.as_slice());
+                match item? {
+                    rpc::output::Output::Feed(bytes) => parser.process(&bytes),
+                    rpc::output::Output::Reset => {
+                        // THE GAP: the daemon dropped the body and its
+                        // recovery reopened it — the parser is rebuilt
+                        // at the old screen's size and scrollback, and
+                        // the new body's snapshot re-seeds it; the
+                        // loop's top redraws.
+                        let (rows, cols) = parser.screen().size();
+                        let scrollback = parser.screen().scrollback_len();
+                        *parser = Parser::new(rows, cols, scrollback);
                     }
-                    _ => {} // unknown names ride for forward compatibility
                 }
             }
             maybe_event = events.next() => {
@@ -888,48 +890,36 @@ async fn view(
     }
 }
 
-/// tail's output-stream loop: decode each frame and write it raw. The
-/// snapshot prints only under `history`; live chunks always. A clean
-/// end-of-body is the daemon closing its side —
-/// [`ClientError::StreamEnded`]; a broken stdout pipe is the consumer
-/// ending the follow on purpose, and quits quietly.
+/// tail's output-stream loop: write each `Feed` out raw; on `Reset`
+/// speak the gap — ONE line on stderr (stdout stays raw for the pipe)
+/// — and keep following; the stream's own recovery reopens the body.
+/// A stream's end is the daemon going dark — [`ClientError::
+/// StreamEnded`]; a broken stdout pipe is the consumer ending the
+/// follow on purpose, and quits quietly.
 async fn follow(
-    stream: &mut rpc::sse::SseStream,
+    stream: &mut rpc::output::OutputStream,
     route: &str,
+    name: &str,
     out: &mut impl Write,
-    history: bool,
 ) -> Result<(), Error> {
     loop {
-        let Some(event) = stream.next().await else {
-            return Err(StreamEndedSnafu {
-                route: route.to_owned(),
+        match stream.next().await {
+            Some(Ok(rpc::output::Output::Feed(bytes))) => emit(out, &bytes)?,
+            Some(Ok(rpc::output::Output::Reset)) => {
+                eprintln!(
+                    "necroproc: {name}'s output stream dropped — resuming; the bytes the drop took are lost"
+                );
             }
-            .build()
-            .into());
-        };
-        let event = event?;
-        let payload = match event.name.as_str() {
-            SNAPSHOT_EVENT => {
-                if history {
-                    Some(decode(&event.data)?)
-                } else {
-                    None
+            Some(Err(err)) => return Err(err.into()),
+            None => {
+                return Err(StreamEndedSnafu {
+                    route: route.to_owned(),
                 }
+                .build()
+                .into());
             }
-            OUTPUT_EVENT => Some(decode(&event.data)?),
-            _ => None, // unknown names ride for forward compatibility
-        };
-        if let Some(bytes) = payload {
-            emit(out, bytes.as_slice())?;
         }
     }
-}
-
-/// A frame's base64 payload → the raw output bytes. Failing here means a
-/// decoded frame lied about the wire — a version mismatch, fail
-/// loud.
-fn decode(data: &str) -> Result<OutputChunk, Error> {
-    decode_output(data).context(FrameSnafu)
 }
 
 /// Write + flush a chunk. `BrokenPipe` is the consumer's polite

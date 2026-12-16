@@ -54,6 +54,7 @@ impl Monitor {
             tee: RingTee::new(1),
             chosen,
             config_pending_prose: None,
+            tasks: HashMap::new(),
         }
     }
 

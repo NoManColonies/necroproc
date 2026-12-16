@@ -17,6 +17,7 @@ use crate::error::client::ClientError;
 use crate::error::client::DecodeSnafu;
 use crate::error::client::StreamEndedSnafu;
 use crate::rpc::Client;
+use crate::rpc::output::Output;
 use crate::rpc::sse::SseStream;
 use crate::tui::progress::ProgressSeed;
 use crate::util::logging::RingTee;
@@ -26,9 +27,6 @@ use crate::wire::DiscardConfigResponse;
 use crate::wire::PendingConfigResponse;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinResponse;
-use crate::wire::sse::OUTPUT_EVENT;
-use crate::wire::sse::SNAPSHOT_EVENT;
-use crate::wire::sse::decode_output;
 use snafu::IntoError;
 
 /// The unpin call's own alias — the reply type differs from the pin's,
@@ -317,24 +315,29 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
     }
 }
 
-/// One subscription: the SSE stream for `name`, fed into its parser
+/// One subscription: the process's output stream, fed into its parser
 /// until the daemon goes dark. The opening snapshot seeds the parser
-/// (subscribe-before-snapshot ordering is the server's no-gaps contract),
-/// live bytes follow — each fed frame bumps the tee's redraw wake, one
-/// of the loop's four render triggers. The parser is a faithful MIRROR
-/// of the daemon's screen (the persistence rule: the screen is never
-/// reset across attempts — the separators mark the boundaries in a
-/// continuous history, and the mirror keeps snapshot replays,
-/// attach-time screens, and scrollback depth honest). Ends speak the
-/// lore line into the ring.
+/// (subscribe-before-snapshot ordering is the server's no-gaps
+/// contract), live bytes follow — each fed frame bumps the tee's
+/// redraw wake, one of the loop's four render triggers. The parser is
+/// a faithful MIRROR of the daemon's screen (the persistence rule:
+/// the screen is never reset across attempts — the separators mark
+/// the boundaries in a continuous history, and the mirror keeps
+/// snapshot replays, attach-time screens, and scrollback depth
+/// honest). The stream's own recovery rides inside: a dropped body
+/// whose daemon still answers lands as a RESET — the parser is
+/// replaced at the old screen's size and scrollback (the new body's
+/// snapshot re-seeds it) and one ring line speaks the gap; the
+/// mirror law survives the drop. Ends speak the lore line into the
+/// ring. A frame that lies about the wire warns and rides on — the
+/// mirror keeps the frames that did not lie.
 pub(super) async fn subscription(
     name: ProcessName,
     client: Client,
     parser: Arc<Mutex<Parser>>,
     tee: RingTee,
 ) {
-    let route = format!("/sse/output/{name}");
-    let mut stream = match client.sse(&route).await {
+    let mut stream = match client.output_stream(name.as_str(), true).await {
         Ok(stream) => stream,
         Err(err) => {
             tracing::warn!("could not subscribe to {name}: {err}");
@@ -343,29 +346,32 @@ pub(super) async fn subscription(
     };
     tracing::info!("subscribed to {name}");
     loop {
-        let Some(event) = stream.next().await else {
-            break;
-        };
-        let event = match event {
-            Ok(event) => event,
-            Err(err) => {
-                tracing::warn!("the stream to {name} failed: {err}");
-                return;
+        match stream.next().await {
+            Some(Ok(Output::Feed(bytes))) => {
+                parser.lock().process(&bytes);
+                tee.bump();
             }
-        };
-        let payload = match event.name.as_str() {
-            SNAPSHOT_EVENT | OUTPUT_EVENT => match decode_output(&event.data) {
-                Ok(bytes) => bytes,
-                Err(err) => {
-                    tracing::warn!("a frame to {name} lied about the wire: {err}");
-                    continue;
+            Some(Ok(Output::Reset)) => {
+                {
+                    let mut guard = parser.lock();
+                    let (rows, cols) = guard.screen().size();
+                    let scrollback = guard.screen().scrollback_len();
+                    *guard = Parser::new(rows, cols, scrollback);
                 }
-            },
-            // Unknown names ride for forward compatibility.
-            _ => continue,
-        };
-        parser.lock().process(payload.as_slice());
-        tee.bump();
+                tracing::info!(
+                    target: super::LOG_TARGET,
+                    "{name}: the output stream dropped — resuming; the gap's bytes are lost"
+                );
+                tee.bump();
+            }
+            // A frame lied about the wire — a version-skewed daemon.
+            // The mirror keeps the frames that did not lie.
+            Some(Err(err)) => {
+                tracing::warn!("a frame to {name} lied about the wire: {err}");
+                continue;
+            }
+            None => break,
+        }
     }
-    tracing::warn!("stream to {route} ended — the daemon shut down");
+    tracing::warn!("the output stream to {name} ended — the daemon shut down");
 }

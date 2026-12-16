@@ -103,6 +103,19 @@ pub enum ClientError {
         backtrace: snafu::Backtrace,
     },
 
+    /// A frame lied about the wire — it decoded, but its payload is
+    /// not the encoding the face promised (the old route's base64,
+    /// against a version-skewed daemon). Fatal to the stream: no
+    /// resubscribe fixes a wire disagreement. Distinct from
+    /// [`ClientError::Stream`] (the transport died) — the frames
+    /// arrived; their contents are the lie.
+    #[snafu(display("{route}: a frame lied about the wire: {source}"))]
+    Wire {
+        route: String,
+        source: base64::DecodeError,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The SSE stream ENDED — the body finished cleanly. The server's
     /// streams never end on purpose, so a clean EOF is the daemon closing
     /// its side: shutdown, crash, or a socket ripped away under a live

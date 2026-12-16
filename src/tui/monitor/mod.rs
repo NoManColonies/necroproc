@@ -1,5 +1,6 @@
 //! The monitor: the read-only view of one chosen process —
-//! its screen (a client-side `vt100::Parser` fed by `/sse/output`,
+//! its screen (a client-side `vt100::Parser` fed by the process's
+//! output stream — the client's two faces, [`crate::rpc::output`],
 //! rendered by tui-term through [`super::term::PaneScreen`]) and its
 //! live state (the `/sse/events` lifecycle + the humanize-boundary
 //! `/processes` beat, spoken through the status vocabulary). The
@@ -146,6 +147,13 @@ pub struct Monitor {
     /// The ring handle, kept so a config apply's ADDED rows can open
     /// subscriptions of their own (the boot fan-out's same task).
     tee: RingTee,
+    /// The subscription tasks' handles — THE RETIREMENT LAW. The
+    /// stream's own recovery means a task no longer ends when the
+    /// server closes its body (it resyncs instead), so a released
+    /// name's task is retired HERE: the handle aborts it. A name
+    /// released and re-added in one apply would otherwise leave the
+    /// old task feeding an orphaned parser forever.
+    tasks: HashMap<ProcessName, tokio::task::JoinHandle<()>>,
 }
 
 impl Monitor {
@@ -211,6 +219,7 @@ impl Monitor {
                 Arc::new(Mutex::new(fresh_parser(&summary.geometry))),
             );
         }
+        let mut tasks = HashMap::new();
         for name in parsers.keys() {
             let task = subscription(
                 name.clone(),
@@ -218,7 +227,7 @@ impl Monitor {
                 Arc::clone(&parsers[name]),
                 tee.clone(),
             );
-            tokio::spawn(task);
+            tasks.insert(name.clone(), tokio::spawn(task));
         }
         let lifecycle = Some(client.sse("/sse/events").await?);
         let aim = watch::channel(chosen.clone()).0;
@@ -239,12 +248,13 @@ impl Monitor {
             aim,
             tee: tee.clone(),
             config_pending_prose,
+            tasks,
         })
     }
 
     /// The BARE raise (`necroproc tree`): the snapshot and the
     /// lifecycle stream ONLY — no `/screen` geometry, no per-process
-    /// parsers, no `/sse/output` subscriptions, no `/config/pending`
+    /// parsers, no output-stream subscriptions, no `/config/pending`
     /// discovery, no aim. The tree needs none of the pane's world; a
     /// bare client coexists with a running full TUI like every CLI
     /// verb — it touches nothing the aimed window owns. The chosen
@@ -273,18 +283,23 @@ impl Monitor {
             aim: watch::channel(None).0,
             tee: tee.clone(),
             config_pending_prose: None,
+            tasks: HashMap::new(),
         })
     }
 
     /// THE TARGETED REFRESH: the apply's diff moved the
     /// world and the window keeps its feet. NO re-bootstrap — the
     /// summaries re-sync from the daemon (released rows gone, added
-    /// rows in), the released parsers leave (their subscription tasks
-    /// end on their own: the server closed their streams), the added
-    /// names warm a parser and a subscription of their own, and the
-    /// chosen process re-aims ONLY if it was released (the boot rule:
-    /// same name else first). Existing subscriptions for surviving
-    /// processes stay AS IS — the server-side screens did not change.
+    /// rows in), the released parsers leave AND their subscription
+    /// tasks are retired (the stream's recovery means a task no
+    /// longer ends on the server closing its body — the handle's
+    /// abort is the retirement; a name released and re-added in one
+    /// apply would otherwise leave the old task feeding an orphaned
+    /// parser), the added names warm a parser and a subscription of
+    /// their own, and the chosen process re-aims ONLY if it was
+    /// released (the boot rule: same name else first). Existing
+    /// subscriptions for surviving processes stay AS IS — the
+    /// server-side screens did not change.
     pub async fn refresh_world(&mut self, diff: &crate::wire::ConfigDiff) {
         let snapshot: ProcessesSnapshot = match self.client.get_json("/processes").await {
             Ok(snapshot) => snapshot,
@@ -293,14 +308,18 @@ impl Monitor {
                 return;
             }
         };
-        // RELEASED: the parsers leave. (A released chosen re-aims
-        // below; a subscription task for the name ends by itself.)
+        // RELEASED: the parsers leave, the tasks retire. (A released
+        // chosen re-aims below.)
         for name in &diff.released {
             self.parsers.remove(name);
+            if let Some(task) = self.tasks.remove(name) {
+                task.abort();
+            }
             tracing::info!("released {name} — its pane is gone");
         }
         // ADDED: fresh parser + subscription — the boot fan-out's
-        // same ritual, one row at a time.
+        // same ritual, one row at a time, the handle kept for the
+        // next release.
         for name in &diff.added {
             let Some(summary) = snapshot.processes.iter().find(|row| &row.name == name) else {
                 continue;
@@ -312,7 +331,7 @@ impl Monitor {
                 Arc::clone(&parser),
                 self.tee.clone(),
             );
-            tokio::spawn(task);
+            self.tasks.insert(name.clone(), tokio::spawn(task));
             self.parsers.insert(name.clone(), parser);
             tracing::info!("added {name} — its pane warmed");
         }
