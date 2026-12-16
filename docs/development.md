@@ -225,6 +225,52 @@ CLI uses. The hard-won rules:
   `spawn_window_at`, the raw spawn whose args ride as given —
   unskipped, naming its dwell in `env_overrides`.
 
+## The bench target
+
+`tests/bench/` measures the two output routes against each other —
+CPU per byte and where (the old SSE face and the octet face on the
+same daemon, the same day). It carries no product code: one world per
+run (a scratch config, a fresh daemon, one pinned `yes` flooding its
+PTY), the consumers are the product's own in-process paths
+(`Client::sse` + `decode_output` + a vt100 parser on the old face,
+`Client::octet` into the same parser on the new face), and the
+accounting is `getrusage` deltas — `RUSAGE_CHILDREN` across the
+daemon's raise-and-reap, `RUSAGE_SELF` across the consumer's window,
+bytes counted at the parser's mouth. The scenarios: the floor (the
+flood with no subscriber), each route with history into the parser,
+and the new route live-only discarded. The world lock holds ONE
+daemon at a time — the children accounting is a process-global sum,
+and two parallel daemons would poison each other's deltas.
+
+- **The measuring tests are `#[ignore]`d** — the battery never pays
+  for them. Run them deliberately:
+
+  ```sh
+  just cargo test --release --test bench -- --ignored --nocapture
+  ```
+
+  The release build is the point (the product's own codegen — a debug
+  build would lie about every crate in the path) and it is slow (fat
+  LTO): the target belongs to no gate. The harness's own pins (the
+  flood's shape, the rusage reader, the table's arithmetic) stay
+  un-ignored and ride the battery; the ignored tests skipping there
+  is the assertion.
+- **The profile's recipe** (where the CPU goes, as flamegraphs,
+  host-native — that is where the user's daemon runs): install with
+  the debug info kept for the session —
+  `CARGO_PROFILE_RELEASE_DEBUG=true CARGO_PROFILE_RELEASE_STRIP=none
+  just install` — and a plain `just install` after. The capturer is
+  `xctrace record --template 'Time Profiler'` in its launch form (the
+  tool owns the process's whole life; the recording ends when the
+  process exits — SIGINT the daemon, never the tool). Fold and render
+  with `inferno-collapse-xctrace | inferno-flamegraph` (rustfilt for
+  demangled frames). xctrace's export now names the stack wrapper
+  `tagged-backtrace`, which the collapser does not know — rename it
+  to `backtrace` in the exported XML before folding. Profile one
+  process at a time, and give the target's stdout a real sink
+  (`--target-stdout /dev/null`): the piping through the capturer
+  throttles the flood.
+
 ## Debugging idioms
 
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the

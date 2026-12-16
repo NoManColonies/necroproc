@@ -256,6 +256,9 @@ pub fn temp_e2e_dir(prefix: &str) -> TempDir {
 
 /// A config that points the socket at a temp path — nothing else, so boot
 /// exercises the defaults + layering without env files or processes.
+/// Only the daemon suite's copy calls it — the bench writes its own
+/// config (the flood process is the world).
+#[allow(dead_code)]
 pub fn write_config(dir: &Path, socket: &Path) -> PathBuf {
     let path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -291,8 +294,9 @@ pub fn wait_for_socket(path: &Path) -> bool {
 // an empty matched world; the streams open and stay silent. Real
 // socket, real client protocol — a fixture, not a mock. Served on a
 // detached thread with its own runtime; the socket unlinks with the
-// test's temp dir.
-
+// test's temp dir. The bench never speaks the fixture — the suites'
+// copies carry it.
+#[allow(dead_code)]
 fn version_fixture_router() -> axum::Router {
     use axum::Json;
     use axum::routing::get;
@@ -355,7 +359,9 @@ fn version_fixture_router() -> axum::Router {
 
 /// Serve the stale-daemon fixture on `socket`, on a detached thread
 /// (its own multi-thread runtime; the server lives until the process
-/// ends — the test cleans the socket with its temp dir).
+/// ends — the test cleans the socket with its temp dir). The bench
+/// never speaks the fixture.
+#[allow(dead_code)]
 pub fn spawn_version_fixture(socket: &Path) {
     let _ = std::fs::remove_file(socket);
     let socket = socket.to_path_buf();
