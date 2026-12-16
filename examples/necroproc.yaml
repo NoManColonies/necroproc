@@ -110,8 +110,9 @@ processes:
     default_dep_preset: staging         # a DEPENDENT (`api2` below) doesn't care
                                         # which variant it talks to — auto-raising
                                         # `api` serves it through the tunnel
-    env_files: 
-      - ./examples/api.env                 # process-level file — both presets see it
+    # TODO: Re-enable this later
+    # env_files: 
+    #   - ./examples/api.env                 # process-level file — both presets see it
     categories: [service]
     presets:
       - name: development
@@ -141,7 +142,8 @@ processes:
           - "--http-healthcheck-blackout-for"
           - "2000"
         env_files: 
-          - ./examples/apps/api/dev.env    # preset-level file
+          - ./examples/api.env          # TODO: move this back to top-level later
+          - ./examples/apps/api/dev.env # preset-level file
         env:                            # preset-level hardcoded — wins over all below
           PORT: "8079"
           LOG_TEMPLATE: "GET ${CONF_HTTP_ROUTE}"

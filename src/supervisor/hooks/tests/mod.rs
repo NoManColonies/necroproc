@@ -44,6 +44,7 @@ fn instruction() -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new("hooked"),
         preset: PresetName::new("default"),
+        implicit_default: true,
         summary: None,
         description: None,
         cmd: String::from("/usr/bin/true"),

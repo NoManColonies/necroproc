@@ -463,8 +463,8 @@ handle — born at its first raise, retired at banishment): every
 `env_files` entry the process declares —
 process-level and across its presets, required or `optional` —
 watched at its RESOLVED form
-(a RELATIVE path anchored under the process's `cwd` at the entry's own
-layer position, else the daemon's own directory; an absolute or `~`
+(a RELATIVE path anchored under the `cwd` the walk's first step
+resolved, else the daemon's own directory; an absolute or `~`
 path as written — the expansion inputs are the spawn path's; a config
 apply that moves a resolved path re-watches the new set), and the same for the
 `watchs` lists — process-level ⊕ the SELECTED preset's — at both

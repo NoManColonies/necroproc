@@ -693,3 +693,50 @@ fn config_verify_renders_the_cwd_warnings_on_both_faces() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// RULE 4 (120's Delta 3) on the wire: a top-level `env_files` beside
+/// explicit `presets` refuses the load — no `cwd` of its own to
+/// anchor against, the `cwd`'s own reason. The broken-verdict face
+/// carries the words, exit non-zero.
+#[test]
+fn env_files_beside_presets_refuse_at_config_verify() {
+    let (dir, socket, config) = config_verb_world("envfiles-presets");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // The break: the runner's launcher shorthand becomes an explicit
+    // `presets` block — with a top-level `env_files` riding beside it
+    // (its ONLY conflict field; the cmd/args lines are gone).
+    let edited = std::fs::read_to_string(&config).expect("read the config");
+    let edited = edited.replace(
+        "  - name: runner\n    cmd: ",
+        "  - name: runner\n    env_files: [./shared.env]\n    presets:\n      - name: dev\n        cmd: runner-dev\n    # ",
+    );
+    let edited = edited.replace(
+        "    args: [--stdout-text, runner-verse, --stdout-every, \"200\"]\n",
+        "",
+    );
+    std::fs::write(&config, edited).expect("rewrite the config");
+    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "error");
+
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(!output.status.success(), "{:?}", output.status);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("`env_files` is set alongside explicit `presets`"),
+        "the refusal's words, verbatim: {stderr}"
+    );
+    // The daemon's ledger holds the same verdict (the event's words).
+    let message = pending["pending"]["message"].as_str().expect("the verdict");
+    assert!(
+        message.contains("`env_files` is set alongside explicit `presets`"),
+        "{message}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

@@ -283,3 +283,93 @@ ONLY_TWO=second
         "the map joins last — it wins over both files, the later file over the earlier"
     );
 }
+
+#[test]
+fn law_two_the_hook_walk_in_order() {
+    // LAW 2'S HOOK LAYER (120, Delta 4): the hook's declared `cwd`
+    // resolves FIRST — against the base ⊕ the deltas ⊕ the context
+    // vars, never against the hook's own layers — rewriting `PWD`, so
+    // the hook's RELATIVE env file anchors under it and a `$PWD`
+    // value in it reads the HOOK's directory; then the file, then the
+    // map, then cmd/args.
+    let dir = std::env::temp_dir().join(format!("necro120-hooklaw-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("hooks")).expect("create the hook dir");
+    std::fs::write(dir.join("hooks/own.env"), "HERE=$PWD\n").expect("write the hook env file");
+
+    // ARM 1 — the declared cwd opens the layer.
+    let mut hook = make_hook("/bin/echo", &["$PWD"]);
+    hook.cwd = Some(PathBuf::from("./hooks"));
+    hook.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./own.env"))];
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[]),
+        &BTreeMap::new(),
+        &dir,
+        Some(Path::new("/proc/cwd")),
+        None,
+    )
+    .expect("the hook builds");
+    let hooks_dir = dir.join("hooks");
+    assert_eq!(built.cwd.as_deref(), Some(hooks_dir.as_path()));
+    assert_eq!(
+        built.env.get("HERE").map(String::as_str),
+        Some(hooks_dir.to_string_lossy().as_ref()),
+        "the file's `$PWD` read the HOOK's directory"
+    );
+    assert_eq!(built.args, vec![hooks_dir.to_string_lossy().as_ref()]);
+
+    // ARM 2 — the cutoff: a `cwd` naming a variable only the hook's
+    // OWN file defines refuses at the step, the variable named.
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.cwd = Some(PathBuf::from("$ONLY_IN_OWN_FILE/work"));
+    hook.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./own.env"))];
+    let err = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[]),
+        &BTreeMap::new(),
+        &dir,
+        Some(Path::new("/proc/cwd")),
+        None,
+    )
+    .unwrap_err();
+    match err {
+        SpawnError::MissingVar { field, var, .. } => {
+            assert_eq!(field, "cwd");
+            assert_eq!(var, "ONLY_IN_OWN_FILE");
+        }
+        other => panic!("the hook's own-file feeder refuses at the step: {other:?}"),
+    }
+
+    // ARM 3 — rule 7, untouched: a hook WITHOUT a cwd runs in the
+    // process's resolved cwd, and its `$PWD` reads the same.
+    let hook = make_hook("/bin/echo", &["$PWD"]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &daemon(&[("PWD", "/proc/cwd")]),
+        &BTreeMap::new(),
+        &dir,
+        Some(Path::new("/proc/cwd")),
+        None,
+    )
+    .expect("the hook builds");
+    assert_eq!(built.cwd.as_deref(), Some(Path::new("/proc/cwd")));
+    assert_eq!(built.args, vec!["/proc/cwd"], "the inherited `PWD` stands");
+    assert_eq!(built.env.get("PWD").map(String::as_str), Some("/proc/cwd"));
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

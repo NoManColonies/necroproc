@@ -28,6 +28,7 @@ fn metadata() -> Arc<ProcessMetadata> {
         ProcessInstruction {
             process: ProcessName::new("postgres"),
             preset: PresetName::new("default"),
+            implicit_default: true,
             summary: None,
             description: None,
             cmd: "/bin/sh".to_string(),

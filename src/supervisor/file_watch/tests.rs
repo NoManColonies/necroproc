@@ -44,17 +44,20 @@ fn event_at(path: &std::path::Path) -> Vec<DebouncedEvent> {
 }
 
 /// A minimal instruction: the config dir, the declared cwd, the raw
-/// watchs of both layers, and the env maps both levels carry.
+/// watchs of both layers, the env maps both levels carry — and the
+/// SHAPE (120): the shorthand's walk or the preset's.
 fn instruction(
     config_dir: &std::path::Path,
     cwd: Option<PathBuf>,
     process_watchs: &[&str],
     preset_watchs: &[&str],
     preset_env: &[(&str, &str)],
+    implicit_default: bool,
 ) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new("watchling"),
         preset: PresetName::new("default"),
+        implicit_default,
         summary: None,
         description: None,
         cmd: "/usr/bin/true".to_string(),
@@ -431,6 +434,7 @@ fn every_relative_entry_anchors_against_the_spawned_cwd() {
         &["./conf.d", "./app.conf"],
         &[],
         &[],
+        true,
     );
     let empty = BTreeMap::new();
     let (env_files, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
@@ -462,7 +466,7 @@ fn an_undeclared_cwd_is_the_daemons_directory() {
     let base = dir.join("daemon-home");
     let tree_root = base.join("conf.d");
     std::fs::create_dir_all(&tree_root).expect("the tree under the base");
-    let instruction = instruction(&dir, None, &["./conf.d"], &[], &[]);
+    let instruction = instruction(&dir, None, &["./conf.d"], &[], &[], true);
     let empty = BTreeMap::new();
     let (_, watchs, declared) = resolved_layers(&instruction, &empty, &base);
     assert_eq!(
@@ -477,28 +481,34 @@ fn an_undeclared_cwd_is_the_daemons_directory() {
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
 }
 
-/// THE SPAWN'S ORDER: the cwd resolves LAST, against the fully loaded
-/// env — a `$PRESET_DIR` defined by the PRESET's own env map names the
-/// cwd, exactly as the spawn plan would resolve it.
+/// THE PRESET CWD FOLLOWS THE PROCESS MAP, AS AT SPAWN (120's Law 3):
+/// the process `env` map opens the walk, the `cwd` expands against it
+/// — a `$PRESET_DIR` defined THERE names the cwd, exactly as the
+/// spawn plan resolves it.
 #[test]
-fn the_cwd_resolves_last_against_the_fully_loaded_env() {
+fn the_preset_cwd_follows_the_process_map_as_at_spawn() {
     let dir = temp_tree("cwd-order");
     let resolved_dir = dir.join("preset-home");
     let tree_root = resolved_dir.join("work").join("conf.d");
     std::fs::create_dir_all(&tree_root).expect("the tree under the resolved cwd");
-    let instruction = instruction(
+    let mut instruction = instruction(
         &dir,
         Some(PathBuf::from("$PRESET_DIR/work")),
         &["./conf.d"],
         &[],
-        &[("PRESET_DIR", resolved_dir.to_string_lossy().as_ref())],
+        &[],
+        false,
     );
+    instruction
+        .env
+        .process_env
+        .set("PRESET_DIR", resolved_dir.to_string_lossy().as_ref());
     let empty = BTreeMap::new();
     let (_, watchs, declared) = resolved_layers(&instruction, &empty, &dir);
     assert_eq!(
         declared.as_deref(),
         Some(resolved_dir.join("work").as_path()),
-        "the cwd expands against the completed agg, anchored clean: {declared:?}"
+        "the cwd expands against the process map, anchored clean: {declared:?}"
     );
     assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
     assert!(
@@ -522,7 +532,14 @@ fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_con
     let beside = dir.join("conf.d");
     std::fs::create_dir_all(&beside).expect("the directory beside the config");
     std::fs::write(beside.join("x.conf"), "x=one\n").expect("its content");
-    let instruction = instruction(&dir, Some(PathBuf::from("./work")), &["./conf.d"], &[], &[]);
+    let instruction = instruction(
+        &dir,
+        Some(PathBuf::from("./work")),
+        &["./conf.d"],
+        &[],
+        &[],
+        true,
+    );
     let empty = BTreeMap::new();
     let (_, watchs, _) = resolved_layers(&instruction, &empty, &dir);
     assert_eq!(watchs.len(), 1, "the entry resolves: {watchs:?}");
@@ -566,7 +583,7 @@ fn a_relative_entry_anchors_under_the_cwd_even_when_the_name_sits_beside_the_con
 fn the_watchers_walk_continues_past_a_missing_optional_entry_naming_it() {
     let dir = temp_tree("optional-walk");
     std::fs::write(dir.join("real.env"), "FROM_REAL=loaded\n").expect("the real file");
-    let mut instruction = instruction(&dir, Some(PathBuf::from(".")), &[], &[], &[]);
+    let mut instruction = instruction(&dir, Some(PathBuf::from(".")), &[], &[], &[], true);
     instruction.env.process_env_files = vec![
         crate::config::EnvFile::Spec {
             path: PathBuf::from("./ghosts.env"),
@@ -593,4 +610,107 @@ fn the_watchers_walk_continues_past_a_missing_optional_entry_naming_it() {
         "the real entry landed"
     );
     assert!(!env_files[1].1, "the required entry is required");
+}
+
+/// THE WALK OPENS WITH THE CWD (120): ONE resolution law, two
+/// consumers — the watcher's env-file paths, its `watchs` anchor, and
+/// its `declared` cwd equal the spawn plan's for BOTH shapes: the
+/// shorthand (Law 1: the `cwd` first, against the daemon env alone,
+/// then the layers) and the preset (Law 3: the process map first,
+/// then the `cwd`, then the preset's layers).
+#[test]
+fn the_watchers_walk_opens_with_the_cwd() {
+    // THE SHORTHAND: the cwd names a DAEMON-env var; the relative
+    // env file anchors under it; the watchs anchor there too.
+    let dir = temp_tree("law-shorthand");
+    let work = dir.join("work");
+    std::fs::create_dir_all(work.join("logs")).expect("the tree under the cwd");
+    std::fs::write(work.join("app.env"), "FROM_FILE=loaded\n").expect("the env file");
+    let mut shorthand = instruction(
+        &dir,
+        Some(PathBuf::from("$ROOT/work")),
+        &["./logs"],
+        &[],
+        &[],
+        true,
+    );
+    shorthand.env.process_env_files =
+        vec![crate::config::EnvFile::Path(PathBuf::from("./app.env"))];
+    let daemon = BTreeMap::from([(String::from("ROOT"), dir.to_string_lossy().into_owned())]);
+    let (env_files, watchs, declared) = resolved_layers(&shorthand, &daemon, &dir);
+    let plan = crate::supervisor::spawn::spawn_plan_with(&shorthand, daemon, Some(dir.as_path()))
+        .expect("the plan builds");
+    assert_eq!(
+        declared.as_deref(),
+        plan.cwd.as_deref(),
+        "the same cwd, the same walk"
+    );
+    assert_eq!(
+        env_files,
+        vec![(work.join("app.env"), false)],
+        "the file anchored under the resolved cwd, as the plan read it"
+    );
+    assert_eq!(
+        plan.process_file.get("FROM_FILE").map(String::as_str),
+        Some("loaded"),
+        "the plan loaded the very file the watcher collected"
+    );
+    assert_eq!(watchs.len(), 1, "the watchs entry resolved: {watchs:?}");
+    assert!(
+        watchs[0].tree && watchs[0].path == plan.cwd.as_ref().unwrap().join("logs"),
+        "the relative watchs rooted under the plan's own cwd: {watchs:?}"
+    );
+
+    let shorthand_dir = dir;
+    // THE PRESET SHAPE: the cwd names a var the PROCESS MAP defines —
+    // Law 3's order (the map opens the walk); the preset's relative
+    // file anchors under the resolved cwd.
+    let dir = temp_tree("law-preset");
+    let work = dir.join("p");
+    std::fs::create_dir_all(work.join("logs")).expect("the tree under the cwd");
+    std::fs::write(work.join("own.env"), "OWN=loaded\n").expect("the preset env file");
+    let mut preset = instruction(
+        &dir,
+        Some(PathBuf::from("$ROOT/p")),
+        &[],
+        &["./logs"],
+        &[],
+        false,
+    );
+    preset
+        .env
+        .process_env
+        .set("ROOT", dir.to_string_lossy().as_ref());
+    preset.env.preset_env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./own.env"))];
+    let empty = BTreeMap::new();
+    let (env_files, watchs, declared) = resolved_layers(&preset, &empty, &dir);
+    let plan = crate::supervisor::spawn::spawn_plan_with(&preset, empty, Some(dir.as_path()))
+        .expect("the plan builds");
+    assert_eq!(
+        declared.as_deref(),
+        plan.cwd.as_deref(),
+        "the preset's cwd read the process map, as the plan's did"
+    );
+    assert_eq!(
+        env_files,
+        vec![(work.join("own.env"), false)],
+        "the preset's file anchored under the resolved cwd"
+    );
+    assert_eq!(
+        plan.preset_file.get("OWN").map(String::as_str),
+        Some("loaded"),
+        "the plan loaded the very file the watcher collected"
+    );
+    assert_eq!(
+        watchs.len(),
+        1,
+        "the preset watchs entry resolved: {watchs:?}"
+    );
+    assert!(
+        watchs[0].tree && watchs[0].path == plan.cwd.as_ref().unwrap().join("logs"),
+        "the preset's relative watchs rooted under the plan's cwd: {watchs:?}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&shorthand_dir);
 }

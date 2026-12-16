@@ -519,14 +519,15 @@ pub struct Process {
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
-    /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
-    /// directory — resolves against this directory (undeclared, against the daemon's
-    /// own). A RELATIVE `env_file` resolves against this directory too: the anchor
-    /// resolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a
-    /// later layer) defines refuses the attempt, the variable named — an absolute
-    /// `env_file` never asks for the `cwd`. A `~` here expands against the home
-    /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null). Part of the
-    /// implicit `default` preset.
+    /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
+    /// `cwd` expands FIRST in its layer — against the daemon env and, under explicit
+    /// presets, the process `env` map; NEVER against this preset's own `env_files` or
+    /// `env` (a `cwd` naming a variable only they define refuses the attempt, the
+    /// variable named); it is the anchor every relative `env_files` entry resolves
+    /// against. Every relative path in `watchs` — file or directory — resolves against
+    /// this directory (undeclared, against the daemon's own). A `~` here expands
+    /// against the home directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's
+    /// null). Part of the implicit `default` preset.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath the `env` map, IN ORDER —
     /// the list loads at its layer position, each file's contents
@@ -536,12 +537,13 @@ pub struct Process {
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
-    /// A RELATIVE path resolves against the process's `cwd`
-    /// (undeclared, against the daemon's own directory); an absolute
+    /// A RELATIVE path resolves against the process's RESOLVED `cwd` —
+    /// the `cwd` step's product (it expands FIRST in its layer;
+    /// undeclared, against the daemon's own directory); an absolute
     /// or `~` path resolves as written. The path's own inline `$VAR` /
     /// `${VAR}` references expand BEFORE the file's contents load — a
-    /// file cannot feed its own path — and the anchor resolves at that
-    /// same moment: a relative file needs the `cwd` resolved there, so
+    /// file cannot feed its own path — and the anchor is already at
+    /// hand: a relative file needs the `cwd` the step resolved, so
     /// a variable the file itself defines refuses (named). The files'
     /// VALUES expand too, in LINE order against the layers above it
     /// (the same layer's `env` map joins after, so a file value
@@ -720,12 +722,13 @@ pub struct Preset {
     pub args: Vec<String>,
     /// Working directory for the spawn; relative paths resolve against the config file's
     /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
-    /// env) BEFORE the relative-path anchoring. Every relative path in `watchs` — file or
-    /// directory — resolves against this directory (undeclared, against the daemon's
-    /// own). A RELATIVE `env_file` resolves against this directory too: the anchor
-    /// resolves BEFORE the file loads, so a `cwd` naming a variable only the file (or a
-    /// later layer) defines refuses the attempt, the variable named — an absolute
-    /// `env_file` never asks for the `cwd`. A `~` here expands against the home
+    /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
+    /// preset's `cwd` expands AFTER the process `env` map (against the daemon env ⊕
+    /// that map), NEVER against this preset's own `env_files` or `env` (a `cwd` naming
+    /// a variable only they define refuses the attempt, the variable named); it is the
+    /// anchor every relative `env_files` entry of the walk resolves against. Every
+    /// relative path in `watchs` — file or directory — resolves against this directory
+    /// (undeclared, against the daemon's own). A `~` here expands against the home
     /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null).
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath the `env` map, IN ORDER —
@@ -736,13 +739,15 @@ pub struct Preset {
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
-    /// A RELATIVE path resolves against THIS preset's `cwd`
-    /// (undeclared, against the daemon's own directory); an absolute
-    /// or `~` path resolves as written. The path's own inline `$VAR` /
-    /// `${VAR}` references expand BEFORE the file's contents load — a
-    /// file cannot feed its own path — and the anchor resolves at that
-    /// same moment: a relative file needs the `cwd` resolved there, so
-    /// a variable the file itself defines refuses (named). The files'
+    /// A RELATIVE path resolves against THIS preset's RESOLVED `cwd` —
+    /// the `cwd` step's product (it expands after the process `env`
+    /// map; undeclared, against the daemon's own directory); an
+    /// absolute or `~` path resolves as written. The path's own inline
+    /// `$VAR` / `${VAR}` references expand BEFORE the file's contents
+    /// load — a file cannot feed its own path — and the anchor is
+    /// already at hand: a relative file needs the `cwd` the step
+    /// resolved, so a variable the file itself defines refuses
+    /// (named). The files'
     /// VALUES expand too, in LINE order against the layers above it
     /// (the same layer's `env` map joins after, so a file value
     /// referencing a map entry refuses — named, never silently empty).

@@ -1,6 +1,7 @@
 //! The spawner's tests: the raise's screen edges, the layered
 //! expansion's laws, the refusal shapes — the env-file pins live in
-//! the child [`env_files`] topic (the file law).
+//! the child [`env_files`] topic (the file law), the env-resolving
+//! law's walk pins in the child [`law`] (120).
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -22,6 +23,7 @@ use crate::entity::State;
 use crate::error::spawn::SpawnError;
 
 mod env_files;
+mod law;
 
 const NAME: &str = "testling";
 
@@ -29,6 +31,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new(NAME),
         preset: PresetName::new("default"),
+        implicit_default: true,
         summary: None,
         description: None,
         cmd: cmd.to_string(),

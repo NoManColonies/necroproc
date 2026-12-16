@@ -79,6 +79,7 @@ fn instruction(cmd: &str) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new(NAME),
         preset: PresetName::new("default"),
+        implicit_default: true,
         summary: None,
         description: None,
         cmd: cmd.to_string(),

@@ -13,8 +13,8 @@
 //!   env-resolvable, so the watcher watches the EXPANDED
 //!   paths — never a literal `$VAR` (an unresolvable one simply
 //!   contributes nothing). The env_file's resolution is the spawn's
-//!   own anchor: a RELATIVE path against the instruction's `cwd`
-//!   resolved at the file's layer position (else the daemon's own
+//!   own anchor: a RELATIVE path against the `cwd` the walk's FIRST
+//!   step resolved (the eager cwd — 120's law; else the daemon's own
 //!   directory), an ABSOLUTE or `~` path never asking for the cwd —
 //!   so a process-level file resolves under each preset's cwd, and
 //!   every resolution is watched. A config apply that changes the expansion

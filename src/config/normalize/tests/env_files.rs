@@ -312,3 +312,61 @@ fn the_gate_still_refuses_a_missing_required_entry() {
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// RULE 4 (120's Delta 3) at the gate: a top-level `env_files` beside
+/// explicit presets REFUSES the load — `ShorthandConflict { field:
+/// "env_files" }`, both spellings (the alias folds first — 119's) —
+/// a top-level list has no `cwd` of its own to anchor against. The
+/// SHORTHAND'S OWN list stands.
+#[test]
+fn env_files_beside_explicit_presets_refuse_at_load() {
+    // THE LIST, beside presets — the process's ONLY top-level
+    // conflict field is `env_files` (the presets carry their own cmd).
+    let mut list = shorthand("split", "node");
+    list.cmd = None;
+    list.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
+    list.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./shared.env"))];
+    let err = normalize_of(Config {
+        processes: vec![list],
+        ..Config::default()
+    })
+    .expect_err("the list beside presets refuses");
+    match &err {
+        ConfigError::ShorthandConflict { field, .. } => {
+            assert_eq!(*field, "env_files");
+        }
+        other => panic!("the shorthand conflict names env_files: {other:?}"),
+    }
+    assert!(
+        err.to_string().contains("env_files"),
+        "the field named in the words: {err}"
+    );
+
+    // THE ALIAS, beside presets — the same refusal (the alias folds
+    // into the list before the field is ever seen).
+    let mut aliased = shorthand("split", "node");
+    aliased.presets = vec![preset("dev", "node-dev"), preset("prod", "node-prod")];
+    let config = "processes:\n  - name: split\n    presets:\n      - name: dev\n        cmd: node-dev\n      - name: prod\n        cmd: node-prod\n    env_file: ./shared.env\n".to_string();
+    let parsed: Config = yaml_serde::from_str(&config).expect("the alias parses");
+    assert_eq!(
+        parsed.processes[0].env_files.len(),
+        1,
+        "the alias folded into the list"
+    );
+    let err = normalize_of(parsed).expect_err("the alias beside presets refuses");
+    match &err {
+        ConfigError::ShorthandConflict { field, .. } => {
+            assert_eq!(*field, "env_files");
+        }
+        other => panic!("the alias's conflict names env_files: {other:?}"),
+    }
+
+    // THE SHORTHAND'S OWN list stands.
+    let mut solo = shorthand("solo", "node");
+    solo.env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./shared.env"))];
+    normalize_of(Config {
+        processes: vec![solo],
+        ..Config::default()
+    })
+    .expect("the shorthand's own list stands");
+}

@@ -11,6 +11,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         ProcessInstruction {
             process: ProcessName::new("postgres"),
             preset: PresetName::new("default"),
+            implicit_default: true,
             summary: None,
             description: None,
             cmd: "postgres".into(),

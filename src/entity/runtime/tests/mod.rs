@@ -72,6 +72,7 @@ fn sample_instruction(process: &str, preset: &str) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new(process),
         preset: PresetName::new(preset),
+        implicit_default: true,
         summary: None,
         description: None,
         cmd: "/bin/true".to_string(),
@@ -126,6 +127,7 @@ fn view_instruction(preset: &str, cmd: &str) -> ProcessInstruction {
     ProcessInstruction {
         process: ProcessName::new("svc"),
         preset: PresetName::new(preset),
+        implicit_default: true,
         summary: None,
         description: None,
         cmd: cmd.to_string(),

@@ -73,22 +73,35 @@ pub enum HookFailureMode {
 /// unresolved-on-purpose (config vocabulary, `$VAR` left for spawn
 /// time) so every spawn attempt re-reads them fresh AND re-expands
 /// them (`crate::config::expand`); [`crate::config::env::resolve_env`]
-/// merges them at spawn time. The SAME layers, in THIS order, are the
-/// sequential expansion's inputs: each joins the agg as it loads, so a
-/// preset's own env feeds its own preset's fields.
+/// merges them at spawn time. The env-resolving law (120) walks them
+/// THE SHAPE'S OWN ORDER — the shorthand (Law 1): the `cwd` expands
+/// FIRST, against the daemon env alone; then these layers in
+/// `process_env_files`, `process_env` order, each joining the agg as
+/// it loads. Under explicit presets (Law 3): the process `env` map
+/// opens the walk, the `cwd` expands against it, and the process
+/// files/map slots stand EMPTY (the shorthand's alone — a top-level
+/// `env_files` beside presets is refused; the shared file is the
+/// first entry of each preset's list) — then the preset layers load
+/// in `preset_env_files`, `preset_env` order, the preset's own env
+/// feeding its own preset's fields.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct EnvLayers {
     /// KEY=VALUE files at process level — AS WRITTEN in the config
     /// (relative and `$VAR` forms intact), re-expanded + re-read fresh
-    /// at every spawn. Each entry's PATH expands against the daemon env
-    /// only — the first layer to load — the list loading IN ORDER,
-    /// each file's values joining the agg as it loads (a later file's
-    /// value stands over an earlier's for one key). Each entry carries
-    /// its own `optional` posture (119).
+    /// at every spawn. THE SHORTHAND'S ALONE (Law 1): the list loads
+    /// IN ORDER right after the `cwd` step, each entry's PATH expanding
+    /// against the agg at its own position, each file's values joining
+    /// as it loads (a later file's value stands over an earlier's for
+    /// one key). Under explicit presets the slot is EMPTY — a
+    /// top-level `env_files` there is refused at load (no `cwd` of its
+    /// own to anchor against). Each entry carries its own `optional`
+    /// posture (119).
     pub process_env_files: Vec<crate::config::EnvFile>,
-    /// Hardcoded process-level env — the layer that outranks the
-    /// process files. Its values expand SEQUENTIALLY in declaration
-    /// order as the layer joins the agg.
+    /// Hardcoded process-level env. THE SHAPE SEATS IT: the
+    /// shorthand's layer — it joins right after the process files, its
+    /// values expanding SEQUENTIALLY in declaration order; under
+    /// explicit presets it OPENS the walk (before the `cwd` step, so
+    /// the preset's `cwd` may name its variables).
     pub process_env: EnvMap,
     /// KEY=VALUE files at preset level — AS WRITTEN, re-expanded +
     /// re-read fresh at every spawn. Each entry's path expands against
@@ -128,10 +141,16 @@ pub struct HookScript {
     #[serde(default)]
     pub args: Vec<String>,
     /// Working directory for this hook; relative paths resolve against
-    /// the config file's directory. Absent: the hook runs in the
-    /// process's own resolved cwd. A RELATIVE `env_file` of this hook
-    /// resolves against the hook's EFFECTIVE cwd — this directory,
-    /// else the process's resolved `cwd`, else the daemon's own.
+    /// the config file's directory. THE HOOK LAYER'S FIRST STEP: this
+    /// `cwd` expands at the layer's head — against the spawn-time base,
+    /// the deltas and the context vars, never against this hook's own
+    /// `env_files` or `env` (naming a variable only they define refuses,
+    /// the variable named) — and, when declared, rewrites `PWD` so the
+    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs in
+    /// the process's own resolved cwd. A RELATIVE `env_files` entry of
+    /// this hook resolves against the hook's EFFECTIVE cwd — this
+    /// resolved directory, else the process's resolved `cwd`, else the
+    /// daemon's own.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention),
@@ -305,10 +324,16 @@ pub struct LifecycleHook {
     #[serde(default)]
     pub args: Vec<String>,
     /// Working directory for this hook; relative paths resolve against
-    /// the config file's directory. Absent: the hook runs in the
-    /// process's own resolved cwd. A RELATIVE `env_file` of this hook
-    /// resolves against the hook's EFFECTIVE cwd — this directory,
-    /// else the process's resolved `cwd`, else the daemon's own.
+    /// the config file's directory. THE HOOK LAYER'S FIRST STEP: this
+    /// `cwd` expands at the layer's head — against the spawn-time base,
+    /// the deltas and the context vars, never against this hook's own
+    /// `env_files` or `env` (naming a variable only they define refuses,
+    /// the variable named) — and, when declared, rewrites `PWD` so the
+    /// hook's own `$PWD` reads THIS directory. Absent: the hook runs in
+    /// the process's own resolved cwd. A RELATIVE `env_files` entry of
+    /// this hook resolves against the hook's EFFECTIVE cwd — this
+    /// resolved directory, else the process's resolved `cwd`, else the
+    /// daemon's own.
     pub cwd: Option<PathBuf>,
     /// KEY=VALUE env files layered beneath this hook's `env` map —
     /// file then map, map wins (the main command's own convention),
@@ -373,13 +398,14 @@ pub struct LifecycleHook {
 /// WRITTEN in the config (relative and `$VAR` forms intact), resolved
 /// by the file watcher (`crate::supervisor::file_watch`), never by the
 /// spawn path: a watchs path is not an env input. The resolution law
-/// is the spawn walk's OWN (one resolution law, two consumers): each
-/// layer position expands against the agg as of its position — the
-/// process-level paths see the daemon env and the process env layers,
-/// the preset-level paths see the preset's too — and every relative
-/// path, file or directory alike, anchors against the process's cwd
-/// (else the daemon's own), a path that IS a directory watched whole
-/// (every file under it, at any depth).
+/// is the spawn walk's OWN (one resolution law, two consumers): the
+/// walk opens with the `cwd` step (the law's first step of its layer),
+/// each layer position expands against the agg as of its position —
+/// the process-level paths see the daemon env and the process env
+/// layers, the preset-level paths see the preset's too — and every
+/// relative path, file or directory alike, anchors against the
+/// process's resolved cwd (else the daemon's own), a path that IS a
+/// directory watched whole (every file under it, at any depth).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WatchLayers {
     /// Process-level watchs paths — AS WRITTEN (the config's
@@ -404,6 +430,22 @@ pub struct ProcessInstruction {
     pub process: ProcessName,
     /// The preset this instruction was built from.
     pub preset: PresetName,
+    /// THE SHAPE (120's law): TRUE when the instruction wears the
+    /// launcher shorthand — the process declared NO explicit presets,
+    /// so its process-level fields ARE the implicit `default` preset's
+    /// and the walk is Law 1's (`cwd` first, then the process layers).
+    /// FALSE under explicit presets — Law 3's walk (the process `env`
+    /// map first, then the `cwd`, then the preset's layers). The
+    /// GATE'S OWN TRUTH (`process.presets.is_empty()` — never the
+    /// preset name), set at normalize; nothing rides the wire
+    /// (`serde(skip)`). The env-resolving laws order the same slots
+    /// differently — the shorthand's `cwd` precedes its process-level
+    /// layers, a preset's follows the process-level map — and the
+    /// slots cannot tell the shapes apart (an explicit preset with no
+    /// env of its own wears the shorthand's empty preset slots), so
+    /// the walk keys on this flag.
+    #[serde(skip)]
+    pub implicit_default: bool,
     /// THIS preset's one-line summary — the describe surface's short
     /// answer, carried AS WRITTEN (the config author's prose: no
     /// escaping, no validation). The shorthand route: the process-level
@@ -421,9 +463,16 @@ pub struct ProcessInstruction {
     /// spawn time, as above; the raw forms ride the wire.
     pub args: Vec<String>,
     /// Working directory for the spawn — AS WRITTEN (relative and
-    /// `$VAR` forms intact). At spawn time: expand, then anchor
-    /// relative results against [`ProcessInstruction::config_dir`],
-    /// then the existence check.
+    /// `$VAR` forms intact). THE LAW'S FIRST STEP OF ITS LAYER (120):
+    /// it expands at the HEAD of the walk — against the daemon env
+    /// alone under the shorthand, against the daemon env ⊕ the process
+    /// `env` map under explicit presets — NEVER against this preset's
+    /// own `env_files` or `env` (a `cwd` naming a variable only they
+    /// define refuses, the variable named — the cutoff). A relative
+    /// result anchors against [`ProcessInstruction::config_dir`]; the
+    /// resolved directory is the anchor every relative `env_files`
+    /// entry of the walk resolves against, and (when declared) the
+    /// `PWD` every later layer and field reads.
     pub cwd: Option<PathBuf>,
     /// The config file's directory — the anchor the spawn path applies
     /// to every relative path AFTER expansion (a `$VAR` may hold a

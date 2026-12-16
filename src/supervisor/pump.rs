@@ -130,6 +130,7 @@ mod tests {
             ProcessInstruction {
                 process: ProcessName::new(NAME),
                 preset: PresetName::new("default"),
+                implicit_default: true,
                 summary: None,
                 description: None,
                 cmd: "/bin/sh".to_string(),

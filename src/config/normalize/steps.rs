@@ -1,8 +1,9 @@
 //! The validation steps behind [`super::normalize`]: unique names,
 //! the shorthand's implicit-preset expansion, default resolution,
-//! the instruction build (raw carriers, the env_files existence gate),
-//! the dependency + cycle sanity passes, and the path anchoring the
-//! rest of the config shares.
+//! the instruction build (raw carriers, the env_files existence gate,
+//! THE SHAPE FLAG — Law 1's shorthand vs Law 3's preset walk, rule 4's
+//! `env_files`-beside-presets refusal), the dependency + cycle sanity
+//! passes, and the path anchoring the rest of the config shares.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -50,6 +51,11 @@ pub(super) fn normalize_process(
 
     // The launcher shorthand only applies without explicit presets; the env
     // layers are exempt — they sit in `EnvLayers` alongside every preset.
+    // RULE 4 (120's Delta 3) ends the exemption for `env_files`: a
+    // top-level list beside explicit presets is REFUSED — it has no
+    // `cwd` of its own to anchor against (the `cwd`'s own reason). The
+    // shared file is the first entry of each preset's `env_files`
+    // list. BOTH spellings (the alias folds first — 119's).
     if !process.presets.is_empty() {
         for (field, present) in [
             ("summary", process.summary.is_some()),
@@ -57,6 +63,7 @@ pub(super) fn normalize_process(
             ("cmd", process.cmd.is_some()),
             ("args", !process.args.is_empty()),
             ("cwd", process.cwd.is_some()),
+            ("env_files", !process.env_files.is_empty()),
             ("depends_on", !process.depends_on.is_empty()),
             ("deferred", process.deferred.is_some()),
             ("stop_timeout", process.stop_timeout.is_some()),
@@ -265,6 +272,11 @@ fn build_instruction(
         args: preset.args.clone(),
         cwd: preset.cwd.clone(),
         config_dir: config_dir.to_path_buf(),
+        // THE SHAPE (120): the gate's own truth — the shorthand walks
+        // Law 1 (the `cwd` first, then the process layers), explicit
+        // presets walk Law 3 (the process map first, then the `cwd`,
+        // then the preset's layers).
+        implicit_default: process.presets.is_empty(),
         env: EnvLayers {
             process_env_files,
             process_env: process.env.clone(),

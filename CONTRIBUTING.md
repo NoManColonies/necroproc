@@ -137,6 +137,10 @@ plus the split key:
   `snapshot_file`, `summary`, `description`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/
   `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time.
+  The top-level `env_files` is the shorthand's alone: beside explicit
+  `presets` it is refused (no `cwd` of its own to anchor against) — a
+  file every preset shares is the first entry of each preset's
+  `env_files` list.
   A `cwd` (the process's, or a preset's own) may ride the tilde —
   written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
   `cwd` at all) it expands against the home directory, with `$HOME`
@@ -154,8 +158,8 @@ plus the split key:
   law as `cmd`), each preset carrying its own. Every
   `env_files` entry a process declares — process-level and across its
   presets, required or `optional` — is WATCHED (resolved to its
-  expanded form — a RELATIVE path anchored under the process's `cwd`
-  at the entry's own layer position, else the daemon's own directory;
+  expanded form — a RELATIVE path anchored under the `cwd` the walk's
+  first step resolved, else the daemon's own directory;
   an absolute or `~` path as written — never a literal `$VAR`): a
   settled edit to a file feeding the selected preset of a
   running process restarts it in place (`spawn #N (file-change)`, the
@@ -195,9 +199,11 @@ plus the split key:
   `env_files` (the list loads in order, its layers shaping the hook's
   execution only; each entry a path or a `{path, optional}` table —
   `optional: true` excuses a file that does not exist, nothing else;
-  a RELATIVE path anchors against the hook's EFFECTIVE `cwd` — its
-  declared one, else the process's resolved `cwd`, else the daemon's
-  own directory), and
+  the hook's own `cwd` expands FIRST of its layer — against the
+  spawn-time base, the deltas and the context vars, never against the
+  hook's own layers — and a RELATIVE path anchors against the hook's
+  EFFECTIVE `cwd` — its resolved one, else the process's resolved
+  `cwd`, else the daemon's own directory), and
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
   A hook with `stdout_as_env_bequest: true` declares its stdout the
@@ -230,37 +236,56 @@ plus the split key:
   lines.
   The launcher fields expand inline env references: `cmd`, every `args`
   element, `cwd`, and every `env_files` entry path may carry `$VAR` / `${VAR}`
-  (`$$` escapes a literal `$`), expanded when the attempt SPAWNS against
-  the LAYERED env — the daemon's env, then each env layer (file
-  contents, then hardcoded maps; process level before preset level)
-  joining as it loads, so a preset's own `env` and `env_files` feed that
-  preset's own fields. The tilde rides `cwd` too: written QUOTED
-  (`cwd: "~"`; a bare `~` is YAML's null) it expands against the home
-  directory, with `$HOME` its twin expanding like any `$VAR`. The
-  `env_files` list loads IN ORDER at its layer position — each
-  entry's path expands before its contents load (a file cannot feed
-  its own path), a later file's value standing over an earlier's for
-  one key; each entry is a path or a `{path, optional}` table,
+  (`$$` escapes a literal `$`), expanded when the attempt SPAWNS by THE
+  ENV-RESOLVING LAW — the expansion and load order, `A -> B` meaning B
+  overrides A:
+  - WITHOUT explicit presets (the shorthand): the daemon env loads ->
+    the `cwd` expands FIRST -> the `env_files` list expands and loads
+    IN ORDER (each entry: path first, then contents, one at a time) ->
+    the `env` map expands and loads -> `cmd` -> `args` -> `watchs`.
+  - WITH explicit presets: the daemon env loads -> the process `env`
+    map expands and loads -> the preset's `cwd` expands FIRST of its
+    own layer -> the preset's `env_files` expand and load in order ->
+    the preset's `env` map -> the preset's `cmd` -> `args` ->
+    `watchs`. (The top-level `env_files` is refused beside presets;
+    the process `env` map is the preset `cwd`'s feeder.)
+  - The HOOKS walk the same law one layer deeper: after the process
+    (or preset) layers, the hook's `cwd` expands first of its layer
+    (against the base, the deltas and the context vars — never against
+    the hook's own layers), then the hook's `env_files` in order, then
+    the hook's `env` map, then the hook's `cmd` and `args`. A hook
+    without a `cwd` runs in the process's (or preset's) resolved one.
+  The `cwd` step's product is the walk's anchor and its `cd`: a
+  `cwd` naming a variable only its OWN layers define refuses the
+  attempt (the variable named) — the fix: the variable belongs to the
+  daemon's env, or (a preset's `cwd`) to the process `env` map, or
+  the path is written absolute. A declared `cwd` rewrites `PWD`
+  before the layers load, so `$PWD` in every later layer and field —
+  a file value, a map value, an arg — names the child's own
+  directory (`cwd: "$PWD/…"` itself still reads the daemon's: the
+  rewrite follows the expansion). The tilde rides `cwd` too: written
+  QUOTED (`cwd: "~"`; a bare `~` is YAML's null) it expands against
+  the home directory, with `$HOME` its twin expanding like any
+  `$VAR`. An `env_files` list loads IN ORDER at its layer position —
+  each entry's path expands before its contents load (a file cannot
+  feed its own path), a later file's value standing over an earlier's
+  for one key; each entry is a path or a `{path, optional}` table,
   `optional: true` excusing a MISSING file (nothing else — a file
   present but unreadable, or a malformed one, fails whatever
-  `optional` says). A RELATIVE path anchors
-  against the process's `cwd`, resolved at the entry's own layer
-  position (before the file loads): a `cwd` naming a variable only
-  the file (or a later layer) defines refuses the attempt, the
-  variable named; an absolute or `~` path never asks for the `cwd`;
-  an UNDECLARED `cwd` anchors against the daemon's own directory —
-  `cwd: .` keeps the file beside the config. The files' VALUES expand in
-  LINE order against the layers above them (a reference to the same
-  layer's `env` map refuses: the map joins after the files). An
-  undefined variable fails the attempt with the variable named — no
-  empty expansions, no pass-throughs; a restart re-runs the
-  expansion. The env maps expand too: each value resolves SEQUENTIALLY
-  in declaration order (shell-style) — `DEF: "$ABC/456"` resolves
-  against ABC's value, and a later entry referencing DEF gets the
-  expanded one; a reference to a key defined later in the same map
-  refuses, and the child receives the resolved strings.
-  Status and the TUI show the config's `$VAR` form, not the resolved
-  strings.
+  `optional` says). A RELATIVE path anchors against the `cwd` step's
+  resolution; an UNDECLARED `cwd` anchors the files against the
+  daemon's own directory — `cwd: .` keeps the file beside the
+  config. The files' VALUES expand in LINE order against the layers
+  above them (a reference to the same layer's `env` map refuses: the
+  map joins after the files). An undefined variable fails the attempt
+  with the variable named — no empty expansions, no pass-throughs; a
+  restart re-runs the expansion. The env maps expand too: each value
+  resolves SEQUENTIALLY in declaration order (shell-style) —
+  `DEF: "$ABC/456"` resolves against ABC's value, and a later entry
+  referencing DEF gets the expanded one; a reference to a key defined
+  later in the same map refuses, and the child receives the resolved
+  strings. Status and the TUI show the config's `$VAR` form, not the
+  resolved strings.
 - `categories` — the file's own category registry, a list of names in
   declaration order: the grouping vocabulary its processes may join
   (bulk actions select by it). Each process may also carry a

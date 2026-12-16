@@ -29,19 +29,22 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env:\n      BASE: {}\n    env_files: [$CONF/app.env]\n",
-            socket.display(),
-            base.display()
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env_files: [$CONF/app.env]\n",
+            socket.display()
         ),
     )
     .expect("write the temp config");
     let conf_dir_string = dir.join("conf").display().to_string();
+    let base_string = base.display().to_string();
 
-    // THE SEQUENTIAL LAW, demonstrated: the process env file PATH
-    // expands BEFORE the process env map joins, so its `$CONF` rides
-    // the DAEMON env (spawn_daemon's overrides); `cwd` expands LAST,
-    // after every layer, so its `$BASE` may stay process-level.
-    let mut command = spawn_daemon(&config, &[("CONF", &conf_dir_string)]);
+    // THE LAW'S SEAT (120): the cwd STEP opens the walk — under the
+    // shorthand its `$BASE` rides the DAEMON env (spawn_daemon's
+    // overrides, beside `CONF`); the env file's `$CONF` rides it too
+    // (the path expands at its position, after the step).
+    let mut command = spawn_daemon(
+        &config,
+        &[("CONF", &conf_dir_string), ("BASE", &base_string)],
+    );
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket));
 
@@ -800,4 +803,67 @@ fn pwd_expands_to_effective_cwd_even_when_daemon_env_lacks_pwd() {
     let _ = daemon.exited();
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean temp dir");
+}
+
+/// THE LAW, END TO END (120): a shorthand process — `cwd: ./work`
+/// opening the walk, `env_files: [./base.env, ./app.env]` loading in
+/// order under it (the later file naming the earlier's variable),
+/// `env` naming the files', `args` naming the map's — the dump reads
+/// the chain's end. A neighbor whose `cwd` names a variable only its
+/// own `env` declares refuses the attempt (the cutoff), the banner
+/// naming `cwd` and the variable, the daemon itself staying up.
+#[test]
+fn the_law_end_to_end() {
+    let dir = temp_e2e_dir("necro120-law-e2e-");
+    std::fs::create_dir_all(dir.join("work")).expect("create the declared cwd");
+    std::fs::write(dir.join("work/base.env"), "FROM_BASE=base\n").expect("write the first file");
+    std::fs::write(dir.join("work/app.env"), "FROM_APP=$FROM_BASE/app\n")
+        .expect("write the second file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: lawchain\n    cmd: {poltergeist}\n    args:\n      - --stdout-text\n      - \"$CHAIN\"\n      - --stdout-every\n      - \"200\"\n    cwd: ./work\n    env_files: [./base.env, ./app.env]\n    env:\n      CHAIN: \"$FROM_APP/joined\"\n  - name: cutref\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $APP_DIR/run\n    env:\n      APP_DIR: ./work\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE CHAIN: the files loaded in order under the resolved cwd, the
+    // map read the files, the args read the map — the dump speaks the
+    // chain's end.
+    let _ = post_json(&socket, "/pin", r#"{"names":["lawchain"]}"#);
+    wait_for_process(&socket, "lawchain", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "lawchain", "base/app/joined");
+    assert!(
+        !dump.contains("$CHAIN"),
+        "the wire speaks raw, the exec speaks resolved: {dump:?}"
+    );
+
+    // THE CUTOFF: the step refuses, `cwd` and the variable named —
+    // the pin fails fast (off-thread; the reply is the settled arc).
+    let cutref_socket = socket.clone();
+    let cutref_pin = std::thread::spawn(move || {
+        let _ = post_json(&cutref_socket, "/pin", r#"{"names":["cutref"]}"#);
+    });
+    wait_for_process(&socket, "cutref", |p| {
+        p["state"].get("crashed") == Some(&serde_json::json!("spawn_failed"))
+    });
+    cutref_pin.join().expect("the cutoff pin thread");
+    let cutref_dump = get(&socket, "/processes/cutref/output").1;
+    assert!(
+        cutref_dump.contains("spawn #1 (spawn) failed (")
+            && cutref_dump.contains("cwd")
+            && cutref_dump.contains("APP_DIR is not set"),
+        "the cutoff banner names cwd and the variable: {cutref_dump}"
+    );
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

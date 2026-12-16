@@ -257,6 +257,7 @@ mod tests {
         ProcessInstruction {
             process: ProcessName::new(process),
             preset: PresetName::new(preset),
+            implicit_default: true,
             summary: None,
             description: None,
             cmd: "/usr/bin/true".to_string(),

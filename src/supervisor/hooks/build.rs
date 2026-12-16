@@ -1,12 +1,17 @@
 //! The hooks' construction: one hook's exec vocabulary through the
-//! SAME expansion process as any other instruction — the layered agg
-//! (the spawn-time base ⊕ the deltas so far ⊕ the hook's own file and
-//! map, the daemon's context vars topmost), the bequest parser, and
-//! the deltas against what was actually sent. The hook's own env file
-//! anchors against the HOOK'S EFFECTIVE CWD — its declared `cwd`
-//! (resolved at that moment, against the agg after the deltas), else
-//! the process's resolved cwd, else the daemon's directory: where the
-//! hook runs.
+//! SAME env-resolving law as any other instruction — the layered agg
+//! (the spawn-time base ⊕ the deltas ⊕ THE CONTEXT VARS ⊕ the cwd
+//! step ⊕ the hook's own file and map, the context vars topmost
+//! again), the bequest parser, and the deltas against what was
+//! actually sent. THE HOOK LAYER (120, Law 2's move + Delta 4): the
+//! hook's declared `cwd` resolves FIRST — against the base ⊕ the
+//! deltas ⊕ the context vars — and when declared rewrites `PWD`, so
+//! the hook's own file values and fields read the HOOK's directory
+//! (`$PWD` there is the hook's, not the process's); an undeclared
+//! `cwd` rewrites nothing (the process's inherited `PWD` stands).
+//! The hook's env file anchors against the HOOK'S EFFECTIVE CWD —
+//! the resolved declared one, else the process's resolved cwd, else
+//! the daemon's directory: where the hook runs.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -85,20 +90,27 @@ impl HookFields for LifecycleHook {
 }
 
 /// Build one hook's exec vocabulary — the mini-instruction through the
-/// SAME expansion process as any other. The agg starts at the full
-/// spawn-time base (daemon ⊕ the plan's four expanded env maps — the same
-/// agg the main command's launcher fields expanded against), the
-/// deltas so far join (hook N sees hook N−1's deltas), then the
+/// SAME env-resolving law as any other. THE WALK (120, Law 2/4's hook
+/// layer + Delta 4): the agg starts at the full spawn-time base (daemon
+/// ⊕ the plan's four expanded env maps — the same agg the main
+/// command's launcher fields expanded against), the deltas so far
+/// join (hook N sees hook N−1's deltas), THE CONTEXT VARS join (a
+/// hook's `cwd: $NECROPROC_PROCESS/…` keeps resolving), and the
+/// hook's declared `cwd` resolves FIRST — against the base ⊕ the
+/// deltas ⊕ the context vars, never against the hook's own layers (a
+/// `cwd: $ONLY_IN_OWN_FILE` refuses, the variable named — the
+/// cutoff) — rewriting `PWD` when declared, so the hook's own file
+/// values and fields read the HOOK's directory (an undeclared `cwd`
+/// rewrites nothing: the process's inherited `PWD` stands). THEN the
 /// hook's own file (path first — a file cannot feed its own path) and
 /// map (values sequential) load BY THE MAIN COMMAND'S OWN LAW — the
-/// file anchored against the hook's effective cwd, its declared `cwd`
-/// resolved at that moment (against the agg after the deltas), else
-/// `default_cwd` (the process's resolved cwd), else `inherited` (the
-/// daemon's directory): where the hook runs; the launcher fields
-/// expand last against the fully-loaded agg. The context vars join
-/// topmost — in the agg (so a hook field may reference them like any
-/// daemon-env var) and in the delivered env — the daemon's facts
-/// outrank every layer.
+/// file anchored against the hook's effective cwd (the resolved
+/// declared one, else `default_cwd`, the process's resolved cwd, else
+/// `inherited`, the daemon's directory): where the hook runs; the
+/// context vars join AGAIN after the map (nothing a hook layer writes
+/// renames the process); the launcher fields expand last against the
+/// fully-loaded agg. The context vars ride the delivered env topmost
+/// — the daemon's facts outrank every layer.
 pub(super) fn build_hook<H: HookFields>(
     facts: &HookFacts,
     hook: &H,
@@ -118,19 +130,39 @@ pub(super) fn build_hook<H: HookFields>(
     for (key, value) in deltas {
         agg.insert(key.clone(), value.clone());
     }
-    // The anchor's cwd chain — the hook's declared `cwd` rides raw
-    // (resolved lazily, at the file's position); the fallbacks fold
-    // into the inherited base.
-    let anchor_base = default_cwd.or(inherited);
+    // The daemon's facts join BEFORE the cwd step (Delta 4) — a hook
+    // field, its `cwd` included, may reference them like any
+    // daemon-env var.
+    agg.insert(String::from("NECROPROC_PROCESS"), name.to_string());
+    agg.insert(String::from("NECROPROC_ATTEMPT"), attempt.to_string());
+    if let Some(reason) = death_reason {
+        agg.insert(String::from("NECROPROC_DEATH_REASON"), reason.to_string());
+    }
+
+    // THE CWD STEP — the hook layer's first step: the declared `cwd`
+    // resolves against the base ⊕ the deltas ⊕ the context vars and,
+    // when declared, rewrites `PWD` (the hook's own `$PWD` is its own
+    // directory, in its files as in its fields). Undeclared: no
+    // rewrite — the process's inherited `PWD` stands.
+    let resolved = hook
+        .cwd()
+        .map(|raw| expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, config_dir))
+        .transpose()?;
+    if let Some(dir) = resolved.as_deref() {
+        agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
+
+    // The anchor's chain — the RESOLVED declared cwd, else the
+    // process's resolved one (the undeclared hook inherits it, rule
+    // 7), else the inherited base folds in as the anchor's fallback.
+    let anchor_cwd = resolved.as_deref().or(default_cwd);
     let hook_file = load_env_layer(hook.env_files(), &mut agg, &|raw, env| {
-        anchor_env_file("env file", raw, hook.cwd(), env, config_dir, anchor_base)
+        anchor_env_file("env file", raw, anchor_cwd, env, config_dir, inherited)
     })?;
     let hook_env = expand_env_map(hook.env(), &mut agg)?;
 
-    // The daemon's facts join the EXPANSION vocabulary too, topmost —
-    // over the base, the deltas, and the hook's own layers (nothing a
-    // config layer says can rename the process or rewrite the death).
-    // A hook field may reference them like any daemon-env var.
+    // The context vars join AGAIN after the map — nothing a hook layer
+    // writes renames the process or rewrites the death.
     agg.insert(String::from("NECROPROC_PROCESS"), name.to_string());
     agg.insert(String::from("NECROPROC_ATTEMPT"), attempt.to_string());
     if let Some(reason) = death_reason {
@@ -148,21 +180,16 @@ pub(super) fn build_hook<H: HookFields>(
     if let Some(reason) = death_reason {
         env.insert(String::from("NECROPROC_DEATH_REASON"), reason.to_string());
     }
-
-    let cwd = match hook.cwd() {
-        Some(raw) => Some(expand_and_anchor(
-            "cwd",
-            &raw.to_string_lossy(),
-            &agg,
-            config_dir,
-        )?),
-        None => default_cwd.map(Path::to_path_buf),
-    };
-    if let Some(dir) = cwd.as_deref() {
-        let dir = dir.to_string_lossy().into_owned();
-        agg.insert(String::from("PWD"), dir.clone());
-        env.insert(String::from("PWD"), dir);
+    // A DECLARED cwd hands the child its own `PWD` (a shell's `cd`);
+    // undeclared, the base's own `PWD` — the process's — stands.
+    if let Some(dir) = resolved.as_deref() {
+        env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
+
+    // Rule 7, untouched: the hook RUNS in its declared cwd (resolved
+    // here, at the layer's first step), else the process's resolved
+    // one, else the daemon's own (no `current_dir` set).
+    let cwd = resolved.or_else(|| default_cwd.map(Path::to_path_buf));
 
     Ok(BuiltHook {
         cmd: expand_field("cmd", hook.cmd(), &agg)?,

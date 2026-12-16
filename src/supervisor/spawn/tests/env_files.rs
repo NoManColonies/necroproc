@@ -1,6 +1,6 @@
 //! The env-file pins: the list's order law, the optional's one
-//! excuse, and the anchor laws (118's) — the parent file's child
-//! topic (the file law).
+//! excuse, and the anchor laws (118's, seated under 120's eager cwd
+//! step) — the parent file's child topic (the file law).
 
 use super::*;
 
@@ -106,9 +106,9 @@ fn paths_anchor_after_expansion() {
     raw.env.preset_env_files = vec![EnvFile::Path(PathBuf::from("static.env"))];
 
     // The path var rides the DAEMON env — the CWD's `$NECRO9_SUB`
-    // proves it, expanding at the entry's layer position against the
-    // agg as it stands there. Both env files are RELATIVE: each
-    // anchors under the resolved cwd (`$NECRO9_SUB/rel` →
+    // proves it: the cwd step opens the walk (120), expanding against
+    // the daemon env alone, and both env files are RELATIVE, each
+    // anchoring under the resolved cwd (`$NECRO9_SUB/rel` →
     // `<config>/sub/rel`).
     let plan =
         spawn_plan_with(&raw, daemon_env(&[("NECRO9_SUB", "sub")]), None).expect("the plan builds");
@@ -203,12 +203,14 @@ fn an_undeclared_cwd_anchors_a_relative_env_file_against_the_inherited_base() {
     std::fs::remove_dir_all(&base).expect("clean");
 }
 
-/// THE LAZY LAW: an ABSOLUTE env file never asks for the cwd — `cwd`
-/// then expands LAST as today, free to name a variable the absolute
-/// file itself defines. (120's eager walk inverts this pin; 118
-/// lands it as written.)
+/// THE INVERSION (120's eager walk): the cwd STEP opens the walk, so
+/// an ABSOLUTE env file can no longer feed it — a `cwd` naming a
+/// variable only the file defines refuses at the step itself,
+/// `MissingVar { field: "cwd", var: APP_DIR }` — the cutoff. The
+/// absolute path still never asks for the cwd (it anchors as
+/// written); the cwd it once sheltered is simply gone.
 #[test]
-fn an_absolute_env_file_never_asks_for_the_cwd() {
+fn an_absolute_files_variable_cannot_feed_the_cwd_step() {
     let dir = std::env::temp_dir().join(format!("necro118-abs-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create the temp dir");
     let feeder = dir.join("feeder.env");
@@ -220,21 +222,22 @@ fn an_absolute_env_file_never_asks_for_the_cwd() {
     let mut raw = instruction("/bin/true", &[]);
     raw.config_dir = dir.clone();
     raw.cwd = Some(PathBuf::from("$APP_DIR/work"));
-    raw.env.process_env_files = vec![EnvFile::Path(feeder)]; // ABSOLUTE — never asks
-    let plan = spawn_plan_with(&raw, daemon_env(&[]), None).expect("the plan builds");
-    assert_eq!(
-        plan.cwd,
-        Some(dir.join("work-root/work")),
-        "the cwd expanded LAST, fed by the absolute file"
-    );
+    raw.env.process_env_files = vec![EnvFile::Path(feeder)]; // ABSOLUTE — but the step ran first
+    let err = spawn_plan_with(&raw, daemon_env(&[]), None).unwrap_err();
+    match err {
+        SpawnError::MissingVar { field, var, .. } => {
+            assert_eq!(field, "cwd");
+            assert_eq!(var, "APP_DIR");
+        }
+        other => panic!("the cutoff refuses at the step: {other:?}"),
+    }
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE CUTOFF: the same shape with a RELATIVE file — the cwd cannot
-/// expand at the file's layer position (it names a variable only the
-/// file itself defines), and the refusal is the cwd's own:
-/// `MissingVar { field: "cwd", var: APP_DIR }` — what `cwd` would
-/// raise a moment later were nothing to define it.
+/// THE CUTOFF: a RELATIVE file under the same shape — the refusal is
+/// the cwd STEP's own, fired before any file loads (the walk opens
+/// with the step): `MissingVar { field: "cwd", var: APP_DIR }` —
+/// what `cwd` would raise were nothing to define it.
 #[test]
 fn a_relative_env_file_under_a_cwd_its_own_layer_feeds_refuses_named() {
     let dir = std::env::temp_dir().join(format!("necro118-cutoff-{}", std::process::id()));
@@ -259,19 +262,15 @@ fn a_relative_env_file_under_a_cwd_its_own_layer_feeds_refuses_named() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE PRESET LEVEL SEES THE PROCESS LAYERS: the preset's relative
-/// env_file entry sits after the process file in the walk, so its
-/// anchor cwd (`$FROM_FILE/x`) resolves from the process file's own
-/// variable — the preset's file lands under that directory.
+/// THE PRESET LEVEL SEES THE PROCESS MAP (120's Law 3): no process
+/// file stands beside presets (rule 4's refusal), so the preset's
+/// relative env_files entry takes its feeder from the process `env`
+/// MAP — the map opens the walk, the `cwd` expands against it, and
+/// the preset's file anchors under that directory.
 #[test]
-fn a_preset_level_relative_env_file_sees_the_process_layers() {
+fn a_preset_level_relative_env_file_sees_the_process_map() {
     let dir = std::env::temp_dir().join(format!("necro118-preset-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("from-process/x")).expect("create the anchored dir");
-    std::fs::write(
-        dir.join("feeder.env"),
-        format!("FROM_FILE={}\n", dir.join("from-process").display()),
-    )
-    .expect("write the absolute process feeder");
     std::fs::write(
         dir.join("from-process/x/preset.env"),
         "FROM_PRESET=landed\n",
@@ -279,14 +278,18 @@ fn a_preset_level_relative_env_file_sees_the_process_layers() {
     .expect("write the anchored preset file");
     let mut raw = instruction("/bin/true", &[]);
     raw.config_dir = dir.clone();
+    raw.implicit_default = false; // THE PRESET SHAPE
     raw.cwd = Some(PathBuf::from("$FROM_FILE/x"));
-    raw.env.process_env_files = vec![EnvFile::Path(dir.join("feeder.env"))]; // absolute
+    raw.env.process_env.set(
+        "FROM_FILE",
+        dir.join("from-process").to_string_lossy().as_ref(),
+    );
     raw.env.preset_env_files = vec![EnvFile::Path(PathBuf::from("./preset.env"))]; // relative
     let plan = spawn_plan_with(&raw, daemon_env(&[]), None).expect("the plan builds");
     assert_eq!(
         plan.preset_file.get("FROM_PRESET").map(String::as_str),
         Some("landed"),
-        "the preset's entry anchored under the cwd the process file fed"
+        "the preset's entry anchored under the cwd the process map fed"
     );
     assert_eq!(
         plan.cwd,

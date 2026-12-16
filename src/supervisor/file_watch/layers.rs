@@ -10,23 +10,27 @@ use std::path::PathBuf;
 
 use super::Watched;
 use crate::config::read_env_file;
+use crate::supervisor::spawn::expand_and_anchor;
 use crate::supervisor::spawn::expand_env_map;
 
 /// The ONE layered walk — exactly what an attempt's spawn builds and
 /// reads — yielding the env_files entries it would read (in order,
 /// each with its `optional` posture riding), the watchs entries
 /// resolved at their layer positions, and the DECLARED
-/// `cwd` resolved the spawn's own way. The process-level watchs expand
-/// against the agg as of the process level (daemon env + the process
-/// layers), preset-level against the completed agg (the preset's own
-/// env feeds its own fields) — the same agg each saw before, at the
-/// same position. The `cwd` resolves LAST, against the fully loaded
-/// env, anchored against the config dir — exactly what
-/// [`crate::supervisor::spawn`]'s spawn plan does; the watchs expand
-/// AFTER it, so a RELATIVE directory probes under the process's
-/// effective working directory (the declared cwd, else the daemon's
-/// own — an undeclared `cwd` is inherited). BEST-EFFORT by the
-/// failure posture: a layer whose path expansion fails (an unset
+/// `cwd` resolved the spawn's own way. THE ENV-RESOLVING LAW (120),
+/// the spawn walk's third copy: the walk OPENS with the `cwd` step —
+/// the shorthand's against the daemon env alone, a preset's after the
+/// process `env` map (the shape flag keys the order) — and a declared
+/// cwd rewrites `PWD` before the layers load (the layers' `$PWD` is
+/// the child's). The process-level watchs expand against the agg as
+/// of the process level (the cwd step's agg ⊕ the process layers),
+/// preset-level against the completed agg (the preset's own env feeds
+/// its own fields) — the same agg each saw before, at the same
+/// position. The env_files entries anchor against the RESOLVED cwd
+/// (never re-read — the lazy exception is gone), else the daemon's
+/// own directory; the watchs anchor under the resolved cwd, else the
+/// daemon's own (an undeclared `cwd` is inherited). BEST-EFFORT by
+/// the failure posture: a layer whose path expansion fails (an unset
 /// variable — the watcher never watches a literal `$VAR`) or whose
 /// file cannot be read for the NEXT layer's inputs stops the walk;
 /// the spawn itself fails the same way at raise, and the watcher has
@@ -42,10 +46,26 @@ pub(super) fn resolved_layers(
     base: &std::path::Path,
 ) -> (Vec<(PathBuf, bool)>, Vec<Watched>, Option<PathBuf>) {
     let mut agg = daemon_env.clone();
+    // Law 3's head: the preset shape's process `env` map opens the walk.
+    if !instruction.implicit_default
+        && expand_env_map(&instruction.env.process_env, &mut agg).is_err()
+    {
+        return (Vec::new(), Vec::new(), None);
+    }
+    // THE CWD STEP — the law's first step of its layer; declared, the
+    // `PWD` rewrite joins before the layers load. Unresolvable: the
+    // spawn fails the same way at raise — unknown here, the declared
+    // staying None.
+    let declared = instruction.cwd.as_deref().and_then(|raw| {
+        expand_and_anchor("cwd", &raw.to_string_lossy(), &agg, &instruction.config_dir).ok()
+    });
+    if let Some(dir) = declared.as_deref() {
+        agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
     let mut env_files = Vec::new();
     if !resolve_file_layer(
         &instruction.env.process_env_files,
-        instruction.cwd.as_deref(),
+        declared.as_deref(),
         base,
         &mut agg,
         &instruction.config_dir,
@@ -53,9 +73,12 @@ pub(super) fn resolved_layers(
     ) {
         return (env_files, Vec::new(), None);
     }
-    // The process map joins before the preset file's path loads —
-    // the same order the spawn agg walks.
-    if expand_env_map(&instruction.env.process_env, &mut agg).is_err() {
+    // The process map joins where the law seats it — after the cwd
+    // step under the shorthand (it already joined above under
+    // presets), before the preset file's path loads either way.
+    if instruction.implicit_default
+        && expand_env_map(&instruction.env.process_env, &mut agg).is_err()
+    {
         return (env_files, Vec::new(), None);
     }
     // THE PROCESS SNAPSHOT: the agg as of the process level — what the
@@ -64,7 +87,7 @@ pub(super) fn resolved_layers(
     let process_agg = agg.clone();
     if !resolve_file_layer(
         &instruction.env.preset_env_files,
-        instruction.cwd.as_deref(),
+        declared.as_deref(),
         base,
         &mut agg,
         &instruction.config_dir,
@@ -80,21 +103,8 @@ pub(super) fn resolved_layers(
     if expand_env_map(&instruction.env.preset_env, &mut agg).is_err() {
         return (env_files, Vec::new(), None);
     }
-    // THE CWD, THE SPAWN'S OWN LAW: declared, it expands against the
-    // fully loaded env and anchors against the config dir — what the
-    // spawn plan does; undeclared, the child inherits, so the
-    // DAEMON'S directory is the effective anchor. Unresolvable: the
-    // spawn fails the same way at raise — unknown here, the declared
-    // staying None.
-    let declared = instruction.cwd.as_deref().and_then(|raw| {
-        crate::supervisor::spawn::expand_and_anchor(
-            "cwd",
-            &raw.to_string_lossy(),
-            &agg,
-            &instruction.config_dir,
-        )
-        .ok()
-    });
+    // The watchs' anchor: the resolved cwd, else the daemon's own —
+    // an undeclared `cwd` is inherited.
     let effective = declared.clone().unwrap_or_else(|| base.to_path_buf());
     let mut watchs = Vec::new();
     expand_watchs(
@@ -184,19 +194,20 @@ pub(super) fn resolve_watch(
 
 /// One env-FILE layer for WATCH purposes: the entries load IN ORDER,
 /// each path expanding and anchoring — the spawn's own seat
-/// (`anchor_env_file`): a RELATIVE path against the instruction's
-/// `cwd` resolved at the file's layer position, else `base` (the
-/// daemon's own, 115's construct-time read); an ABSOLUTE or `~` path
-/// never asks for the cwd — the same resolution the raise builds, so
-/// a layer that would fail there stops the walk here
-/// (collected into `files` even when the read then fails —
-/// the path is still the path), the contents joining the agg for the
-/// later layers. FALSE stops the walk (the later layers would resolve
-/// differently at spawn too — which fails there). THE ONE EXCUSE
-/// (119): a missing OPTIONAL entry is collected — its `optional`
-/// posture riding the pair — and the walk goes on, the agg untouched
-/// (the spawn skips it the same way); a file present but unreadable,
-/// or a malformed one, still stops the walk.
+/// (`anchor_env_file`): a RELATIVE path against the cwd step's
+/// RESOLUTION (passed in — the walk opens with that step; the lazy
+/// re-read is gone), else `base` (the daemon's own, 115's
+/// construct-time read); an ABSOLUTE or `~` path never asks for the
+/// cwd — the same resolution the raise builds, so a layer that would
+/// fail there stops the walk here (collected into `files` even when
+/// the read then fails — the path is still the path), the contents
+/// joining the agg for the later layers. FALSE stops the walk (the
+/// later layers would resolve differently at spawn too — which fails
+/// there). THE ONE EXCUSE (119): a missing OPTIONAL entry is
+/// collected — its `optional` posture riding the pair — and the walk
+/// goes on, the agg untouched (the spawn skips it the same way); a
+/// file present but unreadable, or a malformed one, still stops the
+/// walk.
 fn resolve_file_layer(
     entries: &[crate::config::EnvFile],
     cwd: Option<&std::path::Path>,
