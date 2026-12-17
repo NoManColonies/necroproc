@@ -1,5 +1,106 @@
 # Changelog
 
+## 0.4.0 — 2026-12-17
+
+The third tagged release — the environment release. A process's
+environment becomes a chain the config can speak about: env files as
+a list with an optional entry, the daemon's own `[server]`
+environment, and `PWD` / `DAEMON_PWD` riding every spawn, hook and
+watch walk. Cycles and deferred dependencies enter the graph, the
+boot splash becomes optional, and the terminal engine under every
+screen changes twice — measured each time. The wire only grows:
+`/describe`, the per-preset status tree, and a raw-byte output route
+beside the SSE one. The committed `necroproc.schema.json` speaks
+every field and frame this release adds.
+
+### Breaking changes
+
+- `env_file` field relative path now anchor against declared `cwd`, if any. 
+  Otherwise, fallback to declared config directory
+- New auto-injected `$PWD` and `$DAEMON_PWD` resolved from `cwd`, if declared,
+  config directory and daemon's current working directory respectively
+- Explicit `cwd` is now used to resolve same-layer relative path definitions.
+  Likes `env_file` / `env_files` / `watchs` / and `cmd`. It is recommanded
+  to set `cwd` even if the process/preset doesn't use them
+- Hooks now fallback to process/preset `cwd` definition if not explicitly
+  defined
+
+### Config
+
+- `env_files` is a new list field on processes, presets and hooks.
+  Each entry is a path or a `{ path, optional: true }` table. Files
+  load in order and a later file's value wins for a key; an optional
+  entry whose file is missing is skipped, a malformed one fails.
+  `env_file` remains as a deprecated alias — naming both keys in one
+  block refuses.
+- `[server]` gains `env_files` and `env` fields: the daemon's own
+  environment, inherited by every process and hook and resolved fresh
+  at every spawn, hook run and watch expansion. Server-relative env files
+  anchor at the root config's directory.
+- Cyclic `depends_on` edges are allowed: a dependency that
+  transitively reaches its own process is marked cyclic (visible on
+  the wire) and the start gate skips it instead of refusing the
+  config.
+- A preset can be marked `deferred: true` (the process-level spelling
+  is the implicit-default shorthand). A deferred dependency no longer
+  holds its dependents at the start gate: the group opens first and
+  the deferred process follows once the processes that depend on it
+  have landed. A deferred process may not take part in a cycle.
+- `ui.skip_intro` silences the boot splash, and the TUI takes
+  `--skip-intro` on the command line.
+- A `watchs` path that is a directory is watched whole: every file
+  under it, at any depth, joins the watch implicitly, and any change
+  under it is one settled change — one in-place restart under the
+  same `file-change` voice.
+- A process or an explicit preset declaring no `cwd` now warns — in
+  the daemon's boot log and in `config verify` — that its relative
+  anchors (like `watchs`) sit on a directory that can move with the
+  daemon's own. A warning never refuses: `config verify` stays exit
+  0.
+
+### The wire
+
+- Processes gain two prose fields, `summary` and `description`
+  (preset fields — the process-level spelling is the implicit-default
+  shorthand), and a new `/describe` route serves them.
+- `status` prints every process's presets as child rows, each
+  preset's own deps nested beneath, the running preset marked
+  `selected` and the default-pin preset marked `default`;
+  `status [NAME]` narrows the tree to the chosen process alone.
+- A new output route, `GET /stream/{name}/output`, streams the raw
+  byte tape over HTTP instead of SSE-encoded frames — the SSE route
+  remains for compatibility, and the CLI and TUI adopt the new route
+  and recover from a drop.
+
+### The CLI
+
+- `necroproc describe` prints a process's prose and the control
+  commands that drive it.
+
+### The TUI
+
+- `/` opens a searchable catalog over the process table and the
+  process dropdown
+- Dialogs cap at a fixed height (`20` cells); Progress and Operations
+  scroll inside their pane.
+- The boot splash is redrawn: hand-drawn `necro☠proc` letterforms on
+  grainy ramps, and a TV de-sync band that slips and discolours on a
+  fixed schedule. It is optional (see `ui.skip_intro`).
+- The mouse wheel walks the process table and every selector dialog;
+  the wheel moves content while the keys own the cursor, with
+  optimistic scroll both ways.
+- Monitor page: the pane hides the child's cursor; behind the newest
+  resize front the pane shows the live body; a state change ripples
+  a row from the middle out, tinted toward its new state; a tree row
+  that leaves is backspaced away.
+
+### Under the hood
+
+- One terminal engine: the daemon's screens and the TUI's panes now
+  run on `libghostty-vt`, and vt100 has been dropped with its two 
+  dependencies. The engine was benchmarked per scenarios at every
+  step of the migration; the wire and the schema are unchanged.
+
 ## 0.3.0 — 2026-12-13
 
 The second tagged release — a craft release. The lifecycle hooks
