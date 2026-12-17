@@ -20,7 +20,7 @@ fn the_failing_pre_spawn_hook_fails_the_stream_at_the_liturgy() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"exit 7\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"exit 7\"]\n",
             socket.display()
         ),
     )
@@ -98,7 +98,7 @@ fn a_flagged_hook_bequeaths_its_deltas_over_the_base_rule() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    env:\n      NECRO10_HOOKLESS: untouched\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo NECRO10_DELTA=hello\"]\n        stdout_as_env_bequest: true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    env:\n      NECRO10_HOOKLESS: untouched\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo NECRO10_DELTA=hello\"]\n        stdout_as_env_bequest: true\n",
             socket.display()
         ),
     )
@@ -162,7 +162,7 @@ fn a_hook_runs_where_it_is_told_with_its_own_layers() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: placed\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    cwd: {dir_display}/other\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"pwd; echo V=$NECRO10_OWN F=$NECRO10_FROM_FILE\"]\n        cwd: $NECRO10_BASE/sub\n        env:\n          NECRO10_OWN: own-value\n        env_files: [./hook.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: placed\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    cwd: {dir_display}/other\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"pwd; echo V=$NECRO10_OWN F=$NECRO10_FROM_FILE\"]\n        cwd: $NECRO10_BASE/sub\n        env:\n          NECRO10_OWN: own-value\n        env_files: [./hook.env]\n",
             socket.display(),
             dir_display = dir.display()
         ),
@@ -216,7 +216,7 @@ fn a_failing_hook_crashes_the_raise_as_pre_spawn_failed_and_revive_rewalks() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"[ -f {jinx_display} ] && exit 7; true\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"[ -f {jinx_display} ] && exit 7; true\"]\n",
             socket.display(),
             jinx_display = jinx.display()
         ),
@@ -287,7 +287,7 @@ fn hooks_are_stdin_dead() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: reader\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/cat\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: reader\n    cmd: {poltergeist}\n    args: [--stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/cat\n",
             socket.display()
         ),
     )
@@ -324,7 +324,7 @@ fn an_unflagged_hook_echoes_but_bequeaths_nothing() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: plain\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo NECRO10_LEAK=1; echo noisy >&2\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: plain\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo NECRO10_LEAK=1; echo noisy >&2\"]\n",
             socket.display()
         ),
     )
@@ -404,7 +404,7 @@ fn chatty_junk_stdout_warns_without_poisoning_the_deltas() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: chatty\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo this line is junk; echo NECRO10_GOOD=yes\"]\n        stdout_as_env_bequest: true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: chatty\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo this line is junk; echo NECRO10_GOOD=yes\"]\n        stdout_as_env_bequest: true\n",
             socket.display()
         ),
     )
@@ -456,7 +456,7 @@ fn an_empty_bequest_keeps_the_base_rule() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: quiet\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    env:\n      NECRO10_BASE_RULE: stands\n    pre_spawn:\n      - cmd: /usr/bin/true\n        stdout_as_env_bequest: true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: quiet\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, ready, --stdout-every, \"300\"]\n    env:\n      NECRO10_BASE_RULE: stands\n    pre_spawn:\n      - cmd: /usr/bin/true\n        stdout_as_env_bequest: true\n",
             socket.display()
         ),
     )
@@ -493,7 +493,7 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: sleeper\n    cmd: {poltergeist}\n    args: [--stdout-text, never, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sleep\n        args: [\"30\"]\n        timeout: 1\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, still-fine, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: sleeper\n    cmd: {poltergeist}\n    args: [--stdout-text, never, --stdout-every, \"300\"]\n    pre_spawn:\n      - cmd: /bin/sleep\n        args: [\"30\"]\n        timeout: 1\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, still-fine, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -558,7 +558,7 @@ fn a_preset_swap_swaps_the_pre_spawn_liturgy() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: api\n    default_pin_preset: development\n    presets:\n      - name: development\n        cmd: {poltergeist}\n        args: [--stdout-text, dev-verse, --stdout-every, \"200\"]\n        pre_spawn:\n          - cmd: /bin/sh\n            args: [-c, \"echo DEV-LITURGY\"]\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, staging-verse, --stdout-every, \"200\"]\n        pre_spawn:\n          - cmd: /bin/sh\n            args: [-c, \"echo STAGING-LITURGY\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    default_pin_preset: development\n    presets:\n      - name: development\n        cmd: {poltergeist}\n        args: [--stdout-text, dev-verse, --stdout-every, \"200\"]\n        pre_spawn:\n          - cmd: /bin/sh\n            args: [-c, \"echo DEV-LITURGY\"]\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, staging-verse, --stdout-every, \"200\"]\n        pre_spawn:\n          - cmd: /bin/sh\n            args: [-c, \"echo STAGING-LITURGY\"]\n",
             socket.display()
         ),
     )
@@ -613,7 +613,7 @@ fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-verse, --stdout-every, \"200\", --exit-after, \"1\", --exit-code, \"3\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo doomed-hook; exit 7\"]\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"$NECROPROC_DEATH_REASON\\\"\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-verse, --stdout-every, \"200\", --exit-after, \"1\", --exit-code, \"3\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo doomed-hook; exit 7\"]\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"$NECROPROC_DEATH_REASON\\\"\"]\n",
             socket.display()
         ),
     )
@@ -682,7 +682,7 @@ fn a_piping_walk_injects_its_stdout_into_the_main_command() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fed\n    cmd: /bin/sh\n    args: [-c, \"head -c 12 >/dev/null; echo ready; sleep 30\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo necro89-$(printf %s inj)ected\"]\n        stdout_piped_to: stdin\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: fed\n    cmd: /bin/sh\n    args: [-c, \"head -c 12 >/dev/null; echo ready; sleep 30\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo necro89-$(printf %s inj)ected\"]\n        stdout_piped_to: stdin\n",
             socket.display()
         ),
     )
@@ -730,7 +730,7 @@ fn a_failing_before_init_hook_crashes_the_birth_at_the_gate() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo gate''d; exit 7\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, alive-now, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo gate''d; exit 7\"]\n",
             socket.display()
         ),
     )

@@ -688,7 +688,7 @@ mod tests {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: None,
             uptime_ms: None,

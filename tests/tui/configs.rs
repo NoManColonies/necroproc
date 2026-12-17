@@ -13,7 +13,7 @@ pub(crate) fn extend_with_catalog(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: api\n\
              \x20   presets:\n\
@@ -42,7 +42,7 @@ pub(crate) fn extend_with_monk(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: monk\n\
              \x20   presets:\n\
@@ -73,7 +73,7 @@ pub(crate) fn write_categories_config(
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [data, web]\n\n\
              processes:\n\
              \x20 - name: alpha\n\
@@ -99,7 +99,7 @@ pub(crate) fn extend_with_choir(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: choir\n\
              \x20   presets:\n\
@@ -126,7 +126,7 @@ pub(crate) fn extend_with_forest(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: api\n\
              \x20   presets:\n\
@@ -159,7 +159,7 @@ pub(crate) fn extend_with_herald(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: herald\n\
              \x20   cmd: /bin/sh\n\
@@ -185,7 +185,7 @@ pub(crate) fn extend_with_bookend(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: bookend\n\
              \x20   cmd: /bin/sh\n\
@@ -218,7 +218,7 @@ pub(crate) fn extend_with_grove(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n{processes}",
             socket.display()
         ),
@@ -240,7 +240,7 @@ pub(crate) fn write_mixed_config(
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: api\n\
              \x20   presets:\n\
@@ -305,7 +305,7 @@ pub(crate) fn extend_with_scale(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: scale\n\
              \x20   presets:\n{presets}",
@@ -333,7 +333,7 @@ pub(crate) fn extend_with_trio(config: &Path, socket: &Path) {
     std::fs::write(
         config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n{processes}",
             socket.display()
         ),

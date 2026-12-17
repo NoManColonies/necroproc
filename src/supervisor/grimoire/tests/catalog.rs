@@ -25,8 +25,8 @@ fn the_catalog_is_built_eagerly_from_the_resolved_config() {
     assert_eq!(pin.as_str(), "production", "first-in-list default");
     assert_eq!(dep.as_str(), "production");
     assert_eq!(
-        api.screen.lock().screen().size(),
-        (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),
+        api.screen_size(),
+        (24, 80),
         "screen geometry from the layered [server]"
     );
     assert!(
@@ -97,13 +97,13 @@ async fn the_geometry_write_lands_its_process_and_speaks_resized() {
 
     // api's screen followed; postgres's kept its own stored truth.
     assert_eq!(
-        api.screen.lock().screen().size(),
-        (NonZeroU16::new(30).unwrap(), NonZeroU16::new(100).unwrap()),
+        api.screen_size(),
+        (30, 100),
         "api's parser followed its own geometry"
     );
     assert_eq!(
-        postgres.screen.lock().screen().size(),
-        (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),
+        postgres.screen_size(),
+        (24, 80),
         "postgres's screen is untouched — no world resize exists anymore"
     );
     assert_eq!(
@@ -111,7 +111,7 @@ async fn the_geometry_write_lands_its_process_and_speaks_resized() {
         crate::wire::ScreenGeometry {
             rows: 30,
             cols: 100,
-            scrollback: 1000
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         "the watchable is the stored truth"
     );
@@ -141,8 +141,8 @@ async fn the_geometry_write_lands_its_process_and_speaks_resized() {
     .await
     .expect_err("the unchanged write stayed silent — no broadcast");
     assert_eq!(
-        postgres.screen.lock().screen().size(),
-        (NonZeroU16::new(24).unwrap(), NonZeroU16::new(80).unwrap()),
+        postgres.screen_size(),
+        (24, 80),
         "silence everywhere: postgres never moved"
     );
 }

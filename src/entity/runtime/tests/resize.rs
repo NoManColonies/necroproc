@@ -17,11 +17,9 @@ fn seat(rows: u16, cols: u16) -> (std::num::NonZeroU16, std::num::NonZeroU16) {
 /// The screen's non-blank rows, bottom truth first — the visible
 /// grid's own lines (trailing blanks never reach them).
 fn screen_lines(metadata: &ProcessMetadata) -> Vec<String> {
-    let screen = metadata.screen.lock();
-    let (_, cols) = screen.screen().size();
-    screen
-        .screen()
-        .rows(0, cols.get())
+    metadata
+        .screen_rows()
+        .into_iter()
         .filter(|line| !line.is_empty())
         .collect()
 }

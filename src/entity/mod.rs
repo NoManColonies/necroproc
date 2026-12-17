@@ -3,6 +3,7 @@
 //! `ProcessMetadata` + `ProcessHandle` (+ Drop) with state & selection
 //! watches. Structures only — no registry lives here.
 
+pub mod bytes;
 pub mod duration;
 mod instruction;
 mod runtime;

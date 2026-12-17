@@ -175,7 +175,7 @@ fn write_ignore_term_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200, --ignore-term]\n    stop_timeout: \"3s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200, --ignore-term]\n    stop_timeout: \"3s\"\n",
             socket.display()
         ),
     )

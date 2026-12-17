@@ -38,10 +38,7 @@ async fn restart_bounces_a_live_process_in_place() {
         grimoire
             .metadata(&ProcessName::new("api"))
             .expect("cataloged")
-            .screen
-            .lock()
-            .screen()
-            .contents()
+            .screen_text()
             .contains("(manual-restart)")
     })
     .await;
@@ -51,10 +48,7 @@ async fn restart_bounces_a_live_process_in_place() {
     let text = grimoire
         .metadata(&ProcessName::new("api"))
         .expect("cataloged")
-        .screen
-        .lock()
-        .screen()
-        .contents();
+        .screen_text();
     assert!(
         !text.contains("stopped #") && !text.contains("crashed #"),
         "the retire writes no death banner: {text:?}"
@@ -90,10 +84,7 @@ async fn restart_revives_a_crashed_process() {
         grimoire
             .metadata(&name)
             .expect("cataloged")
-            .screen
-            .lock()
-            .screen()
-            .contents()
+            .screen_text()
             .contains("crashed #1 (killed by signal)")
     })
     .await;
@@ -106,22 +97,13 @@ async fn restart_revives_a_crashed_process() {
         grimoire
             .metadata(&name)
             .expect("cataloged")
-            .screen
-            .lock()
-            .screen()
-            .contents()
+            .screen_text()
             .contains("(revive)")
     })
     .await;
     // One continuous history, daemon-spoken at both edges of attempt
     // #1 and the raise edge of #2 — in that order, nothing wiped.
-    let text = grimoire
-        .metadata(&name)
-        .expect("cataloged")
-        .screen
-        .lock()
-        .screen()
-        .contents();
+    let text = grimoire.metadata(&name).expect("cataloged").screen_text();
     let ordered = |needle: &str| text.find(needle);
     match (
         ordered("spawn #1 (spawn)"),

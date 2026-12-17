@@ -26,7 +26,7 @@ fn a_shutdown_dumps_each_summoned_screen_to_its_snapshot_file() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n  - name: api\n    cmd: {poltergeist}\n    args: [--stdout-text, the-api-is-up, --stdout-every, 200]\n    snapshot_file: {}\n  - name: ghost\n    cmd: {poltergeist}\n    args: [--stdout-text, never-seen]\n    snapshot_file: ghost.snapshot\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n  - name: api\n    cmd: {poltergeist}\n    args: [--stdout-text, the-api-is-up, --stdout-every, 200]\n    snapshot_file: {}\n  - name: ghost\n    cmd: {poltergeist}\n    args: [--stdout-text, never-seen]\n    snapshot_file: ghost.snapshot\n",
             socket.display(),
             absolute.display()
         ),
@@ -140,7 +140,7 @@ fn a_restored_screen_spans_daemon_restarts_and_the_separators_stack() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
             socket.display()
         ),
     )
@@ -266,7 +266,7 @@ fn a_foreign_snapshot_file_boots_fresh_and_never_bricks_the_daemon() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, the-database-is-up, --stdout-every, 200]\n    snapshot_file: postgres.snapshot\n",
             socket.display()
         ),
     )
@@ -313,7 +313,7 @@ fn a_shutdown_settles_through_the_walks_and_the_snapshot_carries_their_lines() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: settled\n    cmd: {poltergeist}\n    args: [--stdout-text, living-verse, --stdout-every, \"200\"]\n    snapshot_file: settled.snapshot\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo SHUTDOWN-WALK\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: settled\n    cmd: {poltergeist}\n    args: [--stdout-text, living-verse, --stdout-every, \"200\"]\n    snapshot_file: settled.snapshot\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo SHUTDOWN-WALK\"]\n",
             socket.display()
         ),
     )

@@ -255,11 +255,24 @@ pub enum ConfigError {
     },
 
     /// A `[server]` numeric setting is zero where the consumer needs at least
-    /// one (PTY rows/cols feed `vt100::Parser`, which demands non-zero).
+    /// one (the PTY geometry must be a screen: the engine's screen takes a
+    /// `u16` pair, and a zero is no screen).
     #[snafu(display("`server.{field}` must be at least 1, got {value}"))]
     InvalidServerValue {
         field: &'static str,
         value: u64,
+        backtrace: snafu::Backtrace,
+    },
+
+    /// A `[server]` byte budget (`scrollback_capacity`) holds a value
+    /// the byte vocabulary refuses, on the env rung —
+    /// `NECROPROC_SCROLLBACK_CAPACITY=4.5MiB`. The verdict names the
+    /// field and the grammar's words. (The YAML rung refuses inside the
+    /// typed parse, serde naming the field the same way.)
+    #[snafu(display("`server.{field}`: {reason}"))]
+    InvalidByteCount {
+        field: &'static str,
+        reason: String,
         backtrace: snafu::Backtrace,
     },
 }

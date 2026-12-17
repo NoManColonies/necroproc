@@ -21,7 +21,7 @@ server:
   socket: ~/.necroproc/daemon.sock
   rows: 46
   cols: 98
-  scrollback: 1000
+  scrollback_capacity: 2MiB
   env_files:
     - ./global.env
 

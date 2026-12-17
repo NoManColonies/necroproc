@@ -4,6 +4,7 @@
 
 use std::convert::Infallible;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::Context;
 use std::task::Poll;
 
@@ -35,7 +36,6 @@ use super::GoingDown;
 use super::OperationsShared;
 use super::Shared;
 use super::lookup;
-use super::screen_dump;
 
 /// `GET /sse/output/{name}` — snapshot, then live PTY bytes, base64.
 /// Immune to restarts: the channel is the metadata's, not the
@@ -47,7 +47,7 @@ pub(super) async fn sse_output(
     Path(name): Path<String>,
 ) -> Result<Sse<KeepAliveStream<OutputSseStream>>, ApiError> {
     let meta = lookup(&grimoire, &name)?;
-    let (rx, snapshot) = subscribe_and_snapshot(&meta);
+    let (rx, snapshot) = subscribe_and_snapshot(&meta).await;
     Ok(Sse::new(OutputSseStream {
         inner: BroadcastStream::new(rx),
         snapshot: Some(snapshot),
@@ -223,19 +223,21 @@ pub(super) fn progress_response(
 }
 
 /// The no-gaps subscription, extracted so its ordering is directly
-/// testable: take the screen lock (a feeding pump blocks), subscribe,
-/// render the whole-content seed, drain the buffer — every buffered chunk
-/// was broadcast before the snapshot rendered (its bytes are already in
-/// it), so dropping it cannot lose data. Requires the pump's
-/// one-acquisition contract: feed+send under a single lock hold.
-pub(super) fn subscribe_and_snapshot(
-    meta: &ProcessMetadata,
+/// testable: the screen's owning thread takes the request in queue
+/// order — it subscribes, then renders the whole-content seed — so
+/// every chunk queued before the request is parsed and in the render,
+/// and every chunk after it reaches the new receiver (nothing is
+/// buffered at subscribe time, so nothing is drained). An AWAITED
+/// reply: the blocking query rides the blocking pool (the tree's
+/// idiom); the owning thread never touches the runtime, so the wait
+/// cannot deadlock it.
+pub(super) async fn subscribe_and_snapshot(
+    meta: &Arc<ProcessMetadata>,
 ) -> (broadcast::Receiver<OutputChunk>, String) {
-    let screen = meta.screen.lock();
-    let mut rx = meta.output_tx.subscribe();
-    let snapshot = screen_dump(screen.screen());
-    while rx.try_recv().is_ok() {}
-    (rx, snapshot)
+    let meta = Arc::clone(meta);
+    tokio::task::spawn_blocking(move || meta.screen.subscribe_and_snapshot())
+        .await
+        .expect("the blocking pool's join fails only on a panic, and that spoke")
 }
 
 /// SSE stream for one process's output: the snapshot event first, then
@@ -250,7 +252,7 @@ pub(super) fn subscribe_and_snapshot(
 pub struct OutputSseStream {
     inner: BroadcastStream<OutputChunk>,
     /// `Some` until the first poll yields it (snapshot-before-subscribe,
-    /// rendered under the lock by [`subscribe_and_snapshot`]).
+    /// rendered on the screen's owning thread by [`subscribe_and_snapshot`]).
     snapshot: Option<String>,
     /// The goodbye watch: `true` ends the body (clean EOF for the
     /// client — its `StreamEnded` path reports the dark).

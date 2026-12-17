@@ -264,7 +264,7 @@ pub fn write_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -313,12 +313,12 @@ fn version_fixture_router() -> axum::Router {
         )
         .route(
             "/screen",
+            // THE PRE-UPGRADE DAEMON'S OWN VOICE: its geometry still
+            // spoke `scrollback` in LINES (before 127.2 moved the wire
+            // to a byte budget) — served as the literal it was, so a
+            // new client's boot here proves it reads an older daemon.
             get(|| async {
-                Json(necroproc::wire::ScreenGeometry {
-                    rows: 24,
-                    cols: 80,
-                    scrollback: 1000,
-                })
+                Json(serde_json::json!({ "rows": 24, "cols": 80, "scrollback": 1000 }))
             }),
         )
         .route(

@@ -11,13 +11,14 @@ async fn the_birth_raise_lands_alive_and_announces_its_body() {
     sleeper.args = vec![String::from("-c"), String::from("sleep 30")];
     presets.insert(PresetName::new("default"), sleeper);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let registry = Arc::new(grimoire(Arc::clone(&meta)));
     let name = ProcessName::new(NAME);
@@ -53,13 +54,14 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
     // (the keep-alive, the failed dep included), the state marks
     // `deps-failed`, and nothing reverts.
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         HashMap::new(),
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     dep_meta
         .state
@@ -81,13 +83,14 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let registry = Arc::new(grimoire(Arc::clone(&meta)));
     registry

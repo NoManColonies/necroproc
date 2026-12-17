@@ -25,7 +25,7 @@ fn a_failing_postmortem_hook_warns_and_the_walk_continues() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 failed (exit 7)"),
         "the failure speaks its separator: {screen}"
@@ -62,7 +62,7 @@ fn the_death_reason_reaches_the_hook_env() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("reason=exited (code 7)"),
         "the crash verdict rides the env var: {screen}"
@@ -84,7 +84,7 @@ fn the_unpin_reason_reads_as_the_banner_names_it() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("reason=unpin"),
         "a kill-owned ending reads `unpin`: {screen}"
@@ -108,7 +108,7 @@ fn a_postmortem_hook_is_stdin_dead() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 ok (exit 0)"),
         "cat read EOF from the dead stdin: {screen}"
@@ -127,12 +127,7 @@ fn no_postmortem_hooks_is_zero_work_and_no_separators() {
         None,
     );
     assert!(
-        !meta
-            .screen
-            .lock()
-            .screen()
-            .contents()
-            .contains("postmortem"),
+        !meta.screen_text().contains("postmortem"),
         "no separators without hooks"
     );
 }
@@ -162,7 +157,7 @@ fn a_postmortem_hook_past_its_timeout_warns_and_the_walk_goes_on() {
         elapsed < Duration::from_secs(10),
         "the group-kill reaps promptly: {elapsed:?}"
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 failed (timeout after 300ms)")
             && screen.contains("postmortem #2 ok"),
@@ -258,7 +253,7 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_walk_treats_it_as_failure() {
         other => panic!("the timeout is a PreSpawn failure: {other:?}"),
     }
     // The screen named the timeout too.
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("pre-spawn #1 failed (timeout after 300ms)"),
         "the end separator names the timeout: {screen}"
@@ -293,7 +288,7 @@ fn the_dying_abort_group_kills_and_yields_no_crash() {
         SpawnError::Abandoned { .. } => {}
         other => panic!("the abort is an Abandoned raise: {other:?}"),
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("pre-spawn #1 aborted"),
         "the abort speaks its separator: {screen}"
@@ -313,7 +308,7 @@ fn the_echo_commits_its_lines_so_separators_start_at_column_zero() {
     // the daemon's failure separator.
     meta.write_output(b"sh: export ...: command not found\n");
     meta.write_banner("pre-spawn #1 failed (exit 127)");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     let banner_row = screen
         .lines()
         .find(|line| line.contains("pre-spawn #1 failed"))
@@ -358,7 +353,7 @@ fn a_failing_hook_crashes_the_walk_with_the_exit_named() {
         }
         other => panic!("a non-zero exit is a PreSpawn failure: {other:?}"),
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("pre-spawn #1 failed (exit 7)"),
         "the failure separator names the exit: {screen}"
@@ -387,7 +382,7 @@ fn no_hooks_is_zero_work_and_no_separators() {
     assert!(deltas.is_empty());
     assert!(piped.is_none(), "no hooks, nothing to carry");
     assert!(
-        !meta.screen.lock().screen().contents().contains("pre-spawn"),
+        !meta.screen_text().contains("pre-spawn"),
         "no separators without hooks"
     );
 }
@@ -424,7 +419,7 @@ fn a_piping_hook_feeds_the_next_hook_s_stdin() {
         &daemon(&[]),
     )
     .expect("the chain completes");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("NECRO10_VIA_STDIN"),
         "the token rode hook 1's stdout into hook 2's stdin and out: {screen}"
@@ -466,7 +461,7 @@ fn a_piping_hook_s_stdout_is_consumed_not_echoed() {
         &daemon(&[]),
     )
     .expect("the walk completes");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("NECRO10_SECRET"),
         "the piped stdout never echoes: {screen}"
@@ -525,7 +520,7 @@ fn a_timed_out_hook_leaves_its_spoken_prefix_standing() {
         }
         other => panic!("the timeout is a PreSpawn failure: {other:?}"),
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("NECRO91_PREFIX"),
         "the prefix the hook spoke stands after the timeout: {screen}"
@@ -573,25 +568,19 @@ fn the_screen_voice_speaks_while_the_hook_still_runs() {
             "the walk returned before the line was caught — the stream \
              arrived too late to be live"
         );
-        if meta
-            .screen
-            .lock()
-            .screen()
-            .contents()
-            .contains("NECRO91_LIVE")
-        {
+        if meta.screen_text().contains("NECRO91_LIVE") {
             break;
         }
         assert!(Instant::now() < deadline, "the line never streamed mid-run");
         std::thread::sleep(Duration::from_millis(10));
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("pre-spawn #1 ok"),
         "caught mid-run — the settle has not spoken: {screen}"
     );
     walk.join().expect("the walk thread");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("pre-spawn #1 ok (exit 0)"),
         "the ok separator lands after the streamed speech: {screen}"
@@ -621,7 +610,7 @@ fn the_streaming_lines_assemble_so_a_split_line_lands_whole() {
         &daemon(&[]),
     )
     .expect("the walk completes");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     let whole = screen.lines().filter(|l| l.contains("abc")).count();
     assert_eq!(
         whole, 1,
@@ -657,7 +646,7 @@ fn the_ok_screen_voice_does_not_speak_twice() {
         &daemon(&[]),
     )
     .expect("the walk completes");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert_eq!(
         screen.matches("NECRO91_ONCE").count(),
         1,
@@ -704,13 +693,7 @@ fn the_bequest_voice_never_streams_its_protocol() {
     // The hook is provably mid-run: its separator spoke and the walk
     // has not returned. The protocol bytes are NOT on the glass.
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !meta
-        .screen
-        .lock()
-        .screen()
-        .contents()
-        .contains("pre-spawn #1: /bin/sh")
-    {
+    while !meta.screen_text().contains("pre-spawn #1: /bin/sh") {
         assert!(Instant::now() < deadline, "the hook never started");
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -719,7 +702,7 @@ fn the_bequest_voice_never_streams_its_protocol() {
         !done.load(Ordering::Acquire),
         "the hook still runs — the observation is mid-run"
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("NECRO91_PROTO=one"),
         "the protocol stdout never streams: {screen}"
@@ -766,13 +749,7 @@ fn the_stdin_voice_keeps_its_capture_through_the_chain() {
     });
     // Hook 1 provably mid-run: its separator spoke, the walk lives.
     let deadline = Instant::now() + Duration::from_secs(5);
-    while !meta
-        .screen
-        .lock()
-        .screen()
-        .contents()
-        .contains("pre-spawn #1: /bin/sh")
-    {
+    while !meta.screen_text().contains("pre-spawn #1: /bin/sh") {
         assert!(Instant::now() < deadline, "the hook never started");
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -781,13 +758,13 @@ fn the_stdin_voice_keeps_its_capture_through_the_chain() {
         !done.load(Ordering::Acquire),
         "hook 1 still runs — the observation is mid-run"
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("NECRO91_CARRIED"),
         "the piping hook's stdout never streams: {screen}"
     );
     let (deltas, piped) = walk.join().expect("the walk thread");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert_eq!(
         screen.matches("NECRO91_CARRIED").count(),
         1,

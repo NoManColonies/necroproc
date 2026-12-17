@@ -18,7 +18,7 @@ fn write_category_config(dir: &std::path::Path, socket: &std::path::Path) -> std
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [data, web, lonely]\n\n\
              processes:\n\
              \x20 - name: alpha\n\

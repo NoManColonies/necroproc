@@ -71,13 +71,14 @@ fn metadata() -> Arc<ProcessMetadata> {
         instruction("/usr/bin/true", &[]),
     );
     Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ))
 }
 
@@ -113,12 +114,12 @@ fn a_raised_attempt_feeds_the_separator_then_the_child_output() {
         "pid travels"
     );
     wait_for(|| {
-        let text = meta.screen.lock().screen().contents();
+        let text = meta.screen_text();
         text.contains("spawn #1") && text.contains("born")
     });
 
     // The separator precedes the child's output on the screen.
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     let separator = text.find("spawn #1").expect("separator on screen");
     let output = text.find("born").expect("child output on screen");
     assert!(separator < output, "separator marks the attempt's start");
@@ -147,7 +148,7 @@ fn a_missing_cwd_is_a_working_dir_error_not_a_silent_home_spawn() {
         "{err:?}"
     );
     assert!(err.to_string().contains("/definitely/not/a/place"), "{err}");
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert!(
         text.contains("spawn #1 (spawn) failed (") && text.contains("/definitely/not/a/place"),
         "a missing-cwd refusal speaks on screen: {text:?}"
@@ -173,13 +174,7 @@ fn an_existing_cwd_is_honored_by_the_child() {
         None,
     )
     .expect("the attempt rises");
-    wait_for(|| {
-        meta.screen
-            .lock()
-            .screen()
-            .contents()
-            .contains(tmp.to_string_lossy().as_ref())
-    });
+    wait_for(|| meta.screen_text().contains(tmp.to_string_lossy().as_ref()));
     drop(raised);
 }
 
@@ -205,7 +200,7 @@ fn an_unreadable_env_file_fails_the_attempt() {
         matches!(err, crate::error::spawn::SpawnError::EnvFile { .. }),
         "{err:?}"
     );
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert!(
         text.contains("spawn #1 (spawn) failed (") && text.contains("/definitely/not/an/env/file"),
         "an unreadable env_file refusal speaks on screen: {text:?}"
@@ -239,7 +234,7 @@ fn attempt_numbers_appear_in_the_separator() {
         None,
     )
     .expect("the attempt rises");
-    wait_for(|| meta.screen.lock().screen().contents().contains("spawn #3"));
+    wait_for(|| meta.screen_text().contains("spawn #3"));
     drop(raised);
 }
 
@@ -350,7 +345,7 @@ fn an_undefined_reference_refuses_the_attempt_with_the_variable_named() {
         "the variable is named: {message}"
     );
     assert!(message.contains("args"), "the field is named: {message}");
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert!(
         text.contains("spawn #1 (spawn) failed (") && text.contains("NECRO9_ABSENT is not set"),
         "the refusal speaks its failure banner on screen: {text:?}"
@@ -467,7 +462,7 @@ fn a_spawn_birth_walks_before_init_and_the_marker_lands() {
     )
     .expect("the birth rises past its gate");
     wait_for(|| marker.exists());
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     let init = text.find("before-init #1:").expect("the gate separator");
     let ok = text.find("before-init #1 ok").expect("the ok settle");
     let separator = text.find("spawn #1").expect("the raise separator");
@@ -501,7 +496,7 @@ fn a_failing_before_init_hook_crashes_the_birth_before_any_pty() {
         "the hooks' own reason family: {err:?}"
     );
     // The walk precedes the pty: the raise separator never spoke.
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert!(
         !text.contains("spawn #1"),
         "the gate crashes before the exec window opens: {text:?}"
@@ -549,10 +544,10 @@ fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
     )
     .expect("the unchanged apply re-rises");
     wait_for(|| {
-        let text = meta.screen.lock().screen().contents();
+        let text = meta.screen_text();
         text.contains("spawn #2")
     });
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert_eq!(
         text.matches("before-init #1:").count(),
         1,
@@ -576,7 +571,7 @@ fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
     .expect("the changed apply re-rises");
     wait_for(|| changed_marker.exists());
     drop(raised);
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert_eq!(
         text.matches("before-init #1:").count(),
         2,
@@ -606,7 +601,7 @@ fn an_exec_failure_speaks_the_spawn_failed_banner_on_screen() {
         Ok(_) => panic!("missing binary must fail exec"),
     };
     assert!(matches!(err, SpawnError::Exec { .. }), "{err:?}");
-    let text = meta.screen.lock().screen().contents();
+    let text = meta.screen_text();
     assert!(
         text.contains("spawn #2 (manual-restart) ───"),
         "the raise separator opened the exec window: {text:?}"
@@ -685,7 +680,7 @@ fn a_spawned_child_sees_pwd_matching_its_configured_cwd() {
     .expect("the attempt rises");
 
     let expected = format!("ARG={} ENV={}", root.display(), root.display());
-    wait_for(|| meta.screen.lock().screen().contents().contains(&expected));
+    wait_for(|| meta.screen_text().contains(&expected));
     drop(raised);
     std::fs::remove_dir_all(&root).expect("clean temp dir");
 }

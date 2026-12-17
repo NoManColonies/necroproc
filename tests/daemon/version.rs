@@ -99,7 +99,7 @@ fn a_matched_daemon_boots_the_verb_silent() {
     std::fs::write(
         config_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )

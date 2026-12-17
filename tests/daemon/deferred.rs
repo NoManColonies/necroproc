@@ -46,7 +46,7 @@ fn held_process(poltergeist: &str, name: &str, port: u16, flip: &Path, extra: &s
 /// A config header naming the socket.
 fn header(socket: &Path) -> String {
     format!(
-        "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n",
+        "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n",
         socket.display()
     )
 }

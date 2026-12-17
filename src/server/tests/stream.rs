@@ -123,7 +123,7 @@ async fn the_stream_route_answers_octet_with_raw_bytes() {
 #[tokio::test]
 async fn history_opens_the_stream_on_the_snapshot_verbatim() {
     let (grimoire, meta) = shared();
-    meta.screen.lock().process(b"historic-bytes");
+    meta.restore_screen(b"historic-bytes");
     let path = spawn_server(grimoire).await;
 
     let mut stream = get_stream(&path, "/stream/api/output?history=true").await;
@@ -151,11 +151,11 @@ async fn history_opens_the_stream_on_the_snapshot_verbatim() {
 }
 
 /// Without the query the stream opens on the live bytes alone — no
-/// screen lock, no render: screen-only content never rides.
+/// query to the screen, no render: screen-only content never rides.
 #[tokio::test]
 async fn without_history_the_stream_opens_on_live_bytes_alone() {
     let (grimoire, meta) = shared();
-    meta.screen.lock().process(b"only-on-screen");
+    meta.restore_screen(b"only-on-screen");
     let path = spawn_server(grimoire).await;
 
     let mut stream = get_stream(&path, "/stream/api/output").await;
@@ -180,7 +180,7 @@ async fn without_history_the_stream_opens_on_live_bytes_alone() {
 #[tokio::test]
 async fn history_subscribes_before_the_snapshot_renders() {
     let (grimoire, meta) = shared();
-    meta.screen.lock().process(b"on-screen");
+    meta.restore_screen(b"on-screen");
     let path = spawn_server(grimoire).await;
 
     // Pre-subscriber: nobody holds this chunk — it must appear nowhere.

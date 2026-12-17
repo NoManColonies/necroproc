@@ -15,18 +15,11 @@ async fn a_resize_command_lands_the_screen_truth_and_broadcast() {
     meta.geometry.send_replace(crate::wire::ScreenGeometry {
         rows: 30,
         cols: 100,
-        scrollback: 1000,
+        scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     });
     tx.send(WatchEvent::Resize).expect("watchdog alive");
 
-    wait_for_async(|| {
-        meta.screen.lock().screen().size()
-            == (
-                std::num::NonZeroU16::new(30).unwrap(),
-                std::num::NonZeroU16::new(100).unwrap(),
-            )
-    })
-    .await;
+    wait_for_async(|| meta.screen_size() == (30, 100)).await;
     let mut resized = None;
     let deadline = Instant::now() + Duration::from_secs(2);
     while resized.is_none() && Instant::now() < deadline {

@@ -40,7 +40,24 @@ const TABLE: &[(&str, &str)] = &[
         "`env_file` is deprecated — write `env_files:` with the path as \
          its one item (a list; each entry a path or `{path, optional}`)",
     ),
+    // THE TOMBSTONE (127.2): the key parses on `[server]` and sets
+    // nothing — this row is the only thing it still does.
+    (
+        "scrollback",
+        "`scrollback` is deprecated — it no longer sets anything; write \
+         `scrollback_capacity:` (a byte count: `\"2MiB\"`, `\"512KiB\"` or a \
+         bare number)",
+    ),
 ];
+
+/// One row's words, by key — the schema's hand-marked tombstones speak
+/// the registry's own message, so the two surfaces cannot drift.
+pub(crate) fn row(key: &str) -> Option<&'static str> {
+    TABLE
+        .iter()
+        .find(|(deprecated, _)| *deprecated == key)
+        .map(|(_, message)| *message)
+}
 
 /// THE ABSENCE'S WORDS: the message the second species teaches, one
 /// const. The fallback IS the message's subject: where `PWD` points —

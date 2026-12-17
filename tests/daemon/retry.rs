@@ -23,7 +23,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )
@@ -119,7 +119,7 @@ fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, service-v1, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-v1, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: dep-v1\n        timeout: \"2s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, service-v1, --stdout-every, \"200\"]\n        depends_on: [dep-a]\n  - name: dep-a\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-v1, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: dep-v1\n        timeout: \"2s\"\n",
             socket.display()
         ),
     )

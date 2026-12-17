@@ -32,7 +32,7 @@ fn write_ops_config(dir: &std::path::Path, socket: &std::path::Path) -> std::pat
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n{}{}",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n{}{}",
             socket.display(),
             process("api"),
             process("web"),

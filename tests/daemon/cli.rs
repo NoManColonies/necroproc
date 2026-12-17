@@ -79,7 +79,7 @@ fn status_expands_a_pin_less_forest() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -132,7 +132,7 @@ fn status_focuses_one_closure_and_refuses_the_unknown() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: mailer\n    cmd: {poltergeist}\n    args: [--stdout-text, mail-drop, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: mailer\n    cmd: {poltergeist}\n    args: [--stdout-text, mail-drop, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
             socket.display()
         ),
     )
@@ -213,7 +213,7 @@ fn glyphs_layer_flag_over_env_over_config() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\nui:\n  glyphs: nerd-font\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\nui:\n  glyphs: nerd-font\n\nprocesses:\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -276,7 +276,7 @@ fn styled_chrome_follows_the_term_conventions() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /usr/bin/true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: /usr/bin/true\n",
             socket.display()
         ),
     )
@@ -620,7 +620,7 @@ fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [data, web, lonely]\n\n\
              processes:\n\
              \x20 - name: alpha\n\
@@ -700,7 +700,7 @@ fn describe_speaks_the_catalogs_markdown() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\ncategories: [backend, data]\n\nprocesses:\n  - name: api\n    categories: [backend]\n    default_pin_preset: staging\n    presets:\n      - name: staging\n        cmd: cargo\n        args: [run, --bin, api, --release]\n        summary: The staging variant.\n        description: What staging runs like.\n        depends_on: [postgres]\n      - name: dev\n        cmd: cargo\n        args: [run, --bin, api]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n    categories: [data]\n    summary: The wal keeper.\n    description: The dependency every stack grows from.\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\ncategories: [backend, data]\n\nprocesses:\n  - name: api\n    categories: [backend]\n    default_pin_preset: staging\n    presets:\n      - name: staging\n        cmd: cargo\n        args: [run, --bin, api, --release]\n        summary: The staging variant.\n        description: What staging runs like.\n        depends_on: [postgres]\n      - name: dev\n        cmd: cargo\n        args: [run, --bin, api]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n    categories: [data]\n    summary: The wal keeper.\n    description: The dependency every stack grows from.\n",
             socket.display()
         ),
     )
@@ -795,7 +795,7 @@ fn describe_summons_the_daemon_when_none_answers() {
     std::fs::write(
         config_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: api\n    cmd: top\n    summary: The idle sentinel.\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    cmd: top\n    summary: The idle sentinel.\n",
             socket.display()
         ),
     )

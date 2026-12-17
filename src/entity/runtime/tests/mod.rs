@@ -6,14 +6,14 @@ use super::OutputChunk;
 use super::ProcessHandle;
 use super::ProcessMetadata;
 use super::WatchEvent;
-use super::is_iso8601_utc_shape;
-use super::is_resize_banner_tail;
 use crate::entity::instruction::CrashReason;
 use crate::entity::instruction::EnvLayers;
 use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
 use crate::entity::instruction::State;
+use crate::screen::tail::is_iso8601_utc_shape;
+use crate::screen::tail::is_resize_banner_tail;
 use parking_lot::Mutex;
 use portable_pty::MasterPty;
 use std::collections::HashMap;
@@ -97,27 +97,28 @@ fn sample_instruction(process: &str, preset: &str) -> ProcessInstruction {
     }
 }
 
-/// Default test geometry — 24×80×1000, the daemon defaults.
-fn test_geometry() -> (std::num::NonZeroU16, std::num::NonZeroU16, usize) {
+/// Default test geometry — 24×80, the daemon defaults (the scrollback
+/// budget is the daemon's own default, named where it is passed).
+fn test_geometry() -> (std::num::NonZeroU16, std::num::NonZeroU16) {
     (
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
     )
 }
 
 fn sample_metadata() -> ProcessMetadata {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("prod"), sample_instruction("api", "prod"));
-    let (rows, cols, scrollback) = test_geometry();
+    let (rows, cols) = test_geometry();
     ProcessMetadata::new(
+        &ProcessName::new("svc"),
         presets,
         PresetName::new("prod"),
         PresetName::new("prod"),
         false,
         rows,
         cols,
-        scrollback,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     )
 }
 
@@ -158,13 +159,14 @@ fn view_metadata(presets: Vec<(&str, &str)>, pin: &str, dep: &str) -> ProcessMet
         .map(|(preset, cmd)| (PresetName::new(preset), view_instruction(preset, cmd)))
         .collect::<HashMap<_, _>>();
     ProcessMetadata::new(
+        &ProcessName::new("svc"),
         map,
         PresetName::new(pin),
         PresetName::new(dep),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     )
 }
 
@@ -179,7 +181,7 @@ fn metadata_births_idle_unselected_with_open_fanout() {
              until a verb claims it"
     );
     assert!(metadata.selection.borrow().is_none());
-    assert!(metadata.screen.lock().screen().contents().is_empty());
+    assert!(metadata.screen_text().is_empty());
     assert_eq!(
         metadata.attempts.load(std::sync::atomic::Ordering::Relaxed),
         0,
@@ -281,13 +283,14 @@ fn the_death_record_round_trips_the_wire() {
 #[test]
 fn resize_screen_resizes_and_speaks_the_boundary() {
     let metadata = ProcessMetadata::new(
+        &ProcessName::new("svc"),
         HashMap::new(),
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        100,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     );
     let mut fanout = metadata.output_tx.subscribe();
 
@@ -296,13 +299,9 @@ fn resize_screen_resizes_and_speaks_the_boundary() {
         std::num::NonZeroU16::new(100).unwrap(),
     );
 
-    let (rows, cols) = metadata.screen.lock().screen().size();
-    assert_eq!(
-        (rows.get(), cols.get()),
-        (30, 100),
-        "the parser took the new grid"
-    );
-    let screen = metadata.screen.lock().screen().contents_formatted();
+    let (rows, cols) = metadata.screen_size();
+    assert_eq!((rows, cols), (30, 100), "the parser took the new grid");
+    let screen = metadata.screen_dump(false);
     assert!(
         screen.contains("resized to 30×100"),
         "the boundary speaks on the new grid: {screen:?}"

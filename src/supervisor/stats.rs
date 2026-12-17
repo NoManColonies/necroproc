@@ -153,13 +153,14 @@ mod tests {
         let mut metadata = HashMap::new();
         for (name, state) in states {
             let meta = Arc::new(ProcessMetadata::new(
+                &ProcessName::new(*name),
                 HashMap::new(),
                 PresetName::new("default"),
                 PresetName::new("default"),
                 false,
                 NonZeroU16::new(24).expect("nonzero"),
                 NonZeroU16::new(80).expect("nonzero"),
-                1000,
+                crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             ));
             meta.state.send_replace(state.clone());
             metadata.insert(ProcessName::new(*name), meta);
@@ -172,7 +173,7 @@ mod tests {
             boot_geometry: ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             watchdogs: parking_lot::Mutex::new(HashMap::new()),
             progress: parking_lot::Mutex::new(HashMap::new()),

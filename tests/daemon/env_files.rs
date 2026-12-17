@@ -27,7 +27,7 @@ fn an_env_files_list_layers_in_order_the_later_file_wins() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: orderer\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./one.env, ./two.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: orderer\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./one.env, ./two.env]\n",
             socket.display()
         ),
     )
@@ -89,7 +89,7 @@ fn a_missing_optional_file_spares_the_spawn_and_its_arrival_restarts() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: laisser\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files:\n      - path: ./local.env\n        optional: true\n      - ./real.env\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: laisser\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files:\n      - path: ./local.env\n        optional: true\n      - ./real.env\n",
             socket.display()
         ),
     )
@@ -155,7 +155,7 @@ fn a_malformed_optional_file_still_refuses_the_boot() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: hasty\n    cmd: /bin/true\n    cwd: .\n    env_files:\n      - path: ./broken.env\n        optional: true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hasty\n    cmd: /bin/true\n    cwd: .\n    env_files:\n      - path: ./broken.env\n        optional: true\n",
             socket.display()
         ),
     )

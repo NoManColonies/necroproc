@@ -14,7 +14,6 @@ use tokio::sync::watch;
 
 use super::Operations;
 use super::ResizeSeat;
-use super::screen_dump;
 use super::sse::subscribe_and_snapshot;
 use crate::entity::EnvLayers;
 use crate::entity::OutputChunk;
@@ -42,13 +41,14 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), instruction("api", "default"));
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("api"),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         NonZeroU16::new(24).unwrap(),
         NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let mut metadata = HashMap::new();
     metadata.insert(ProcessName::new("api"), meta.clone());
@@ -63,7 +63,7 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,
-            scrollback: 1000,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         watchdogs: Mutex::new(HashMap::new()),
         progress: Mutex::new(HashMap::new()),
@@ -139,7 +139,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
             socket: path.clone(),
             rows: std::num::NonZeroU16::new(24).unwrap(),
             cols: std::num::NonZeroU16::new(80).unwrap(),
-            scrollback: 1000,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         std::path::PathBuf::from("/"),
         (None, None),
@@ -310,7 +310,7 @@ async fn screen_reports_the_layered_geometry() {
         ScreenGeometry {
             rows: 24,
             cols: 80,
-            scrollback: 1000
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         "the geometry is the server's own, verbatim"
     );
@@ -353,7 +353,7 @@ async fn processes_reports_every_configured_process() {
         ScreenGeometry {
             rows: 24,
             cols: 80,
-            scrollback: 1000
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         "the summary carries the process's own stored geometry (the boot seed)"
     );
@@ -372,7 +372,7 @@ async fn an_unknown_process_404s_with_the_api_error_shape() {
 #[tokio::test]
 async fn the_output_dump_serves_the_screen_content() {
     let (grimoire, meta) = shared();
-    meta.screen.lock().process(b"dumped bytes\r\n");
+    meta.restore_screen(b"dumped bytes\r\n");
     let path = spawn_server(grimoire).await;
 
     let (head, body) = get(&path, "/processes/api/output").await;
@@ -389,11 +389,8 @@ async fn the_output_dump_serves_the_screen_content() {
 #[tokio::test]
 async fn the_output_dump_defaults_to_the_current_screen_and_history_prepends_the_scrollback() {
     let (grimoire, meta) = shared();
-    {
-        let mut screen = meta.screen.lock();
-        for i in 0..30 {
-            screen.process(format!("wal flush ok {i}\r\n").as_bytes());
-        }
+    for i in 0..30 {
+        meta.restore_screen(format!("wal flush ok {i}\r\n").as_bytes());
     }
     let path = spawn_server(grimoire).await;
 
@@ -439,18 +436,15 @@ async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
     // a resume's shape, not a fresh spawn's. 30 CRLF lines on a
     // 24-row screen: scrollback holds lines 0..6, the viewport
     // lines 7..29 on rows 0..22, row 23 empty, cursor (23, 0).
-    {
-        let mut screen = meta.screen.lock();
-        let mut fed = String::new();
-        for i in 0..30 {
-            fed.push_str(&format!("wal flush ok {i}\r\n"));
-        }
-        screen.process(fed.as_bytes());
+    let mut fed = String::new();
+    for i in 0..30 {
+        fed.push_str(&format!("wal flush ok {i}\r\n"));
     }
-    let original = meta.screen.lock().screen().contents();
-    let (cursor_row, cursor_col) = meta.screen.lock().screen().cursor_position();
+    meta.restore_screen(fed.as_bytes());
+    let original = meta.screen_text();
+    let (cursor_row, cursor_col) = meta.screen_cursor();
     assert_eq!((cursor_row, cursor_col), (23, 0), "the fed shape");
-    let dump = screen_dump(meta.screen.lock().screen());
+    let dump = meta.screen_dump(true);
 
     for window in dump.as_bytes().windows(2) {
         if window[1] == b'\n' {

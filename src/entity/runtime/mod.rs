@@ -272,11 +272,14 @@ pub struct ProcessMetadata {
     /// config dropped is carried as-is), updates only the bodies the
     /// new config still declares, and never installs an added one.
     pub config_view: RwLock<ConfigView>,
-    /// The authoritative terminal — the pump thread is its SOLE writer;
-    /// snapshots (`contents_formatted()`) seed SSE and dumps. Geometry comes
+    /// The authoritative terminal — THE SCREEN MODULE'S
+    /// (`crate::screen`): a libghostty-vt terminal owned by one thread
+    /// a process, reached through a bounded request channel; the pump's
+    /// feed is its writer's voice, and the module's dump seeds the SSE
+    /// and stream snapshots. Geometry and the scrollback capacity come
     /// from the layered `[server]` settings (allocated eagerly at config
     /// load, so subscriptions work from t=0).
-    pub screen: Arc<Mutex<vt100::Parser>>,
+    pub screen: crate::screen::Screen,
     /// The stored size, watchable: the ONE geometry fact — the resize
     /// verb writes it, the per-process apply task follows it (screen
     /// set_size + boundary, the live PTY, the `Resized` broadcast), and
@@ -397,17 +400,22 @@ impl ProcessMetadata {
     /// so — the handle is constructed by the `pin` verb or the
     /// cascading deps gate, and THAT construction's `summoning` claim
     /// kick-starts the process's watchdog), unselected, fresh empty
-    /// screen, fanout channel open from the start (subscribers may exist
-    /// before the first spawn), zero restarts, no deps wired.
+    /// screen (its owning thread rises here, named for the process),
+    /// fanout channel open from the start (subscribers may exist
+    /// before the first spawn), zero restarts, no deps wired. The
+    /// scrollback budget is in bytes (127.2).
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
+        name: &ProcessName,
         presets: HashMap<PresetName, ProcessInstruction>,
         default_pin_preset: PresetName,
         default_dep_preset: PresetName,
         implicit_default: bool,
         rows: std::num::NonZeroU16,
         cols: std::num::NonZeroU16,
-        scrollback: usize,
+        scrollback_capacity: u64,
     ) -> Self {
+        let output_tx = broadcast::channel(OUTPUT_CAPACITY).0;
         Self {
             state: watch::channel(State::Idle).0,
             selection: watch::channel(None).0,
@@ -418,15 +426,20 @@ impl ProcessMetadata {
                 implicit_default,
                 cyclic: Vec::new(),
             }),
-            screen: Arc::new(Mutex::new(vt100::Parser::new(rows, cols, scrollback))),
+            screen: crate::screen::Screen::spawn(
+                name,
+                rows.get(),
+                cols.get(),
+                scrollback_capacity,
+                output_tx.clone(),
+            ),
             geometry: watch::channel(ScreenGeometry {
                 rows: rows.get(),
                 cols: cols.get(),
-                scrollback: u32::try_from(scrollback)
-                    .expect("a screen scrollback fits u32 on every target"),
+                scrollback_capacity,
             })
             .0,
-            output_tx: broadcast::channel(OUTPUT_CAPACITY).0,
+            output_tx,
             watch_generation: tokio::sync::watch::channel(0).0,
             attempts: AtomicU32::new(0),
             last_death: Mutex::new(None),
@@ -656,7 +669,8 @@ impl ProcessMetadata {
     /// The banner voice (the screen is THIS metadata's, and so
     /// is the speech onto it): the dim
     /// boundary line at the edges of an attempt, spoken through the
-    /// screen + fanout under one lock hold. `attach` and the TUI see it
+    /// screen and the fanout in one message to the screen's owning
+    /// thread (`crate::screen`). `attach` and the TUI see it
     /// with zero protocol change. Returns the line's exact bytes — the
     /// same words the screen received — so a caller that must PERSIST
     /// the banner (the settle ritual's snapshot stamp) speaks and keeps
@@ -677,11 +691,7 @@ impl ProcessMetadata {
     /// preset world.
     pub fn write_banner(&self, body: &str) -> String {
         let line = self.banner_line(body);
-        let mut screen = self.screen.lock();
-        screen.process(line.as_bytes());
-        let _ = self
-            .output_tx
-            .send(crate::entity::OutputChunk::from(line.as_bytes().to_vec()));
+        self.screen.banner(line.clone());
         line
     }
 
@@ -709,19 +719,19 @@ impl ProcessMetadata {
     /// voice's stderr echo, a failed consumed-voice hook's channels)
     /// hand over whole captures; the screen voice's DRAINS call it
     /// per line, straight from their threads, AS THE LINES ARRIVE —
-    /// the screen lock arbitrates the concurrent drains, and the
-    /// streamed speech rides `output_tx` per line so the SSE
+    /// the screen's owning thread takes the drains in queue order, and
+    /// the streamed speech rides `output_tx` per line so the SSE
     /// subscribers and the dashboard pane see it during the hook.
     /// The hook's pipes are PLAIN pipes — no tty
     /// driver — so hook line feeds stay bare, and a bare LF on a
-    /// vt100 moves down KEEPING THE COLUMN: the next separator would
+    /// terminal moves down KEEPING THE COLUMN: the next separator would
     /// start mid-row and wrap mangled. This voice does the tty
     /// driver's ONLCR work itself: every bare `\n` becomes `\r\n`,
     /// every line commits to column 0, and a trailing line ending is
     /// ensured so a final partial line still lands (the drain's EOF
     /// flush relies on exactly that). Same feed path as
-    /// [`Self::write_banner`]: screen + broadcast under one lock
-    /// hold, zero protocol change.
+    /// [`Self::write_banner`]: screen + fanout in one message,
+    /// zero protocol change.
     pub fn write_output(&self, bytes: &[u8]) {
         let mut echo = Vec::with_capacity(bytes.len() + 2);
         let mut after_cr = false;
@@ -735,14 +745,13 @@ impl ProcessMetadata {
         if !echo.ends_with(b"\r\n") {
             echo.extend_from_slice(b"\r\n");
         }
-        let mut screen = self.screen.lock();
-        screen.process(&echo);
-        let _ = self.output_tx.send(crate::entity::OutputChunk::from(echo));
+        self.screen.hook_output(echo);
     }
 
     /// The seat's geometry moving: THIS screen resizes and speaks
-    /// the boundary. The resize lands first (vt100 re-wraps the old
-    /// grid's history), then the separator writes on the NEW grid —
+    /// the boundary. The resize lands first (the engine re-wraps the
+    /// old grid's history — its own law), then the separator writes on
+    /// the NEW grid —
     /// the first line of the new epoch, `resized to R×C` in the boot
     /// line's own rows×cols order. Every edge the operator sees gets
     /// the same dim grammar: spawn, death, resize — and (via the
@@ -754,8 +763,9 @@ impl ProcessMetadata {
     /// banners stacking, each differing only by timestamp and
     /// numbers. Now the tail speaks first: the screen's last
     /// non-blank row is walked bottom-up
-    /// ([`resize_tail_row`]) and tested against the FULL
-    /// daemon-signed grammar ([`is_resize_banner_tail`]) — a match,
+    /// (`crate::screen::tail::tail_row`) and tested against the FULL
+    /// daemon-signed grammar
+    /// (`crate::screen::tail::is_resize_banner_tail`) — a match,
     /// and the fresh banner OVERWRITES that row in place (absolute
     /// CUP + erase-line + the line, fed exactly as an append would
     /// be, so attach and the TUI see identical bytes; the absolute
@@ -767,103 +777,65 @@ impl ProcessMetadata {
     /// output between resizes fails the grammar and both banners
     /// stay.
     ///
-    /// THE ONE-HOLD LAW: the geometry move, the tail test, the
-    /// overwrite decision, the write, and the fanout share this ONE
-    /// `screen` guard. [`Self::write_banner`] and
-    /// [`Self::write_output`] serialize on the same mutex, so a child
-    /// write lands before or after the boundary line — never inside
-    /// the decision. (A check-then-overwrite split across two holds
-    /// could read a stale tail and erase a child's line: silent
-    /// output loss, worse than the flood ever was.)
+    /// THE ONE-HOLD LAW, ONE MESSAGE: the geometry move, the tail
+    /// test, the overwrite decision, the write, and the fanout are ONE
+    /// message to the screen's owning thread —
+    /// [`Self::write_banner`], [`Self::write_output`] and the pump's
+    /// feed are messages on the same queue, so a child write lands
+    /// before or after the boundary line — never inside the decision.
+    /// (A check-then-overwrite split across two holds could read a
+    /// stale tail and erase a child's line: silent output loss, worse
+    /// than the flood ever was.)
     ///
     /// THE DOCUMENTED EDGE: a pane narrower than the banner (~50
     /// cols) wraps it, and the tail row is the wrap tail — it
     /// honestly fails the grammar and the banner appends. The
     /// flood's narrow-pane remnant is accepted: a wrap-aware
-    /// reconstruction is a bigger machine than the ask.
-    pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) {
-        let mut screen = self.screen.lock();
-        screen.set_size(rows, cols);
-        let overwrite = resize_tail_row(&screen).filter(|(_, text)| is_resize_banner_tail(text));
+    /// reconstruction is a bigger machine than the ask. Returns
+    /// whether the geometry moved — `false` is the silent unchanged
+    /// write.
+    pub fn resize_screen(&self, rows: std::num::NonZeroU16, cols: std::num::NonZeroU16) -> bool {
         let line = self.banner_line(&format!("resized to {}×{}", rows, cols));
-        let feed = match overwrite {
-            Some((row, _)) => format!("\x1b[{};1H\x1b[2K{line}", row + 1).into_bytes(),
-            None => line.into_bytes(),
-        };
-        screen.process(&feed);
-        let _ = self.output_tx.send(crate::entity::OutputChunk::from(feed));
+        self.screen.resize(rows.get(), cols.get(), line)
     }
-}
 
-/// THE RESIZE TAIL'S GRAMMAR — the full daemon-signed shape, tested
-/// against a grid row's bare symbols (the dim wraps are consumed on
-/// the way in; the cells never see them): `─── <iso> · [<preset>] ·
-/// resized to R×C ───`, split into three segments on the ` · `
-/// separator and anchored both ends. The stamp is the exact
-/// [`crate::util::time::iso8601_utc`] shape (`YYYY-MM-DDTHH:MM:SSZ`,
-/// [`is_iso8601_utc_shape`]); the preset any bracketed body (it
-/// varies with the selection); the geometry ASCII digits around the
-/// multiplication sign U+00D7 — never ASCII `x`. The sibling banners
-/// share the frame but not the token — `pre-spawn #…`, `… ok (exit
-/// …)`, `degraded`, `recovered`, the death lines all reject, as does
-/// any trailing text past the closing bars. Only the full
-/// daemon-signed shape matches, per the spec's own law.
-fn is_resize_banner_tail(text: &str) -> bool {
-    let mut segments = text.splitn(3, " · ");
-    let Some(iso) = segments.next().and_then(|head| head.strip_prefix("─── ")) else {
-        return false;
-    };
-    let Some(preset) = segments.next().and_then(|p| p.strip_prefix('[')) else {
-        return false;
-    };
-    let Some(preset) = preset.strip_suffix(']') else {
-        return false;
-    };
-    let Some(geometry) = segments
-        .next()
-        .and_then(|tail| tail.strip_suffix(" ───"))
-        .and_then(|tail| tail.strip_prefix("resized to "))
-    else {
-        return false;
-    };
-    let Some((rows, cols)) = geometry.split_once('×') else {
-        return false;
-    };
-    is_iso8601_utc_shape(iso)
-        && !preset.is_empty()
-        && !rows.is_empty()
-        && !cols.is_empty()
-        && rows.bytes().all(|byte| byte.is_ascii_digit())
-        && cols.bytes().all(|byte| byte.is_ascii_digit())
-}
+    /// A snapshot file's bytes into the screen — no fan-out: the
+    /// restore is the daemon's own replay at boot, before any
+    /// subscriber is born. (The tests seed a screen through the same
+    /// voice.)
+    pub(crate) fn restore_screen(&self, bytes: &[u8]) {
+        self.screen.restore(bytes.to_vec());
+    }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` — the exact [`crate::util::time::iso8601_utc`]
-/// output shape: 20 bytes, digits in the digit slots, the separators
-/// exactly where the pattern puts them.
-fn is_iso8601_utc_shape(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() == 20
-        && bytes.iter().enumerate().all(|(slot, &byte)| match slot {
-            4 | 7 => byte == b'-',
-            10 => byte == b'T',
-            13 | 16 => byte == b':',
-            19 => byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        })
-}
+    /// THE DUMP — the screen module's byte law (`crate::screen`): the
+    /// whole screen with `history` (scrollback + viewport in one
+    /// replay-safe stream), the viewport alone without. A sync query —
+    /// the async handlers call it through `spawn_blocking`.
+    pub(crate) fn screen_dump(&self, history: bool) -> String {
+        self.screen.dump(history)
+    }
 
-/// THE TAIL ROW: the visible grid's last non-blank row, walked
-/// bottom-up, with its bare symbols — the overwrite target. `None`
-/// when every row is blank (a fresh grid has nothing to overwrite).
-/// Trailing blanks never reach the symbols (vt100 writes only cells
-/// with contents), so the grammar's anchored close holds.
-fn resize_tail_row(parser: &vt100::Parser) -> Option<(u16, String)> {
-    let screen = parser.screen();
-    let (_, cols) = screen.size();
-    let lines: Vec<String> = screen.rows(0, cols.get()).collect();
-    let index = lines.iter().rposition(|line| !line.is_empty())?;
-    Some((
-        u16::try_from(index).expect("a visible row index fits u16"),
-        lines[index].clone(),
-    ))
+    /// The tests' `contents()`: the visible screen's text.
+    #[cfg(test)]
+    pub(crate) fn screen_text(&self) -> String {
+        self.screen.text()
+    }
+
+    /// The tests' `rows(0, cols)`: the visible screen's rows.
+    #[cfg(test)]
+    pub(crate) fn screen_rows(&self) -> Vec<String> {
+        self.screen.text_rows()
+    }
+
+    /// The tests' `size()`: (rows, cols).
+    #[cfg(test)]
+    pub(crate) fn screen_size(&self) -> (u16, u16) {
+        self.screen.size()
+    }
+
+    /// The tests' `cursor_position()`: (row, col) in the viewport.
+    #[cfg(test)]
+    pub(crate) fn screen_cursor(&self) -> (u16, u16) {
+        self.screen.cursor()
+    }
 }

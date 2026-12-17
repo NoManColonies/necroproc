@@ -25,7 +25,7 @@ fn write_chain_config(dir: &Path, socket: &Path, flip: &Path) -> PathBuf {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: leaf\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo leaf-ready; sleep 30\"]\n    check:\n      log:\n        pattern: leaf-ready\n        timeout: \"2s\"\n  - name: middle\n    cmd: {poltergeist}\n    args: [--stdout-text, middle-verse, --stdout-every, \"200\"]\n    depends_on: [leaf]\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [middle]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: leaf\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo leaf-ready; sleep 30\"]\n    check:\n      log:\n        pattern: leaf-ready\n        timeout: \"2s\"\n  - name: middle\n    cmd: {poltergeist}\n    args: [--stdout-text, middle-verse, --stdout-every, \"200\"]\n    depends_on: [leaf]\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [middle]\n",
             socket.display(),
             flip_path = flip.display()
         ),
@@ -184,7 +184,7 @@ fn a_degraded_middle_degrades_nothing_above_it_and_recovers_itself() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, 200]\n    depends_on: [middle]\n  - name: middle\n    cmd: {poltergeist}\n    args: [--stdout-text, middle-verse, --stdout-every, 200]\n    depends_on: [leaf]\n  - name: leaf\n    cmd: {poltergeist}\n    args: [--stdout-text, leaf-verse, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, 200]\n    depends_on: [middle]\n  - name: middle\n    cmd: {poltergeist}\n    args: [--stdout-text, middle-verse, --stdout-every, 200]\n    depends_on: [leaf]\n  - name: leaf\n    cmd: {poltergeist}\n    args: [--stdout-text, leaf-verse, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -344,7 +344,7 @@ fn a_retry_flips_only_the_unsatisfied_deps() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, healthy-verse, --stdout-every, \"200\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [healthy, dead]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, healthy-verse, --stdout-every, \"200\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [healthy, dead]\n",
             socket.display(),
             flip_path = flip.display()
         ),
@@ -459,7 +459,7 @@ fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_compl
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: loner\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo loner-ready; sleep 30\"]\n    check:\n      log:\n        pattern: loner-ready\n        timeout: \"2s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: loner\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo loner-ready; sleep 30\"]\n    check:\n      log:\n        pattern: loner-ready\n        timeout: \"2s\"\n",
             socket.display(),
             flip_path = flip.display()
         ),
@@ -523,7 +523,7 @@ fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
             socket.display(),
             flip_path = flip.display()
         ),
@@ -597,7 +597,7 @@ fn the_batch_rite_sweeps_deps_failed_holds() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: corpse\n    cmd: /bin/sh\n    args: [-c, \"exit 7\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: corpse\n    cmd: /bin/sh\n    args: [-c, \"exit 7\"]\n  - name: dead\n    cmd: /bin/sh\n    args: [-c, \"until [ -f {flip_path} ]; do sleep 0.1; done; echo dead-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dead-ready\n        timeout: \"2s\"\n  - name: root\n    cmd: /usr/bin/true\n    depends_on: [dead]\n",
             socket.display(),
             flip_path = flip.display()
         ),
@@ -654,7 +654,7 @@ fn a_skipped_cascade_flip_never_stands_down_the_dep_verdict() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: api\n\
              \x20   presets:\n\
@@ -734,7 +734,7 @@ fn a_pin_preset_swap_kills_under_the_birth_grace() {
     let config = dir.join("necroproc.yaml");
     std::fs::write(
         &config,
-        "server:\n  socket: {socket}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    default_pin_preset: old\n    presets:\n      - name: old\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n        stop_timeout: \"1s\"\n      - name: new\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-new; sleep 60\"]\n        stop_timeout: \"8s\"\n"
+        "server:\n  socket: {socket}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    default_pin_preset: old\n    presets:\n      - name: old\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n        stop_timeout: \"1s\"\n      - name: new\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-new; sleep 60\"]\n        stop_timeout: \"8s\"\n"
             .replace("{socket}", &socket.display().to_string()),
     )
     .expect("write the temp config");

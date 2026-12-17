@@ -49,7 +49,7 @@ fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,
-            scrollback: 1000,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         watchdogs: parking_lot::Mutex::new(HashMap::new()),
         progress: parking_lot::Mutex::new(HashMap::new()),
@@ -107,13 +107,14 @@ fn metadata() -> Arc<ProcessMetadata> {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
     Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ))
 }
 
@@ -179,7 +180,7 @@ fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> (WatchEvent, u32) {
 
 /// The plain text of the attempt's screen — what the wire would carry.
 fn screen_text(meta: &Arc<ProcessMetadata>) -> String {
-    meta.screen.lock().screen().contents()
+    meta.screen_text()
 }
 
 async fn wait_for_async(mut predicate: impl FnMut() -> bool) {

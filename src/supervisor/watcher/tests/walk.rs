@@ -47,26 +47,28 @@ async fn one_mark_one_drive_the_in_flight_seat_holds_until_the_handoff() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     // A crashed dep: the observable wrong of a re-drive is the flip
     // leg pulling it into the cascade.
     let mut dep_presets = HashMap::new();
     dep_presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         dep_presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     dep_meta
         .state
@@ -199,17 +201,19 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     // The dep is a CORPSE: the gate refuses fast, no window burned.
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         {
             let mut presets = HashMap::new();
             presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
@@ -220,7 +224,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     // THE CORPSE'S OWN HANDLE: retained through the failed shape —
     // the acquisition upgrades it (never a re-claim) and the
@@ -297,16 +301,18 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         {
             let mut presets = HashMap::new();
             presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
@@ -317,7 +323,7 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     dep_meta
         .state
@@ -381,13 +387,14 @@ async fn a_spawn_failure_lands_the_spawn_row() {
         instruction("/nonexistent/binary"),
     );
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     grimoire.seat_restart(
@@ -448,16 +455,18 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         {
             let mut presets = HashMap::new();
             presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
@@ -468,7 +477,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     // The dep mid-`restarting` — a rival walk's command mark.
     dep_meta.state.send_replace(State::Restarting);
@@ -550,18 +559,20 @@ async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), fresh);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     // A dead dep: the gate refuses — the retiring walk must ALREADY
     // have spoken (it sits before the gate in the drive).
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         {
             let mut presets = HashMap::new();
             presets.insert(PresetName::new("default"), instruction("/usr/bin/true"));
@@ -572,7 +583,7 @@ async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     dep_meta
         .state

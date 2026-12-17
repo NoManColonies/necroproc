@@ -523,7 +523,7 @@ pub(crate) fn write_gated_config(dir: &Path, socket: &Path, port: u16) -> PathBu
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1200]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: web\n    cmd: {poltergeist}\n    args: [--stdout-text, web-up, --stdout-every, 500]\n    depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--tcp-bind-port, {port}, --tcp-bind-delay, 1200]\n    check:\n      port:\n        host: 127.0.0.1\n        port: {port}\n  - name: web\n    cmd: {poltergeist}\n    args: [--stdout-text, web-up, --stdout-every, 500]\n    depends_on: [postgres]\n",
             socket.display()
         ),
     )
@@ -606,7 +606,7 @@ pub(crate) fn write_monk_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 100, --stdout-count, 3]\n  - name: herald\n    cmd: {poltergeist}\n    args: [--stdout-text, herald-verse, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 100, --stdout-count, 3]\n  - name: herald\n    cmd: {poltergeist}\n    args: [--stdout-text, herald-verse, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -673,7 +673,7 @@ pub(crate) fn write_ledger_config(dir: &Path, socket: &Path, poltergeist: &str) 
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: runner\n    cmd: {poltergeist}\n    args: [--stdout-text, runner-verse, --stdout-every, \"200\"]\n  - name: idler\n    cmd: {poltergeist}\n    args: [--stdout-text, idler-verse, --stdout-every, \"200\"]\n  - name: third\n    cmd: {poltergeist}\n    args: [--stdout-text, third-verse, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: runner\n    cmd: {poltergeist}\n    args: [--stdout-text, runner-verse, --stdout-every, \"200\"]\n  - name: idler\n    cmd: {poltergeist}\n    args: [--stdout-text, idler-verse, --stdout-every, \"200\"]\n  - name: third\n    cmd: {poltergeist}\n    args: [--stdout-text, third-verse, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -798,7 +798,7 @@ pub(crate) fn write_forest_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n  - name: redis\n    cmd: {poltergeist}\n    args: [--stdout-text, cache-warm, --stdout-every, 200]\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, 200]\n        depends_on: [redis]\n",
             socket.display()
         ),
     )

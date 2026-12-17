@@ -344,7 +344,7 @@ fn the_apply_refreshes_the_column_and_a_vanished_seat_resets() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [data]\n\n\
              processes:\n\
              \x20 - name: alpha\n\
@@ -407,7 +407,7 @@ fn the_quick_verbs_ask_the_glass_and_pin_the_seated_category() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [data, web]\n\n\
              processes:\n\
              \x20 - name: alpha\n\

@@ -24,7 +24,7 @@ fn write_swarm_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: gate-a\n    cmd: /bin/sh\n    args: [-c, \"sleep 3; echo gate-a-ready; exec sleep 60\"]\n    check:\n      log:\n        pattern: \"gate-a-ready\"\n  - name: gate-b\n    cmd: /bin/sh\n    args: [-c, \"sleep 3; echo gate-b-ready; exec sleep 60\"]\n    check:\n      log:\n        pattern: \"gate-b-ready\"\n  - name: swift\n    cmd: /bin/sh\n    args: [-c, 'exec sleep 60']\n  - name: picky\n    presets:\n      - name: production\n        cmd: /bin/sh\n        args: [-c, 'exec sleep 60']\n      - name: debug\n        cmd: /bin/sh\n        args: [-c, 'exec sleep 60']\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gate-a\n    cmd: /bin/sh\n    args: [-c, \"sleep 3; echo gate-a-ready; exec sleep 60\"]\n    check:\n      log:\n        pattern: \"gate-a-ready\"\n  - name: gate-b\n    cmd: /bin/sh\n    args: [-c, \"sleep 3; echo gate-b-ready; exec sleep 60\"]\n    check:\n      log:\n        pattern: \"gate-b-ready\"\n  - name: swift\n    cmd: /bin/sh\n    args: [-c, 'exec sleep 60']\n  - name: picky\n    presets:\n      - name: production\n        cmd: /bin/sh\n        args: [-c, 'exec sleep 60']\n      - name: debug\n        cmd: /bin/sh\n        args: [-c, 'exec sleep 60']\n",
             socket.display()
         ),
     )

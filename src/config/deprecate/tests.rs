@@ -264,3 +264,34 @@ processes:
         );
     }
 }
+
+/// THE TOMBSTONE'S ROW (127.2): a `scrollback` sighting under
+/// `[server]` is addressed at its level and teaches the new key — the
+/// byte budget and its spellings.
+#[test]
+fn a_scrollback_sighting_is_addressed_at_the_server_and_teaches_the_budget() {
+    let text = "\
+server:
+  socket: /tmp/s.sock
+  scrollback: 1000
+processes: []
+";
+    let found = lint(text, Path::new("/rig/necroproc.yaml"));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].address, "server");
+    assert_eq!(
+        found[0].message,
+        "`scrollback` is deprecated — it no longer sets anything; write \
+         `scrollback_capacity:` (a byte count: `\"2MiB\"`, `\"512KiB\"` or a \
+         bare number)",
+        "{found:?}"
+    );
+    // The new key is no sighting at all.
+    let taught = "\
+server:
+  socket: /tmp/s.sock
+  scrollback_capacity: 2MiB
+processes: []
+";
+    assert!(lint(taught, Path::new("/rig/necroproc.yaml")).is_empty());
+}

@@ -143,7 +143,7 @@ impl Grimoire {
             }
             // Byte-faithful replay: the dump's capture seats the fresh
             // parser exactly where the previous daemon's screen stood.
-            meta.screen.lock().process(&raw);
+            meta.restore_screen(&raw);
             // THE EDGE: after the content — the previous life reads as
             // everything-before-the-line. Idle process, no selection:
             // the default-pin preset speaks (the default-pin ruling).
@@ -212,10 +212,7 @@ impl Grimoire {
             let line = meta.write_banner("dumped to snapshot");
             // The capture: the stamp is IN THE FLOW, the row right
             // after the screen's last content.
-            let capture = {
-                let screen = meta.screen.lock();
-                crate::server::screen_dump(screen.screen())
-            };
+            let capture = meta.screen_dump(true);
             // THE REPAIR: the capture's copy of the stamp row must
             // carry the line's own dim bytes. The diff-based capture
             // emits SGR only at attribute transitions, so the row

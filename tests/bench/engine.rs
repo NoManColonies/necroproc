@@ -1,7 +1,9 @@
-//! The engines, parse alone (127): the daemon's vt100 screen against
-//! libghostty-vt on the same bytes — THE SWAP'S STOP POINT. No daemon,
-//! no socket, no product code: one harness feeds four tapes, built in
-//! memory, to each engine and reads the CPU each one spent.
+//! The engines, parse alone (127): the old daemon's vt100 screen
+//! against libghostty-vt on the same bytes — THE SWAP'S STOP POINT,
+//! and since the swap the record of what the daemon left and took.
+//! No daemon, no socket, no product code: one harness feeds four
+//! tapes, built in memory, to each engine and reads the CPU each one
+//! spent.
 //!
 //! THE TAPES ARE SHAPES, 4 MiB each: `yes` — `y\r\n` repeated, the
 //! PTY's ONLCR form of 125's flood, a scroll for every three bytes; a
@@ -22,19 +24,16 @@
 //!
 //! THE HISTORY COLUMN IS A FINDING, NOT A DECORATION: the engines keep
 //! history by different laws. vt100 keeps exactly the configured
-//! lines. libghostty-vt has two limits — bytes and lines — and
-//! enforces either a whole page at a time (its own words: "complete
-//! historical pages are the smallest unit that enforcement removes"),
-//! so a line limit is a ceiling: the history sits somewhere between a
-//! page under the limit and the limit itself, by content and by where
-//! the feed ends — at 80 columns a page is roughly 250 to 530 rows.
-//! Its byte cap defaults to 10,000 — under the engine's two-page
-//! floor, where no line limit matters at all — and `None` on either
-//! setter restores the default rather than lifting a cap. So the seat
-//! sets the configured lines and no byte cap, and the column prints
-//! what that left beside vt100's thousand; how the daemon's own
-//! `scrollback` setting becomes these two limits is the swap's
-//! question, not the bench's.
+//! lines — the OLD daemon's thousand. libghostty-vt, THE DAEMON'S
+//! ENGINE SINCE THE SWAP, keeps a byte budget: it enforces either of
+//! its two limits (bytes or lines) a whole page at a time (its own
+//! words: "complete historical pages are the smallest unit that
+//! enforcement removes"), so a budget's lines are a range that moves
+//! with the content and the width — at 80 columns a page is roughly
+//! 250 to 530 rows. The seat follows the daemon's law as the swap
+//! seated it (`src/screen/`): the byte cap, and no line limit —
+//! `None` on the line setter is the engine's "unlimited". The column
+//! prints what that left beside vt100's thousand.
 //!
 //! THE READING IS THE USER's: the ignored test prints the table with
 //! the stop point's arithmetic beside it and asserts nothing about
@@ -53,6 +52,7 @@ use vt100::Parser;
 use crate::COLS;
 use crate::ROWS;
 use crate::SCROLLBACK;
+use crate::SCROLLBACK_CAPACITY;
 use crate::cpu_seconds;
 
 /// The feed's chunk — the pump's own (`CHUNK`, `src/supervisor/pump.rs`):
@@ -199,18 +199,19 @@ impl Engine for Parser {
 
 impl Engine for Terminal<'static> {
     fn born() -> Self {
-        // Both of the engine's limits, set on purpose (the module doc):
-        // the configured lines, and no byte cap — `None` would restore
-        // a 10,000-byte default under the engine's floor, so "no cap"
-        // is spelled as the largest value. The table's history column
-        // shows what the line limit left.
+        // THE DAEMON'S LAW, as the swap seats it on every screen: the
+        // byte cap, and never a line count — `None` on the line setter
+        // is the engine's "unlimited" (the module doc). The table's
+        // history column shows what the budget left.
         let mut terminal = Terminal::new(COLS.get(), ROWS.get())
             .expect("the engine's terminal is born at the shared geometry");
         terminal
-            .set_scrollback_max_lines(Some(SCROLLBACK))
-            .expect("the engine takes its line limit");
+            .set_scrollback_max_lines(None)
+            .expect("the engine takes an unlimited line count");
         terminal
-            .set_scrollback_max_bytes(Some(usize::MAX))
+            .set_scrollback_max_bytes(Some(
+                usize::try_from(SCROLLBACK_CAPACITY).expect("the budget fits usize"),
+            ))
             .expect("the engine takes its byte cap");
         terminal
     }
@@ -494,13 +495,13 @@ fn the_spinner_tape_never_scrolls() {
 }
 
 /// THE HISTORY COLUMN's LAW: the flood leaves both engines with
-/// history — vt100 exactly the configured lines, libghostty-vt what
-/// its page-wise line limit left: never more than configured, and
-/// never nothing (the module doc; the exact count is the table's to
-/// print) — and the spinner's frames, which never scroll, leave
-/// neither a row. The flood is only a few screens past the limit: in
-/// the battery's dev profile the engine is a Debug build, and a whole
-/// MiB of lines there costs the suite a minute.
+/// history — vt100 exactly its configured lines, libghostty-vt what
+/// its byte budget leaves: never nothing (the module doc; the exact
+/// count is the table's to print) — and the spinner's frames, which
+/// never scroll, leave neither a row. The flood is only a few screens
+/// past the old limit: in the battery's dev profile the engine is a
+/// Debug build, and a whole MiB of lines there costs the suite a
+/// minute.
 #[test]
 fn both_engines_keep_history_on_the_flood_and_none_on_the_spinner() {
     fn history<E: Engine>(tape: &[u8]) -> usize {
@@ -525,8 +526,8 @@ fn both_engines_keep_history_on_the_flood_and_none_on_the_spinner() {
     );
     let kept = history::<Terminal<'static>>(&flood);
     assert!(
-        kept > 0 && kept <= SCROLLBACK,
-        "libghostty-vt's line limit is a ceiling on the flood: {kept} rows"
+        kept > 0,
+        "libghostty-vt's byte budget keeps the flood's history: {kept} rows"
     );
     assert_eq!(
         history::<Parser>(&spinner),

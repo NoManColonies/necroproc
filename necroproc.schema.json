@@ -2347,13 +2347,25 @@
           "minimum": 0
         },
         "scrollback": {
-          "description": "Scrollback lines kept per process screen. Defaults to 1000.",
-          "type": [
-            "integer",
-            "null"
+          "description": "`scrollback` is deprecated — it no longer sets anything; write `scrollback_capacity:` (a byte count: `\"2MiB\"`, `\"512KiB\"` or a bare number)",
+          "deprecated": true
+        },
+        "scrollback_capacity": {
+          "description": "Scrollback history each process screen keeps — a BYTE budget.\nDefaults to 2 MiB. A bare number is bytes (`2097152`); the\nhumanized spellings are `B`, `KiB`, `MiB`, `GiB`, exact case, no\nspaces (`\"2MiB\"`, `\"512KiB\"`); zero keeps no scrollback at all.\nA BUDGET, NOT A COUNT: the engine prunes history a whole page\nat a time (about 400 KiB) and re-wraps it at every resize, so\nthe lines a budget holds move with the content and the width —\n2 MiB is a few thousand lines on an 80-column screen and about\na thousand on a 400-column one. A budget under two pages is\nraised to two (800 KiB of plain output) — accepted, never\nwarned. A value that refuses fails the load, the field named.",
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]+(B|KiB|MiB|GiB)$"
+            }
           ],
-          "format": "uint32",
-          "minimum": 0
+          "default": null
         },
         "socket": {
           "description": "Unix socket path the daemon binds (`~` expands). Defaults to `~/.necroproc/daemon.sock`.",

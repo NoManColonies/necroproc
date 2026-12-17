@@ -178,9 +178,13 @@ impl Monitor {
         let geometry: ScreenGeometry = client.get_json("/screen").await?;
         // The receipt is worth a ring line: the window's whole story —
         // parser geometry, replay fidelity, scrollback depth — rides on
-        // these numbers, and the operator should see them at open.
+        // these numbers, and the operator should see them at open. The
+        // daemon speaks a byte budget; the line beside it is what this
+        // client's line-counting parser makes of it (the conversion is
+        // temporary — until the client-side engine counts bytes).
         tracing::info!(
-            scrollback = geometry.scrollback,
+            scrollback_capacity = %crate::entity::bytes::humanize(geometry.scrollback_capacity),
+            scrollback = geometry.scrollback_lines(),
             "screen {}×{}",
             geometry.rows,
             geometry.cols
@@ -769,7 +773,10 @@ impl Monitor {
 /// A parser shaped by the daemon's geometry — the raise's grids,
 /// any future re-seed's, and attach's viewer are the same shape, so a
 /// client screen is indistinguishable from the server's: same rows,
-/// same cols, same scrollback depth.
+/// same cols, and a scrollback that holds at least the history the
+/// server keeps. THE CONVERSION IS TEMPORARY (127.2): the daemon
+/// speaks a byte budget and this parser still counts lines — the
+/// wire type owns the arithmetic.
 pub(crate) fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
     Parser::new(
         geometry
@@ -780,7 +787,7 @@ pub(crate) fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
             .cols
             .try_into()
             .expect("the daemon's geometry is non-zero"),
-        geometry.scrollback as usize,
+        geometry.scrollback_lines(),
     )
 }
 

@@ -7,11 +7,10 @@
 //! cascade → exit).
 //!
 //! The two SSE invariants the whole design leans on:
-//! - **No gaps**: a subscriber is attached BEFORE the snapshot renders, and
-//!   chunks that raced the snapshot are dropped — they are already in it.
-//!   Exact only because the pump holds the screen lock across
-//!   feed+send, so a chunk is either wholly before the snapshot or wholly
-//!   after.
+//! - **No gaps**: a subscriber is attached BEFORE the snapshot renders, on
+//!   the screen's owning thread and in queue order, so a chunk is either
+//!   wholly before the snapshot or wholly after — exact because every
+//!   feed, banner and subscription is one message on that thread.
 //! - **Restarts are invisible to the stream**: the per-process broadcast
 //!   channel and this stream outlive any attempt; the screen itself is
 //!   never reset (spawn separators mark boundaries instead).
@@ -42,9 +41,6 @@ use axum::routing::get;
 use axum::routing::post;
 
 use tokio::sync::watch;
-use vt100::Screen;
-use vt100::capture::BasicFormattedCaptureRange;
-use vt100::capture::BasicFormattedCaptureState;
 
 use crate::config::reload::ConfigLedger;
 use crate::entity::ProcessMetadata;
@@ -341,19 +337,21 @@ struct OutputQuery {
 
 /// `GET /processes/{name}/output` — the ANSI-colored dump of the
 /// current screen; `?history=true` prepends the stored scrollback
-/// (powers `dump`, whose `--history` rides the param).
+/// (powers `dump`, whose `--history` rides the param). The byte law
+/// is the screen module's (`crate::screen::dump`): SGR runs and row
+/// separators only, CRLF, a trailing relative cursor restore — a
+/// replay-safe stream into a client parser and a real terminal alike.
+/// An AWAITED query: the blocking render rides the blocking pool.
 async fn output(
     State(grimoire): State<Shared>,
     Path(name): Path<String>,
     Query(query): Query<OutputQuery>,
 ) -> Result<Response, ApiError> {
     let meta = lookup(&grimoire, &name)?;
-    let screen = meta.screen.lock();
-    let text = if query.history.unwrap_or(false) {
-        screen_dump(screen.screen())
-    } else {
-        screen_dump_viewport(screen.screen())
-    };
+    let history = query.history.unwrap_or(false);
+    let text = tokio::task::spawn_blocking(move || meta.screen_dump(history))
+        .await
+        .expect("the blocking pool's join fails only on a panic, and that spoke");
     Ok(([(CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
 }
 
@@ -398,85 +396,6 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         (self.1, Json(self.0)).into_response()
     }
-}
-
-/// The whole-screen dump: scrollback + viewport in ONE replay-safe
-/// byte stream. vt100's "basic formatted" capture with the `Full` range
-/// emits SGR runs and newlines only — no clears, no absolute cursor moves
-/// — so a client parser replays it like ordinary program output: history
-/// lands in the client's scrollback, the viewport ends up live. A
-/// trailing cursor-position restores exactly where the daemon's parser
-/// sits, so the live byte stream that follows continues seamlessly.
-/// (This replaced `contents_formatted`, whose leading home + clear-below
-/// would erase the just-replayed history in the client — a
-/// viewport-only seed besides.) The viewport-only twin — `dump`'s
-/// default — is `screen_dump_viewport`.
-///
-/// vt100 joins rows with a BARE LF — faithful only into a terminal with
-/// output processing, where ONLCR turns it into CRLF. A vt100 parser
-/// (the TUI's client side) honors LF as linefeed WITHOUT
-/// carriage return, so every row after the first stairs right by its
-/// predecessor's width — the mangled resume render. The separators are
-/// rewritten to CRLF, which replays correctly into BOTH: parsers honor
-/// the CR, and a processing terminal turns `\r\n` into `\r\r\n`
-/// (visually identical). The rewrite is byte-exact by construction:
-/// cell contents are single graphemes and SGR/CSI escapes never carry a
-/// raw `0x0A`, so every LF in the capture is a row separator. Wrapped
-/// (soft-continued) rows emit no separator at all — their continuation
-/// must flow on the same line, and none is invented here.
-///
-/// The cursor restore is RELATIVE to where the capture leaves the
-/// consumer — and the capture leaves it somewhere exact: each row's
-/// separator walks the cursor into that row's line, empty rows
-/// included, so the capture always ends on the VIEWPORT'S BOTTOM ROW
-/// (column 0 if that row is empty, else its trimmed end; the CHA below
-/// fixes the column either way). From that anchor, `bottom - cursor_row`
-/// CUUs plus one CHA seat the daemon's exact cursor in ANY consumer:
-/// an equal-geometry parser (the TUI's replay) AND a real terminal
-/// (`tail --history`, `dump`, `attach`), whose height and scroll
-/// offset are the consumer's own business. The previous ABSOLUTE
-/// `ESC r;c H` addressed a row counted from the SCREEN TOP — correct
-/// only for the parser — so a terminal taller than the viewport (or
-/// scrolled past the dump's start) saw the cursor jump UP into the
-/// printed block, and live bytes began REPLACING history lines
-/// instead of appending after them (the tail --history report).
-/// `pub(crate)`: the settle ritual's snapshot dump (the grimoire's
-/// `dump_snapshots`) captures this stream — the file is the screen's
-/// truth, byte-for-byte what `dump --history` sees.
-pub(crate) fn screen_dump(screen: &Screen) -> String {
-    capture_dump(screen, true)
-}
-
-/// The viewport-only twin: the CURRENT SCREEN alone — vt100's
-/// `Visible` capture, the same basic-formatted discipline (SGR runs
-/// and newlines only), the same CRLF separators and trailing cursor
-/// restore (the capture ends on the viewport's bottom row under both
-/// ranges, so the tail math is one law). `dump`'s default wire; the
-/// `--history` flag takes `screen_dump` instead.
-pub(crate) fn screen_dump_viewport(screen: &Screen) -> String {
-    capture_dump(screen, false)
-}
-
-/// The shared capture core: the range is the caller's shape; the CRLF
-/// rewrite and the relative cursor restore are every shape's law.
-fn capture_dump(screen: &Screen, full: bool) -> String {
-    let mut out = String::new();
-    let mut state = BasicFormattedCaptureState::new();
-    let written = if full {
-        screen
-            .write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Full(&mut state))
-    } else {
-        screen.write_contents_formatted_basic(&mut out, BasicFormattedCaptureRange::Visible)
-    };
-    written.expect("a String writer never fails");
-    let mut dump = out.replace('\n', "\r\n");
-    let (row, col) = screen.cursor_position();
-    let bottom = screen.size().0.get() - 1;
-    if row < bottom {
-        dump.push_str(&format!("\x1b[{}A", bottom - row));
-    }
-    dump.push_str(&format!("\x1b[{}G", col + 1));
-    dump
 }
 
 #[cfg(test)]

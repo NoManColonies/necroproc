@@ -28,7 +28,7 @@ fn write_three_cycle_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: a\n\
              \x20   cmd: {poltergeist}\n\
@@ -61,7 +61,7 @@ fn cyclic_pair_pins_rises_reports_mark_and_renders_deduped() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: alpha\n\
              \x20   cmd: {poltergeist}\n\
@@ -244,7 +244,7 @@ fn interlocking_five_node_cycle_pins_and_unpins_without_deadlock() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: A3\n\
              \x20   cmd: {poltergeist}\n\
@@ -315,7 +315,7 @@ fn hot_added_cyclic_tree_relays_every_state_transition_on_sse_events() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: seed\n\
              \x20   cmd: {poltergeist}\n\
@@ -333,7 +333,7 @@ fn hot_added_cyclic_tree_relays_every_state_transition_on_sse_events() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: seed\n\
              \x20   cmd: {poltergeist}\n\
@@ -443,7 +443,7 @@ fn config_apply_inits_new_dep_and_re_inits_removed_dep_without_restart() {
         std::fs::write(
             &config,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
                  processes:\n\
                  \x20 - name: a\n\
                  \x20   cmd: {poltergeist}\n\
@@ -554,7 +554,7 @@ fn config_apply_drops_removed_cyclic_dep_and_re_adds_cyclic_edge_cleanly() {
         std::fs::write(
             &config,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
                  processes:\n\
                  \x20 - name: a\n\
                  \x20   cmd: {poltergeist}\n\
@@ -671,7 +671,7 @@ fn config_apply_attaching_and_detaching_a_crashed_dep_degrades_and_recovers_pare
         std::fs::write(
             &config,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
                  processes:\n\
                  \x20 - name: a\n\
                  \x20   cmd: {poltergeist}\n\

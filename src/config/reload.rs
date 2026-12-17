@@ -854,7 +854,7 @@ mod tests {
             socket: PathBuf::from("/tmp/necro122-cell.sock"),
             rows: std::num::NonZeroU16::new(24).expect("rows"),
             cols: std::num::NonZeroU16::new(80).expect("cols"),
-            scrollback: 1000,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         };
         ledger.store_applied(
             server,

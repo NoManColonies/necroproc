@@ -4,7 +4,7 @@ server:
   socket: ~/.necroproc/tape-recording.sock
   rows: 46
   cols: 98
-  scrollback: 1000
+  scrollback_capacity: 2MiB
 
 ui:
   glyphs: nerd-font
@@ -58,7 +58,8 @@ processes:
       - "5000"
       - --tcp-bind-blackout-for
       - "2000"
-    env_file: ./common.env            # process-level file
+    env_files: 
+      - ./common.env            # process-level file
     env: { REDIS_ARGS: "--save 60 1000" }   # process-level hardcoded
     pre_spawn:
       - cmd: sh
@@ -114,7 +115,8 @@ processes:
           - "3000"
           - "--http-healthcheck-blackout-for"
           - "2000"
-        env_file: ./apps/api/dev.env    # preset-level file
+        env_files: 
+          - ./apps/api/dev.env    # preset-level file
         env:                            # preset-level hardcoded — wins over all below
           PORT: "8079"
           LOG_TEMPLATE: "GET ${CONF_HTTP_ROUTE}"

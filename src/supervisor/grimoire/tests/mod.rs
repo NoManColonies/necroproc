@@ -59,7 +59,7 @@ fn grimoire_from_yaml(yaml: &str) -> Grimoire {
         socket: Path::new("/tmp/unused.sock").to_path_buf(),
         rows: NonZeroU16::new(24).unwrap(),
         cols: NonZeroU16::new(80).unwrap(),
-        scrollback: 1000,
+        scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     };
     Grimoire::from_resolved(&resolved, &server)
 }

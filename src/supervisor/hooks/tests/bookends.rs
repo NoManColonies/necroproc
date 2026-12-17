@@ -53,7 +53,7 @@ fn the_birth_gate_speaks_its_context_and_its_settle() {
         &daemon(&[]),
     )
     .expect("the gate passes");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("before-init #1: /bin/sh -c echo born="),
         "the start separator speaks the expanded argv: {screen}"
@@ -96,7 +96,7 @@ fn a_failing_gate_hook_is_the_birth_crash_shape() {
         }
         other => panic!("the hooks' own reason family, not {other:?}"),
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("before-init #1 failed (exit 7)"),
         "the failure speaks its separator: {screen}"
@@ -131,7 +131,7 @@ fn a_gate_timeout_group_kills_and_crashes_the_birth() {
         }
         other => panic!("the deadline is the gate's failure, not {other:?}"),
     }
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("before-init #1 failed (timeout after 300ms)"),
         "the timeout speaks its separator: {screen}"
@@ -151,7 +151,7 @@ fn an_empty_gate_array_costs_zero_work() {
         &daemon(&[]),
     )
     .expect("no hooks, no work");
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("before-init"),
         "an empty array speaks nothing: {screen:?}"
@@ -175,7 +175,7 @@ fn the_cleanup_walk_reads_the_selection_layers_and_warns_on_failure() {
     let meta = bare_meta();
     meta.selection.send_replace(Some(selected));
     run_post_cleanup(&ProcessName::new("hooked"), &meta, 4, &daemon(&[]), None);
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("post-cleanup #1 failed (exit 7)"),
         "the failure speaks its separator: {screen}"
@@ -211,7 +211,7 @@ fn a_cleanup_prep_failure_warns_one_banner_and_skips() {
     let meta = bare_meta();
     meta.selection.send_replace(Some(selected));
     run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("post-cleanup failed ("),
         "the prep failure warns one banner: {screen}"
@@ -228,7 +228,7 @@ fn a_cleanup_without_a_selection_is_quiet() {
     // the banish completes in silence.
     let meta = bare_meta();
     run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("post-cleanup"),
         "no selection, no walk: {screen:?}"
@@ -257,7 +257,7 @@ fn the_retiring_cleanup_walks_the_retiring_bodys_layers_not_the_selections() {
         &daemon(&[]),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("post-cleanup #1: /bin/sh -c echo era=") && screen.contains("era=old-body"),
         "the retiring body's layer feeds the walk, never the selection's: {screen}"
@@ -287,7 +287,7 @@ fn the_retiring_cleanup_stays_quiet_on_zero_work() {
         &daemon(&[]),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         !screen.contains("post-cleanup"),
         "no hooks, no retiring speech: {screen:?}"
@@ -325,7 +325,7 @@ fn an_abort_mode_cleanup_stops_the_hook_list_only() {
         bookend("echo survivor"),
     ])));
     run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("post-cleanup #1 failed (exit 7)"),
         "the failure banner lands before the consult: {screen}"
@@ -372,7 +372,7 @@ fn an_aborted_postmortem_leaves_the_cleanup_walk_whole() {
         None,
     );
     run_post_cleanup(&ProcessName::new("hooked"), &meta, 1, &daemon(&[]), None);
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem aborted (#1)"),
         "the postmortem abort spoke: {screen}"

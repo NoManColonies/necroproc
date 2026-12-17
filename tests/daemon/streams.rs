@@ -138,7 +138,7 @@ fn restart_streams_the_holds_cascade_from_validated_to_the_verdict() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; sleep 0.5; exit 1; fi\"]\n    check:\n      log:\n        pattern: wal-now\n        timeout: \"5s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; sleep 0.5; exit 1; fi\"]\n    check:\n      log:\n        pattern: wal-now\n        timeout: \"5s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
             socket.display()
         ),
     )
@@ -210,7 +210,7 @@ fn restart_streams_the_holds_gate_refusal_as_the_failure() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
             socket.display()
         ),
     )
@@ -284,7 +284,7 @@ fn restart_streams_the_banished_landing_as_the_failure() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: db\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: web\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, web-up, --stdout-every, 200]\n        depends_on: [db]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: db\n    presets:\n      - name: default\n        cmd: /bin/sh\n        args: [-c, \"sleep 30\"]\n        check:\n          log:\n            pattern: never-appears-anywhere\n            timeout: \"2s\"\n  - name: web\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, web-up, --stdout-every, 200]\n        depends_on: [db]\n",
             socket.display()
         ),
     )
@@ -453,7 +453,7 @@ fn revive_streams_the_batch_to_the_receipt() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; sleep 0.5; exit 1; fi\"]\n    check:\n      log:\n        pattern: wal-now\n        timeout: \"5s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [-c, \"if [ -e {marker_display} ]; then exec {poltergeist} --stdout-text wal-now --stdout-every 200; else touch {marker_display}; sleep 0.5; exit 1; fi\"]\n    check:\n      log:\n        pattern: wal-now\n        timeout: \"5s\"\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
             socket.display()
         ),
     )
@@ -563,7 +563,7 @@ fn the_glyph_lights_while_the_pin_walk_still_runs() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: slowdep\n    cmd: /bin/sh\n    args: [-c, \"sleep 0.5; echo dep-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dep-ready\n        timeout: 5s\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [slowdep]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: slowdep\n    cmd: /bin/sh\n    args: [-c, \"sleep 0.5; echo dep-ready; sleep 30\"]\n    check:\n      log:\n        pattern: dep-ready\n        timeout: 5s\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [slowdep]\n",
             socket.display()
         ),
     )

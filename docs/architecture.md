@@ -590,9 +590,11 @@ One `ProcessMetadata` per configured process. It holds:
 - `selection`: a `watch` channel of `Option<PresetName>` — which preset's
   instruction is live. `None` means unselected, not not-running.
 - `presets` plus the default-pin / default-dep preset names.
-- `screen`: an `Arc<Mutex<vt100::Parser>>` at the world's current geometry,
-  with scrollback. This is the process's stored screen truth — the source
-  for dumps, attach snapshots, and the TUI pane.
+- `screen`: a `screen::Screen` handle — one libghostty-vt terminal at
+  the world's current geometry with its scrollback budget, owned by one
+  thread a process and reached through a bounded request channel. This
+  is the process's stored screen truth — the source for dumps, attach
+  snapshots, and the TUI pane.
 - `output_tx`: a `broadcast` channel of raw output chunks. Every byte that
   enters the screen also fans out here.
 - `attempts`: the completed-attempt counter (restarts).
@@ -604,7 +606,8 @@ One `ProcessMetadata` per configured process. It holds:
   raising it resolves (reset on `banish()`), plus the dependee's ledger of
   held permits released on settled outcome or strictly after `banish()`.
 - The banner voice: `write_banner` speaks the dim separator line through
-  screen + fan-out under one lock hold — the line's middle token names the
+  screen + fan-out in one message to the screen's owning thread — the
+  line's middle token names the
   attempt's preset in brackets (`[development]` — the operator's own
   line), read from the same selection watchable every other
   consumer sees (the default-pin preset when nothing is selected);
@@ -867,13 +870,22 @@ who lost a dependency belong to the nodes themselves.
 
 ## The screen truth
 
-One vt100 parser per process is the single stored truth. The attempt's pump
-thread feeds it every child byte under one lock hold and fans the same bytes
-out to subscribers — a late subscriber gets a snapshot rendered from the
-screen, then live bytes, with no gap (the laws in
-[`laws.md`](laws.md) pin this). The supervisor speaks separator banners at
-the edges of an attempt — spawn, death, resize — through the same screen +
-fan-out, so a dump or an SSE follower sees the daemon's narration inline
+One libghostty-vt terminal per process is the single stored truth, owned
+by one thread (`src/screen/`): the binding's types never cross a thread,
+so the attempt's pump thread hands every child byte to the owner over a
+bounded channel — the owner parses it, then fans the same bytes out to
+subscribers, one message per chunk — and the hand-off is bounded: a
+screen that falls behind stalls the pump exactly where an inline parse
+would, so the child sees its PTY fill. A late subscriber gets a snapshot
+rendered from the screen, then live bytes, with no gap: the subscription
+is one message on the same queue, taken in order (the laws in
+[`laws.md`](laws.md) pin this). The scrollback is a BYTE budget
+(`scrollback_capacity`), never a line count — the engine prunes history a
+page at a time and re-wraps it at every resize, so the lines a budget
+holds move with the content and the width. The supervisor speaks
+separator banners at the edges of an attempt — spawn, death, resize —
+through the same screen + fan-out, so a dump or an SSE follower sees the
+daemon's narration inline
 with the child's own output. Screens are never reset on restart; the new
 attempt's spawn separator is the boundary. The continuous watch is the
 one mid-attempt voice: each landed degradation speaks `degraded` and each

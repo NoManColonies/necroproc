@@ -161,13 +161,7 @@ async fn the_dying_mark_runs_the_whole_death_path() {
     // The kill owned the ending, and the death banner speaks it
     // BELOW the attempt's raise banner — one continuous history.
     wait_for(|| {
-        let text = grimoire
-            .metadata(&name)
-            .expect("cataloged")
-            .screen
-            .lock()
-            .screen()
-            .contents();
+        let text = grimoire.metadata(&name).expect("cataloged").screen_text();
         match (
             text.find("spawn #1 (spawn)"),
             text.find("stopped #1 (unpin)"),

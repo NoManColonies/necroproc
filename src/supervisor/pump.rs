@@ -1,12 +1,19 @@
-//! The pump thread: one per spawn attempt, the screen's SOLE writer
-//! for that attempt. It reads the PTY master in blocking mode and, per
-//! chunk, takes the screen lock ONCE — `process()` + `broadcast.send()`
-//! under a single hold — so the SSE no-gaps
-//! subscription (lock → subscribe → snapshot → drain) can never see a chunk
-//! that is fed but not broadcast, or the reverse. Blocking I/O is
-//! deliberately confined to this thread: a bounded queue here would
-//! backpressure reads → the PTY buffer fills → the child blocks on writes;
-//! direct feed removes that stall.
+//! The pump thread: one per spawn attempt, the screen's writer for
+//! that attempt. It reads the PTY master in blocking mode and, per
+//! chunk, hands the bytes to the screen's owning thread
+//! (`crate::screen`) — ONE message carrying the chunk, which that
+//! thread parses and then broadcasts, in that order — so the SSE
+//! no-gaps subscription (a request on the same queue, taken in queue
+//! order) can never see a chunk that is fed but not broadcast, or the
+//! reverse.
+//!
+//! THE STALL LAW, KEPT ACROSS THE HAND-OFF: the hand-off is bounded.
+//! A screen that falls behind blocks this thread's send exactly where
+//! the inline parse used to slow it, so the child still sees its PTY
+//! buffer fill and blocks on writes — never an unbounded queue, never
+//! a dropped byte. A closed queue ends the feed like EOF. (Blocking
+//! I/O stays confined to this thread and the screen's own; nothing
+//! here touches the runtime.)
 
 use std::io::Read;
 use std::sync::Arc;
@@ -14,7 +21,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use crate::entity::AttemptPump;
-use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 
@@ -53,15 +59,15 @@ fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
         match reader.read(&mut buf) {
             Ok(0) => break, // EOF: the child (and every slave holder) is gone
             Ok(n) => {
-                let chunk = &buf[..n];
-                // ONE lock acquisition per chunk: feed + broadcast together
-                // A `Lagged` subscriber is fine — it rides the quiet
+                // One message per chunk: the owning thread parses it,
+                // then broadcasts it — same order, one queue. A
+                // `Lagged` subscriber is fine — it rides the quiet
                 // window (the ring pushes through, the body ends at
                 // true quiet) on either output route.
-                let mut screen = meta.screen.lock();
-                screen.process(chunk);
-                let _ = meta.output_tx.send(OutputChunk::from(chunk.to_vec()));
-                drop(screen);
+                if !meta.screen.feed(buf[..n].to_vec()) {
+                    // The screen is gone: the feed ends like EOF.
+                    break;
+                }
             }
             // EIO on the master = the pty's hangup form of EOF.
             Err(err) if err.raw_os_error() == Some(libc::EIO) => break,
@@ -152,13 +158,14 @@ mod tests {
             },
         );
         let meta = Arc::new(ProcessMetadata::new(
+            &ProcessName::new(NAME),
             presets,
             PresetName::new("default"),
             PresetName::new("default"),
             false,
             std::num::NonZeroU16::new(24).unwrap(),
             std::num::NonZeroU16::new(80).unwrap(),
-            1000,
+            crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         ));
         // Subscribe BEFORE the pump exists: a broadcast with zero
         // subscribers drops its sends.
@@ -203,13 +210,7 @@ mod tests {
     fn the_feed_ends_when_the_child_dies() {
         let (meta, mut rx, pump) = pump_fixture("echo last words");
 
-        wait_for(|| {
-            meta.screen
-                .lock()
-                .screen()
-                .contents()
-                .contains("last words")
-        });
+        wait_for(|| meta.screen_text().contains("last words"));
         // The child is reaped; no slave holder remains (the fixture drops
         // `pair` exactly where production's raise() ends) — the master
         // read must EOF and the feed must end ON ITS OWN.
@@ -229,7 +230,7 @@ mod tests {
     fn pumped_chunks_land_on_the_screen_and_the_broadcast_in_order() {
         let (meta, mut rx, pump) = pump_fixture("echo hello; echo second");
 
-        wait_for(|| meta.screen.lock().screen().contents().contains("second"));
+        wait_for(|| meta.screen_text().contains("second"));
         pump.join_bounded(Duration::from_secs(3));
 
         // The broadcast carried the stream verbatim (raw PTY bytes —
@@ -248,7 +249,7 @@ mod tests {
         );
 
         // The screen processed the stream: both lines rendered.
-        let text = meta.screen.lock().screen().contents();
+        let text = meta.screen_text();
         assert!(text.contains("hello"), "{text}");
         assert!(text.contains("second"), "{text}");
     }
@@ -257,7 +258,7 @@ mod tests {
     fn the_screen_processes_ansi_the_broadcast_carries_it_raw() {
         let (meta, mut rx, pump) = pump_fixture("printf '\\033[31mred\\033[0m plain\\n'");
 
-        wait_for(|| meta.screen.lock().screen().contents().contains("plain"));
+        wait_for(|| meta.screen_text().contains("plain"));
         pump.join_bounded(Duration::from_secs(3));
 
         // Broadcast: raw escape sequence, untouched; screen: the ANSI was
@@ -271,7 +272,7 @@ mod tests {
             streamed.starts_with(b"\x1b[31mred\x1b[0m plain"),
             "{streamed:?}"
         );
-        let text = meta.screen.lock().screen().contents();
+        let text = meta.screen_text();
         assert!(text.contains("red"), "{text}");
         assert!(!text.contains("\x1b["), "escapes must not render: {text}");
     }

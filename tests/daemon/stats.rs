@@ -25,7 +25,7 @@ fn write_stats_config(
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: scribe\n    cmd: {poltergeist}\n    args: [--disk-write-file, {}, --disk-write-every, 100]\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--crash-after, 1]\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: scribe\n    cmd: {poltergeist}\n    args: [--disk-write-file, {}, --disk-write-every, 100]\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--crash-after, 1]\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200]\n",
             socket.display(),
             spool.display()
         ),

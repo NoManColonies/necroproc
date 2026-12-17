@@ -36,7 +36,7 @@ server:
   socket: ~/.necroproc/daemon.sock
   rows: 24
   cols: 80
-  scrollback: 1000
+  scrollback_capacity: 2MiB
 
 processes:
   # Shorthand: no explicit presets => implicit "default" preset.
@@ -78,7 +78,11 @@ fn parses_the_shape_from_the_plan() {
     );
     assert_eq!(server.rows, Some(24));
     assert_eq!(server.cols, Some(80));
-    assert_eq!(server.scrollback, Some(1000));
+    assert_eq!(server.scrollback_capacity, Some(2 * 1024 * 1024));
+    assert_eq!(
+        server.scrollback, None,
+        "the old key is a tombstone — the example no longer speaks it"
+    );
 
     let [redis, api] = config.processes.as_slice() else {
         panic!("expected exactly two processes");

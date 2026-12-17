@@ -557,7 +557,7 @@ fn the_pinned_dependency_roots_beside_its_parent() {
 /// BOTH halves overflow their glass at 24×80.
 fn write_overflow_config(dir: &std::path::Path, socket: &std::path::Path) -> std::path::PathBuf {
     let mut yaml = format!(
-        "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n",
+        "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n",
         socket.display()
     );
     for index in 1..=30 {
@@ -823,7 +823,7 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: app\n\
              \x20   cmd: /bin/sh\n\

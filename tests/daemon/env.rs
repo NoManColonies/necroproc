@@ -30,7 +30,7 @@ fn an_expanded_cwd_and_env_file_land_in_the_child() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env_files: [$CONF/app.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: expanded\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - heartbeating\n      - --stdout-every\n      - \"200\"\n    cwd: $BASE/dir\n    env_files: [$CONF/app.env]\n",
             socket.display()
         ),
     )
@@ -101,7 +101,7 @@ fn a_relative_env_file_resolves_under_the_declared_cwd() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: cwdanchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: ./work\n    env_files: [./.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: cwdanchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: ./work\n    env_files: [./.env]\n",
             socket.display()
         ),
     )
@@ -174,7 +174,7 @@ fn a_missing_variable_refuses_the_attempt_and_the_daemon_stays_up() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: refused\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $NECRO9_MISSING_VAR/dir\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, still-fine, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: refused\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $NECRO9_MISSING_VAR/dir\n  - name: healthy\n    cmd: {poltergeist}\n    args: [--stdout-text, still-fine, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -268,7 +268,7 @@ fn a_preset_env_feeds_its_own_instruction() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        cwd: .\n        env_files: [./dev.env]\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: development\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args:\n          - --stdout-text\n          - \"$PRESET_RESPONSE :: $PRESET_FROM_FILE :: $PRESET_SHARED :: $PRESET_GHI\"\n          - --stdout-every\n          - \"200\"\n        cwd: .\n        env_files: [./dev.env]\n        env:\n          PRESET_RESPONSE: \"GET /v1/wraiths 200\"\n          PRESET_SHARED: from-preset-map\n          PRESET_ABC: \"123\"\n          PRESET_DEF: \"$PRESET_ABC/456\"\n          PRESET_GHI: \"$PRESET_DEF/789\"\n",
             socket.display()
         ),
     )
@@ -313,7 +313,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./feeder.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./feeder.env]\n",
             socket.display()
         ),
     )
@@ -375,7 +375,7 @@ fn an_unselected_preset_env_file_edit_does_nothing_until_a_swap() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./prod.env]\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./staging.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: split\n    default_pin_preset: prod\n    presets:\n      - name: prod\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./prod.env]\n      - name: staging\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        cwd: .\n        env_files: [./staging.env]\n",
             socket.display()
         ),
     )
@@ -441,7 +441,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_files: [./tempo.env]\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_files: [./tempo.env]\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )
@@ -529,7 +529,7 @@ fn rapid_env_file_edits_land_one_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./storm.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: storm\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./storm.env]\n",
             socket.display()
         ),
     )
@@ -578,7 +578,7 @@ fn a_deleted_env_file_surfaces_only_at_the_next_raise() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./gone.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: fragile\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./gone.env]\n",
             socket.display()
         ),
     )
@@ -657,7 +657,7 @@ fn an_apply_moving_a_resolved_env_file_path_moves_the_watch_with_it() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mover\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_files: [$ENV_BASE/live.env]\n    env:\n      ENV_BASE: {}\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mover\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n        env_files: [$ENV_BASE/live.env]\n    env:\n      ENV_BASE: {}\n",
             socket.display(),
             dir1.display()
         ),
@@ -770,7 +770,7 @@ fn the_child_s_pwd_names_its_effective_cwd() {
     std::fs::write(
         &root_config,
         format!(
-            "includes:\n  - ./configs/example.yaml\n\nserver:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback: 1000\n",
+            "includes:\n  - ./configs/example.yaml\n\nserver:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback_capacity: 2MiB\n",
             socket.display()
         ),
     )
@@ -839,7 +839,7 @@ fn the_daemon_s_directory_never_reaches_a_child() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback: 1000\n\nprocesses:\n  - name: drifter121\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - drifting\n      - --stdout-every\n      - \"200\"\n    env_files: [./drifter.env]\n    watchs: [./drifter-watch]\n    postmortem:\n      - cmd: {poltergeist}\n        args: [--print-cwd, --stdout-text, hook-cwd-proved, --exit-after, \"1\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: drifter121\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - drifting\n      - --stdout-every\n      - \"200\"\n    env_files: [./drifter.env]\n    watchs: [./drifter-watch]\n    postmortem:\n      - cmd: {poltergeist}\n        args: [--print-cwd, --stdout-text, hook-cwd-proved, --exit-after, \"1\"]\n",
             socket.display()
         ),
     )
@@ -937,7 +937,7 @@ fn the_law_end_to_end() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: lawchain\n    cmd: {poltergeist}\n    args:\n      - --stdout-text\n      - \"$CHAIN\"\n      - --stdout-every\n      - \"200\"\n    cwd: ./work\n    env_files: [./base.env, ./app.env]\n    env:\n      CHAIN: \"$FROM_APP/joined\"\n  - name: cutref\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $APP_DIR/run\n    env:\n      APP_DIR: ./work\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: lawchain\n    cmd: {poltergeist}\n    args:\n      - --stdout-text\n      - \"$CHAIN\"\n      - --stdout-every\n      - \"200\"\n    cwd: ./work\n    env_files: [./base.env, ./app.env]\n    env:\n      CHAIN: \"$FROM_APP/joined\"\n  - name: cutref\n    cmd: {poltergeist}\n    args: [--stdout-text, never-lands]\n    cwd: $APP_DIR/run\n    env:\n      APP_DIR: ./work\n",
             socket.display()
         ),
     )

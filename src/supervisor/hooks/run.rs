@@ -184,7 +184,7 @@ pub(super) fn postmortem_prep(
 /// beside a live stream — each read chunk is line-assembled (emit on
 /// `\n`, hold the tail) and every complete line speaks through
 /// `write_output` AS IT ARRIVES, straight from the drain thread (the
-/// screen lock arbitrates against the sibling drain — chunk-arrival
+/// screen's owning thread takes the drains in queue order — chunk-arrival
 /// order between the channels, per-channel order preserved, exactly
 /// what a terminal's merged stream is); the flush at EOF feeds the
 /// held tail (the trailing-ensure lands the partial last line). The

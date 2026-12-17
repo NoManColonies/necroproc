@@ -37,14 +37,16 @@ a side effect of unrelated work.
 A process's screen has exactly one writer at any moment: the attempt's pump
 thread (child bytes), or the supervisor's voice (separator banners) — and
 the supervisor only speaks when no pump is running (before the pump starts,
-or after it is joined). Every write takes the same screen lock. This is why
+or after it is joined). Every write is one message on the screen's
+owning thread, taken in order. This is why
 banners never interleave with child bytes and why the screen + fan-out
 always agree.
 
 ## The no-gaps law
 
-Every byte that enters a screen also fans out to subscribers, under the same
-lock hold. A subscriber that arrives late gets a snapshot rendered from the
+Every byte that enters a screen also fans out to subscribers: the
+screen's owning thread parses a chunk, then broadcasts it — one message.
+A subscriber that arrives late gets a snapshot rendered from the
 screen, then the live feed — with no gap between the two, because the
 snapshot is the screen's own state and the feed has been accumulating in it
 all along. There are no protocol changes for banners or separators: they

@@ -28,7 +28,7 @@ pub(super) fn drive_resize(grimoire: &Grimoire, name: &ProcessName, meta: &Arc<P
 /// walk, now a drive of the watchdog.
 /// The geometry application, shared by the drive (the living handle's
 /// serialized path) and the unborn verb (the seatless node's inline
-/// path — parser only, the pty comes at the raise).
+/// path — screen only, the pty comes at the raise).
 pub(crate) fn apply_geometry(
     grimoire: &Grimoire,
     name: &ProcessName,
@@ -42,11 +42,13 @@ pub(crate) fn apply_geometry(
         return;
     };
     // THE comparison — the separator's own write rule, at the apply
-    // site: the process's live grid is what "stored" means.
-    if meta.screen.lock().screen().size() == (rows, cols) {
+    // site: the process's live grid is what "stored" means. The
+    // screen's owning thread answers (a sync query: the drive waits for
+    // the changed-or-not answer before it pokes a PTY); an unchanged
+    // geometry is silent there, exactly as the comparison was.
+    if !meta.resize_screen(rows, cols) {
         return;
     }
-    meta.resize_screen(rows, cols);
     // The live child: only a live attempt has a master to resize.
     let mut applied = false;
     if let Some(handle) = grimoire.handle(name)

@@ -411,6 +411,7 @@ impl Grimoire {
                 continue;
             }
             let fresh_meta = Arc::new(ProcessMetadata::new(
+                name,
                 node.presets.clone().into_iter().collect(),
                 node.default_pin_preset.clone(),
                 node.default_dep_preset.clone(),
@@ -419,8 +420,9 @@ impl Grimoire {
                     .expect("the boot geometry's rows are non-zero"),
                 std::num::NonZeroU16::new(self.boot_geometry.cols)
                     .expect("the boot geometry's cols are non-zero"),
-                usize::try_from(self.boot_geometry.scrollback)
-                    .expect("u32 scrollback fits usize on every unix target"),
+                // The capacity the daemon booted with — the budget is
+                // boot-fixed (a config apply moves bodies, not screens).
+                self.boot_geometry.scrollback_capacity,
             ));
             fresh_meta.set_cyclic(marks.remove(name).unwrap_or_default());
             let raced = self

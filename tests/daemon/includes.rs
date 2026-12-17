@@ -20,7 +20,7 @@ fn split_world(tag: &str) -> (TempDir, PathBuf, PathBuf, PathBuf) {
     std::fs::write(
         &root,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nincludes: [db.yaml]\n\nprocesses:\n  - name: web\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, web-up, --stdout-every, 200]\n        depends_on: [db]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nincludes: [db.yaml]\n\nprocesses:\n  - name: web\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, web-up, --stdout-every, 200]\n        depends_on: [db]\n",
             socket.display()
         ),
     )
@@ -92,7 +92,7 @@ fn the_visibility_refusal_surfaces_through_verify() {
     std::fs::write(
         &root,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nincludes: [hermit.yaml, other.yaml]\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nincludes: [hermit.yaml, other.yaml]\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -140,7 +140,7 @@ fn the_visibility_refusal_surfaces_through_verify() {
     std::fs::write(
         &root,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nincludes: [hermit.yaml, other.yaml]\n\nprocesses:\n  - name: front-door\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, front-up, --stdout-every, 200]\n        depends_on: [hermit, stranger]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nincludes: [hermit.yaml, other.yaml]\n\nprocesses:\n  - name: front-door\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, front-up, --stdout-every, 200]\n        depends_on: [hermit, stranger]\n",
             socket.display()
         ),
     )

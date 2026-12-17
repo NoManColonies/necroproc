@@ -235,14 +235,14 @@ impl Grimoire {
         let mut metadata = HashMap::new();
         for (name, node) in &resolved.processes {
             let meta = Arc::new(ProcessMetadata::new(
+                name,
                 node.presets.clone().into_iter().collect(),
                 node.default_pin_preset.clone(),
                 node.default_dep_preset.clone(),
                 node.implicit_default,
                 server.rows,
                 server.cols,
-                usize::try_from(server.scrollback)
-                    .expect("u32 scrollback fits usize on every unix target"),
+                server.scrollback_capacity,
             ));
             meta.set_cyclic(marks.remove(name).unwrap_or_default());
             metadata.insert(name.clone(), meta);
@@ -255,7 +255,7 @@ impl Grimoire {
             boot_geometry: ScreenGeometry {
                 rows: server.rows.get(),
                 cols: server.cols.get(),
-                scrollback: server.scrollback,
+                scrollback_capacity: server.scrollback_capacity,
             },
             watchdogs: Mutex::new(HashMap::new()),
             progress: Mutex::new(HashMap::new()),
@@ -376,13 +376,14 @@ impl Grimoire {
 
     /// The resize verb's whole body: write the named process's geometry
     /// watchable, then send the `Resize` command into its watchdog — the
-    /// drive does the rest: the screen truth (`set_size` + the boundary
-    /// banner through both mouths), the live PTY re-winsize + SIGWINCH,
-    /// and the `Resized` broadcast. The verb reads the stored value to
-    /// answer the receipt's truth: `true` iff the stored geometry
-    /// actually changed — an unchanged write answers an empty `resized`
-    /// and the drive's own comparison (the separator's dedup rule) fires
-    /// nothing at all.
+    /// drive does the rest: the screen truth (the engine's resize + the
+    /// boundary banner through both mouths), the live PTY re-winsize +
+    /// SIGWINCH, and the `Resized` broadcast. The verb reads the stored
+    /// value to answer the receipt's truth: `true` iff the stored
+    /// geometry actually changed — an unchanged write answers an empty
+    /// `resized` and the drive's own comparison (the separator's dedup
+    /// rule) fires nothing at all. The scrollback capacity rides
+    /// untouched: a resize moves the geometry, never the budget.
     pub fn resize_one(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) -> bool {
         let Some(meta) = self.metadata.read().get(name).cloned() else {
             return false;
@@ -392,7 +393,7 @@ impl Grimoire {
         meta.geometry.send_replace(ScreenGeometry {
             rows: rows.get(),
             cols: cols.get(),
-            scrollback: stored.scrollback,
+            scrollback_capacity: stored.scrollback_capacity,
         });
         // The command: fire-and-forget — the drive serializes behind
         // whatever raise/kill it is walking and applies the fact after.
@@ -401,7 +402,7 @@ impl Grimoire {
         } else {
             // THE UNBORN: no watchdog — no handle, no pty, nothing to
             // serialize behind. The fact is stored (the raise creates
-            // the pty at it) and the PARSER takes the size now; the
+            // the pty at it) and the SCREEN takes the size now; the
             // broadcast rides so clients' parsers follow.
             watcher::apply_geometry(self, name, &meta, &meta.geometry.borrow());
         }

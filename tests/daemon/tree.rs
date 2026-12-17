@@ -40,7 +40,7 @@ fn tail_history_replay_appends_live_bytes_below_the_history() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: wal\n    cmd: /bin/sh\n    args: ['-c', 'i=0; while [ $$i -lt 30 ]; do echo \"wal flush ok $$i\"; i=$((i+1)); done; sleep 2; echo \"wal late line\"; sleep 60']\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: wal\n    cmd: /bin/sh\n    args: ['-c', 'i=0; while [ $$i -lt 30 ]; do echo \"wal flush ok $$i\"; i=$((i+1)); done; sleep 2; echo \"wal late line\"; sleep 60']\n",
             socket.display()
         ),
     )
@@ -96,7 +96,7 @@ fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, 500]\n  - name: web\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [postgres]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, 500]\n  - name: web\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [postgres]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )
@@ -450,7 +450,7 @@ fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: doomed\n    cmd: {poltergeist}\n    args: [--stdout-text, doomed-up, --stdout-every, 500]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"sleep 1; exit 7\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: doomed\n    cmd: {poltergeist}\n    args: [--stdout-text, doomed-up, --stdout-every, 500]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"sleep 1; exit 7\"]\n",
             socket.display()
         ),
     )

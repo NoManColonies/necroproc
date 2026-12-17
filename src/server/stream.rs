@@ -61,10 +61,10 @@ pub(super) async fn stream_output(
 ) -> Result<Response, ApiError> {
     let meta = lookup(&grimoire, &name)?;
     let (rx, snapshot) = if query.history.unwrap_or(false) {
-        let (rx, snapshot) = super::sse::subscribe_and_snapshot(&meta);
+        let (rx, snapshot) = super::sse::subscribe_and_snapshot(&meta).await;
         (rx, Some(snapshot))
     } else {
-        // No history: no screen lock, no render — the live chunks alone.
+        // No history: no render, no query — the live chunks alone.
         (meta.output_tx.subscribe(), None)
     };
     let body = Body::from_stream(OutputTapeStream {
@@ -141,8 +141,8 @@ impl QuietWindow {
 pub struct OutputTapeStream {
     inner: BroadcastStream<OutputChunk>,
     /// `Some` until the first poll yields it (snapshot-before-subscribe,
-    /// rendered under the lock by `subscribe_and_snapshot`); `None` on
-    /// the live-only posture.
+    /// rendered on the screen's owning thread by `subscribe_and_snapshot`);
+    /// `None` on the live-only posture.
     snapshot: Option<String>,
     /// The goodbye watch: `true` ends the body (clean EOF for the
     /// client).

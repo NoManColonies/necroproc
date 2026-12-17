@@ -105,7 +105,7 @@ fn prepare(
         config = %path.display(),
         socket = %server.socket.display(),
         screen = format!("{}×{}", server.rows.get(), server.cols.get()),
-        scrollback = server.scrollback,
+        scrollback_capacity = %crate::entity::bytes::humanize(server.scrollback_capacity),
         processes = resolved.processes.len(),
         "daemon starting"
     );

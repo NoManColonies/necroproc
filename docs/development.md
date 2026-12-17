@@ -299,9 +299,9 @@ daemons would poison each other's deltas.
   geometry, one `RUSAGE_SELF` delta per whole-tape pass after a warm
   quarter; the same run line prints its table. Only the engines' speeds
   ride the ignored test — the tapes' shapes, the per-MiB arithmetic and
-  what each engine keeps as history (vt100 the configured lines;
-  libghostty-vt never more, its line limit enforced a page at a time)
-  are un-ignored pins in the battery.
+  what each engine keeps as history (vt100 the old daemon's thousand
+  lines, the reference; libghostty-vt the daemon's byte budget, pruned
+  a page at a time) are un-ignored pins in the battery.
 
 ## Debugging idioms
 

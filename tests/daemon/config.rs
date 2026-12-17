@@ -468,7 +468,7 @@ fn deprecation_world(tag: &str, name: &str) -> (TempDir, PathBuf, PathBuf) {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: {name}\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /usr/bin/true\n        stdout_as_env_bequest: true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: {name}\n    cmd: /bin/true\n    pre_spawn:\n      - cmd: /usr/bin/true\n        stdout_as_env_bequest: true\n",
             socket.display()
         ),
     )
@@ -559,6 +559,80 @@ fn the_daemon_boot_warns_each_deprecation_once() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// THE TOMBSTONE'S ROW (127.2): a `[server] scrollback:` line — the
+/// old line count, which the engine cannot promise — is a sighting at
+/// its own address, `server`, on both faces of `config verify`,
+/// teaching the byte budget; and the file still boots: deprecated is
+/// a posture, not a refusal, the old key sets nothing, and the boot
+/// warns the row once.
+#[test]
+fn config_verify_renders_the_scrollback_tombstone_on_both_faces() {
+    let dir = temp_e2e_dir("necro127-tombstone-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the legacy config");
+
+    // THE NO-DAEMON FACE: the row renders, the verdict is clean.
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        stdout.contains("`scrollback` is deprecated"),
+        "the row speaks: {stdout}"
+    );
+    assert!(
+        stdout.contains("write `scrollback_capacity:`"),
+        "the row teaches the budget: {stdout}"
+    );
+    assert_eq!(
+        stdout.matches("is deprecated").count(),
+        1,
+        "one sighting, one line: {stdout}"
+    );
+    assert!(stdout.contains("config ok — nothing pending"), "{stdout}");
+
+    // THE WITH-DAEMON FACE: an old file still boots, the old key sets
+    // nothing (the budget is the default), and the same row renders.
+    let mark = std::fs::read(daemon_stdout_log()).unwrap_or_default().len();
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the old file boots");
+    let (_, body) = get(&socket, "/screen");
+    let geometry: serde_json::Value = serde_json::from_str(&body).expect("the geometry parses");
+    assert_eq!(
+        geometry["scrollback_capacity"],
+        serde_json::json!(2 * 1024 * 1024),
+        "the tombstone sets nothing — the default stands: {body}"
+    );
+    let boot = std::fs::read(daemon_stdout_log())
+        .unwrap_or_default()
+        .split_at(mark)
+        .1
+        .to_vec();
+    let boot = String::from_utf8_lossy(&boot).into_owned();
+    assert!(
+        boot.contains("`scrollback` is deprecated"),
+        "the boot warns the row: {boot}"
+    );
+    let output = run_config_verb(&dir, &config, &["verify"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(stdout.contains("`scrollback` is deprecated"), "{stdout}");
+    assert_eq!(stdout.matches("is deprecated").count(), 1, "{stdout}");
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
 /// The cwd-warning fixture: `deprecation_world`'s shape — a bootable
 /// catalog whose instructions speak the ABSENCE. One process without
 /// `cwd` (the implicit default judged on the process), one with two
@@ -575,7 +649,7 @@ fn cwdless_world(tag: &str, base: &str) -> (TempDir, PathBuf, PathBuf) {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: {base}-lone\n    cmd: /bin/true\n  - name: {base}-shifty\n    presets:\n      - name: {base}-anchored\n        cmd: /bin/true\n        cwd: .\n      - name: {base}-inherited\n        cmd: /bin/true\n  - name: {base}-null\n    cmd: /bin/true\n    cwd: ~\n  - name: {base}-quoted\n    cmd: /bin/true\n    cwd: \"~\"\n  - name: {base}-var\n    cmd: /bin/true\n    cwd: $HOME\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: {base}-lone\n    cmd: /bin/true\n  - name: {base}-shifty\n    presets:\n      - name: {base}-anchored\n        cmd: /bin/true\n        cwd: .\n      - name: {base}-inherited\n        cmd: /bin/true\n  - name: {base}-null\n    cmd: /bin/true\n    cwd: ~\n  - name: {base}-quoted\n    cmd: /bin/true\n    cwd: \"~\"\n  - name: {base}-var\n    cmd: /bin/true\n    cwd: $HOME\n",
             socket.display()
         ),
     )

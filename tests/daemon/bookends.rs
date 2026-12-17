@@ -22,7 +22,7 @@ fn an_apply_re_speaks_a_changed_init_and_an_unchanged_one_stays_silent() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-o''ne\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-o''ne\"]\n",
             socket.display()
         ),
     )
@@ -47,7 +47,7 @@ fn an_apply_re_speaks_a_changed_init_and_an_unchanged_one_stays_silent() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-t''wo\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-t''wo\"]\n",
             socket.display()
         ),
     )
@@ -77,7 +77,7 @@ fn an_apply_re_speaks_a_changed_init_and_an_unchanged_one_stays_silent() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-3, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-t''wo\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-3, --stdout-every, \"200\"]\n    before_init:\n      - cmd: /bin/sh\n        args: [-c, \"echo born-t''wo\"]\n",
             socket.display()
         ),
     )
@@ -119,7 +119,7 @@ fn the_syncs_removal_face_speaks_the_cleanup_and_its_restart_face_stays_silent()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n    post_cleanup:\n      - cmd: /bin/sh\n        args: [-c, \"touch {}\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n    post_cleanup:\n      - cmd: /bin/sh\n        args: [-c, \"touch {}\"]\n",
             socket.display(),
             marker.display()
         ),
@@ -139,7 +139,7 @@ fn the_syncs_removal_face_speaks_the_cleanup_and_its_restart_face_stays_silent()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n    post_cleanup:\n      - cmd: /bin/sh\n        args: [-c, \"touch {}\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n    post_cleanup:\n      - cmd: /bin/sh\n        args: [-c, \"touch {}\"]\n",
             socket.display(),
             marker.display()
         ),
@@ -160,7 +160,7 @@ fn the_syncs_removal_face_speaks_the_cleanup_and_its_restart_face_stays_silent()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -197,7 +197,7 @@ fn a_preset_swap_walks_the_retiring_cleanup_then_the_new_birth() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    default_pin_preset: first\n    presets:\n      - name: first\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-firs''t\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-firs''t\"]\n      - name: second\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-seco''nd\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-seco''nd\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    default_pin_preset: first\n    presets:\n      - name: first\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-1, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-firs''t\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-firs''t\"]\n      - name: second\n        cmd: {poltergeist}\n        args: [--stdout-text, verse-2, --stdout-every, \"200\"]\n        before_init:\n          - cmd: /bin/sh\n            args: [-c, \"echo born-seco''nd\"]\n        post_cleanup:\n          - cmd: /bin/sh\n            args: [-c, \"echo swept-seco''nd\"]\n",
             socket.display()
         ),
     )

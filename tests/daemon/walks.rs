@@ -23,7 +23,7 @@ fn pin_raises_a_process_and_the_lifecycle_runs_end_to_end() {
     std::fs::write(
         &config_path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: haunt\n    cmd: {}\n    args: [--stdout-text, boo, --stdout-every, 100, --exit-after, 3]\n    cwd: {}\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: haunt\n    cmd: {}\n    args: [--stdout-text, boo, --stdout-every, 100, --exit-after, 3]\n    cwd: {}\n",
             socket.display(),
             env!("CARGO_BIN_EXE_poltergeist"),
             dir.display()
@@ -221,7 +221,7 @@ fn the_closure_rises_in_parallel_and_never_shows_idle() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [dep-a, dep-b, dep-c]\n{}{}{}",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-up, --stdout-every, 200]\n    depends_on: [dep-a, dep-b, dep-c]\n{}{}{}",
             socket.display(),
             dep("dep-a", "a-up"),
             dep("dep-b", "b-up"),
@@ -297,7 +297,7 @@ fn a_pin_over_a_dep_that_fell_succeeds_into_the_hold() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: broken\n    cmd: /nonexistent/definitely-missing\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [broken]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: broken\n    cmd: /nonexistent/definitely-missing\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [broken]\n",
             socket.display()
         ),
     )
@@ -576,7 +576,7 @@ fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo b-verse; sleep 60\"]\n    stop_timeout: \"1s\"\n  - name: dep-c\n    cmd: {poltergeist}\n    args: [--stdout-text, c-verse, --stdout-every, 200]\n  - name: svc\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [dep-b, dep-c]\n      - name: bare\n        cmd: {poltergeist}\n        args: [--stdout-text, bare-verse, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo b-verse; sleep 60\"]\n    stop_timeout: \"1s\"\n  - name: dep-c\n    cmd: {poltergeist}\n    args: [--stdout-text, c-verse, --stdout-every, 200]\n  - name: svc\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [dep-b, dep-c]\n      - name: bare\n        cmd: {poltergeist}\n        args: [--stdout-text, bare-verse, --stdout-every, 200]\n",
             socket.display()
         ),
     )

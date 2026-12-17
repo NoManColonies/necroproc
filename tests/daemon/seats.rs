@@ -77,7 +77,7 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
     std::fs::write(
         &bare,
         format!(
-            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket_a.display()
         ),
     )
@@ -100,7 +100,7 @@ fn the_launchers_flags_fill_the_unconfigured_ladder() {
     std::fs::write(
         &half,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket_b.display()
         ),
     )
@@ -133,7 +133,7 @@ fn the_auto_execer_scans_its_terminal_into_the_flags() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -200,7 +200,7 @@ fn a_bare_daemon_ignores_its_own_terminal() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -262,7 +262,7 @@ fn the_resize_seat_drives_the_children_and_a_new_summon_inherits() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200]\n  - name: hermit\n    cmd: {poltergeist}\n    args: [--stdout-text, hermit-verse, --stdout-every, 200, --winsize-at-boot]\n",
             socket.display()
         ),
@@ -631,7 +631,7 @@ fn tail_claims_the_seat_and_its_window_drives_the_children() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n  - name: monk\n    cmd: {poltergeist}\n    args: [--stdout-text, monk-rune, --stdout-every, 200, --winsize-at-boot]\n",
             socket.display()
         ),

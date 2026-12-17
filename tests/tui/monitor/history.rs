@@ -182,7 +182,7 @@ fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: api\n\
              \x20   presets:\n\

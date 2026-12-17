@@ -25,7 +25,7 @@ fn the_stream_route_carries_a_live_process_raw() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: tapecast\n    cmd: {poltergeist}\n    args: [--stdout-text, banner124, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: tapecast\n    cmd: {poltergeist}\n    args: [--stdout-text, banner124, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -71,7 +71,7 @@ fn both_routes_carry_the_same_bytes() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: twincast\n    cmd: {poltergeist}\n    args: [--stdout-text, twin124-marker, --stdout-every, 300]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: twincast\n    cmd: {poltergeist}\n    args: [--stdout-text, twin124-marker, --stdout-every, 300]\n",
             socket.display()
         ),
     )
@@ -128,7 +128,7 @@ fn a_stream_follower_ends_when_the_daemon_shuts_down() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: lastcast\n    cmd: {poltergeist}\n    args: [--stdout-text, last124, --stdout-every, 300]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: lastcast\n    cmd: {poltergeist}\n    args: [--stdout-text, last124, --stdout-every, 300]\n",
             socket.display()
         ),
     )
@@ -337,7 +337,7 @@ fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 20000000; sleep 5; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 20000000; sleep 5; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
             socket.display()
         ),
     )

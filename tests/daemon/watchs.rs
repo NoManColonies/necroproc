@@ -26,7 +26,7 @@ fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: app\n    cmd: {poltergeist}\n    args: [--stdout-text, boot-verse, --stdout-every, \"200\"]\n    watchs: [./app.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: app\n    cmd: {poltergeist}\n    args: [--stdout-text, boot-verse, --stdout-every, \"200\"]\n    watchs: [./app.conf]\n",
             socket.display()
         ),
     )
@@ -81,7 +81,7 @@ fn an_unselected_preset_watchs_edit_does_nothing_until_a_swap() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: split\n    default_pin_preset: sel\n    presets:\n      - name: sel\n        cmd: {poltergeist}\n        args: [--stdout-text, sel-verse, --stdout-every, \"200\"]\n      - name: side\n        cmd: {poltergeist}\n        args: [--stdout-text, side-verse, --stdout-every, \"200\"]\n        watchs: [./side.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: split\n    default_pin_preset: sel\n    presets:\n      - name: sel\n        cmd: {poltergeist}\n        args: [--stdout-text, sel-verse, --stdout-every, \"200\"]\n      - name: side\n        cmd: {poltergeist}\n        args: [--stdout-text, side-verse, --stdout-every, \"200\"]\n        watchs: [./side.conf]\n",
             socket.display()
         ),
     )
@@ -156,7 +156,7 @@ fn a_watchs_field_edit_retargets_the_watcher_without_a_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: retarget\n    cmd: {poltergeist}\n    args: [--stdout-text, tgt-verse, --stdout-every, \"200\"]\n    watchs: [./old.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: retarget\n    cmd: {poltergeist}\n    args: [--stdout-text, tgt-verse, --stdout-every, \"200\"]\n    watchs: [./old.conf]\n",
             socket.display()
         ),
     )
@@ -235,7 +235,7 @@ fn a_preset_swap_retargets_the_watcher_to_the_new_selection() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: swapper\n    default_pin_preset: alpha\n    watchs: [./shared.conf]\n    presets:\n      - name: alpha\n        cmd: {poltergeist}\n        args: [--stdout-text, a-verse, --stdout-every, \"200\"]\n        watchs: [./a.conf]\n      - name: beta\n        cmd: {poltergeist}\n        args: [--stdout-text, b-verse, --stdout-every, \"200\"]\n        watchs: [./b.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: swapper\n    default_pin_preset: alpha\n    watchs: [./shared.conf]\n    presets:\n      - name: alpha\n        cmd: {poltergeist}\n        args: [--stdout-text, a-verse, --stdout-every, \"200\"]\n        watchs: [./a.conf]\n      - name: beta\n        cmd: {poltergeist}\n        args: [--stdout-text, b-verse, --stdout-every, \"200\"]\n        watchs: [./b.conf]\n",
             socket.display()
         ),
     )
@@ -313,7 +313,7 @@ fn a_watchs_path_expands_its_env_references_at_both_levels() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: expand\n    env:\n      PROC_VAR: {}\n    watchs: [$PROC_VAR/proc.conf]\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, exp-verse, --stdout-every, \"200\"]\n        env:\n          PRESET_VAR: {}\n        watchs: [$PRESET_VAR/preset.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: expand\n    env:\n      PROC_VAR: {}\n    watchs: [$PROC_VAR/proc.conf]\n    presets:\n      - name: only\n        cmd: {poltergeist}\n        args: [--stdout-text, exp-verse, --stdout-every, \"200\"]\n        env:\n          PRESET_VAR: {}\n        watchs: [$PRESET_VAR/preset.conf]\n",
             socket.display(),
             dir.display(),
             dir.display()
@@ -379,7 +379,7 @@ fn an_env_change_moving_a_resolved_watchs_path_retargets_through_the_apply() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: wmover\n    cmd: {poltergeist}\n    args: [--stdout-text, wm-verse, --stdout-every, \"200\"]\n    watchs: [$BASE/app.conf]\n    env:\n      BASE: {}\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: wmover\n    cmd: {poltergeist}\n    args: [--stdout-text, wm-verse, --stdout-every, \"200\"]\n    watchs: [$BASE/app.conf]\n    env:\n      BASE: {}\n",
             socket.display(),
             dir1.display()
         ),
@@ -495,7 +495,7 @@ fn a_watchs_directory_restarts_on_a_nested_edit() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: treewatch\n    watchs: [./proc.d, ./outside.conf]\n    presets:\n      - name: only\n        cwd: ./work\n        cmd: {poltergeist}\n        args: [--stdout-text, tree-verse, --stdout-every, \"200\"]\n        watchs: [./preset.d]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: treewatch\n    watchs: [./proc.d, ./outside.conf]\n    presets:\n      - name: only\n        cwd: ./work\n        cmd: {poltergeist}\n        args: [--stdout-text, tree-verse, --stdout-every, \"200\"]\n        watchs: [./preset.d]\n",
             socket.display()
         ),
     )
@@ -655,7 +655,7 @@ fn a_replaced_watchs_directory_is_rewatched() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: swaptree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, swap-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: swaptree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, swap-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
             socket.display()
         ),
     )
@@ -722,7 +722,7 @@ fn a_relative_directory_beside_the_config_watches_nothing_the_cwd_path_named() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: refusetree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, refuse-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: refusetree\n    cwd: ./work\n    cmd: {poltergeist}\n    args: [--stdout-text, refuse-verse, --stdout-every, \"200\"]\n    watchs: [./conf.d]\n",
             socket.display()
         ),
     )

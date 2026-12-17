@@ -23,7 +23,7 @@ fn restarting_is_visible_mid_walk_on_the_wire() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: stubborn\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: stubborn\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )

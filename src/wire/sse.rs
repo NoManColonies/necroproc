@@ -9,7 +9,7 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use crate::entity::OutputChunk;
 
 /// First event of every `/sse/output/{name}` subscription: the screen +
-/// scrollback snapshot (`contents_formatted()`), base64-encoded.
+/// scrollback snapshot (the screen module's dump), base64-encoded.
 pub const SNAPSHOT_EVENT: &str = "snapshot";
 
 /// Live PTY bytes after the snapshot, base64-encoded — the same byte stream

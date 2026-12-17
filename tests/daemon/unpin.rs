@@ -26,7 +26,7 @@ fn write_unpin_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              categories: [duo]\n\n\
              processes:\n\
              \x20 - name: alpha\n\
@@ -205,7 +205,7 @@ fn the_mid_swap_release_of_a_coholder_spares_the_swapping_root() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: db\n\
              \x20   default_pin_preset: clustered\n\

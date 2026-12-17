@@ -29,6 +29,7 @@ pub mod daemon;
 pub mod entity;
 pub mod error;
 pub mod rpc;
+pub mod screen;
 pub mod server;
 pub mod supervisor;
 pub mod tui;

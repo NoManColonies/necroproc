@@ -34,6 +34,7 @@ pub use normalize::ResolvedProcess;
 pub(crate) use normalize::cyclic_marks;
 pub use normalize::normalize;
 pub(crate) use normalize::resolve_path as anchor_path;
+pub use server_env::DEFAULT_SCROLLBACK_CAPACITY;
 pub use server_env::EffectiveServer;
 pub use server_env::ServerLayer;
 pub use server_env::apply_env_seed;
@@ -354,6 +355,26 @@ pub fn schema_json() -> String {
                 );
             }
         }
+        // THE TOMBSTONE (127.2): `scrollback` — a line count the engine
+        // cannot promise — still parses on `[server]` and sets nothing.
+        // The schema marks it deprecated with the registry row's own
+        // words (`deprecate::row`), so an editor flags an honest old
+        // key as deprecated, never as unknown, and the two surfaces
+        // cannot drift.
+        if let Some(def) = defs.get_mut("Server").and_then(|def| def.as_object_mut())
+            && let Some(props) = def
+                .get_mut("properties")
+                .and_then(|props| props.as_object_mut())
+        {
+            props.insert(
+                String::from("scrollback"),
+                serde_json::json!({
+                    "deprecated": true,
+                    "description": deprecate::row("scrollback")
+                        .expect("the scrollback tombstone carries its registry row"),
+                }),
+            );
+        }
     }
     let mut json =
         serde_json::to_string_pretty(&root).expect("JSON Schema serialization cannot fail");
@@ -483,7 +504,30 @@ pub struct Server {
     /// the launcher's `--default-parser-col` (the auto-summon passes its
     /// terminal's width) — or 80 with neither.
     pub cols: Option<u16>,
-    /// Scrollback lines kept per process screen. Defaults to 1000.
+    /// Scrollback history each process screen keeps — a BYTE budget.
+    /// Defaults to 2 MiB. A bare number is bytes (`2097152`); the
+    /// humanized spellings are `B`, `KiB`, `MiB`, `GiB`, exact case, no
+    /// spaces (`"2MiB"`, `"512KiB"`); zero keeps no scrollback at all.
+    /// A BUDGET, NOT A COUNT: the engine prunes history a whole page
+    /// at a time (about 400 KiB) and re-wraps it at every resize, so
+    /// the lines a budget holds move with the content and the width —
+    /// 2 MiB is a few thousand lines on an 80-column screen and about
+    /// a thousand on a 400-column one. A budget under two pages is
+    /// raised to two (800 KiB of plain output) — accepted, never
+    /// warned. A value that refuses fails the load, the field named.
+    #[serde(
+        default,
+        deserialize_with = "crate::entity::bytes::deserialize_opt",
+        serialize_with = "crate::entity::bytes::serialize_opt"
+    )]
+    #[schemars(schema_with = "crate::entity::bytes::schema_opt")]
+    pub scrollback_capacity: Option<u64>,
+    /// THE TOMBSTONE (127.2): the old `scrollback` key — a line count
+    /// the engine cannot promise — parses here and SETS NOTHING. The
+    /// section refuses unknown keys, so the field stays that an honest
+    /// old file still loads; the deprecation registry teaches the new
+    /// key at every sighting (the daemon's boot log, `config verify`).
+    /// `NECROPROC_SCROLLBACK` reads nothing either.
     pub scrollback: Option<u32>,
     /// THE SERVER LAYER (122) — the daemon-wide env files, the rung
     /// between the daemon's inherited environment and every process's

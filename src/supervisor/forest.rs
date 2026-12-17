@@ -298,13 +298,14 @@ mod tests {
             map.insert(
                 ProcessName::new(*name),
                 Arc::new(ProcessMetadata::new(
+                    &ProcessName::new(*name),
                     presets,
                     PresetName::new("default"),
                     PresetName::new("default"),
                     false,
                     NonZeroU16::new(24).unwrap(),
                     NonZeroU16::new(80).unwrap(),
-                    1000,
+                    crate::config::DEFAULT_SCROLLBACK_CAPACITY,
                 )),
             );
         }
@@ -355,13 +356,14 @@ mod tests {
             instruction("postgres", "tuned", &[]),
         );
         let postgres = Arc::new(ProcessMetadata::new(
+            &ProcessName::new("postgres"),
             presets,
             PresetName::new("default"),
             PresetName::new("default"),
             false,
             NonZeroU16::new(24).unwrap(),
             NonZeroU16::new(80).unwrap(),
-            1000,
+            crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         ));
         postgres
             .selection

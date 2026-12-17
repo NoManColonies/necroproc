@@ -33,7 +33,7 @@ use std::time::Instant;
 
 use crate::COLS;
 use crate::ROWS;
-use crate::SCROLLBACK;
+use crate::SCROLLBACK_CAPACITY;
 use crate::cpu_seconds;
 use necroproc::entity::PresetName;
 use necroproc::entity::ProcessName;
@@ -42,6 +42,7 @@ use necroproc::rpc::Client;
 use necroproc::wire::PinRequest;
 use necroproc::wire::PinResponse;
 use necroproc::wire::ProcessesSnapshot;
+use necroproc::wire::scrollback_lines;
 use necroproc::wire::sse::OUTPUT_EVENT;
 use necroproc::wire::sse::SNAPSHOT_EVENT;
 use necroproc::wire::sse::decode_output;
@@ -163,7 +164,7 @@ impl World {
         std::fs::write(
             &config,
             format!(
-                "server:\n  socket: {}\n  rows: {}\n  cols: {}\n  scrollback: {SCROLLBACK}\n\nprocesses:\n  - name: flood\n    cmd: /usr/bin/yes\n",
+                "server:\n  socket: {}\n  rows: {}\n  cols: {}\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: flood\n    cmd: /usr/bin/yes\n",
                 socket.display(),
                 ROWS.get(),
                 COLS.get()
@@ -231,7 +232,11 @@ async fn consume_old(socket: &Path, window: Duration) -> (f64, u64) {
     let client = Client::bind(socket).expect("bind the client");
     let route = "/sse/output/flood?history=true";
     let mut stream = client.sse(route).await.expect("subscribe the old route");
-    let mut parser = Parser::new(ROWS, COLS, SCROLLBACK);
+    let mut parser = Parser::new(
+        ROWS,
+        COLS,
+        scrollback_lines(SCROLLBACK_CAPACITY, COLS.get()),
+    );
     let started = Instant::now();
     let before = cpu_seconds(libc::RUSAGE_SELF);
     let mut bytes = 0u64;
@@ -262,7 +267,11 @@ async fn consume_old(socket: &Path, window: Duration) -> (f64, u64) {
 async fn consume_new(socket: &Path, route: &str, parse: bool, window: Duration) -> (f64, u64) {
     let client = Client::bind(socket).expect("bind the client");
     let mut body = client.octet(route).await.expect("open the tape");
-    let mut parser = Parser::new(ROWS, COLS, SCROLLBACK);
+    let mut parser = Parser::new(
+        ROWS,
+        COLS,
+        scrollback_lines(SCROLLBACK_CAPACITY, COLS.get()),
+    );
     let started = Instant::now();
     let before = cpu_seconds(libc::RUSAGE_SELF);
     let mut bytes = 0u64;

@@ -231,7 +231,7 @@ fn the_birth_law_survives_an_apply() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, birth-verse, --stdout-every, \"200\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"birth\\\"\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: mortal\n    cmd: {poltergeist}\n    args: [--stdout-text, birth-verse, --stdout-every, \"200\"]\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, \"echo requiem=\\\"birth\\\"\"]\n",
             socket.display()
         ),
     )
@@ -300,7 +300,7 @@ fn a_continuous_turnover_swaps_the_watch_in_place() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"10s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"10s\"\n",
             socket.display(),
             flip.display()
         ),
@@ -382,7 +382,7 @@ fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"300ms\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"300ms\"\n",
             socket.display(),
             flip.display()
         ),
@@ -454,7 +454,7 @@ fn a_removed_dep_releases_under_the_sole_holder_latch() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [solo, shared]\n  - name: root2\n    cmd: {poltergeist}\n    args: [--stdout-text, root2-verse, --stdout-every, \"200\"]\n    depends_on: [shared]\n  - name: solo\n    cmd: {poltergeist}\n    args: [--stdout-text, solo-verse, --stdout-every, \"200\"]\n  - name: shared\n    cmd: {poltergeist}\n    args: [--stdout-text, shared-verse, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: root\n    cmd: {poltergeist}\n    args: [--stdout-text, root-verse, --stdout-every, \"200\"]\n    depends_on: [solo, shared]\n  - name: root2\n    cmd: {poltergeist}\n    args: [--stdout-text, root2-verse, --stdout-every, \"200\"]\n    depends_on: [shared]\n  - name: solo\n    cmd: {poltergeist}\n    args: [--stdout-text, solo-verse, --stdout-every, \"200\"]\n  - name: shared\n    cmd: {poltergeist}\n    args: [--stdout-text, shared-verse, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -522,7 +522,7 @@ fn an_added_dep_is_raised_gated_or_claimed_live() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: dependent\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent-verse, --stdout-every, \"200\"]\n  - name: dependent2\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent2-verse, --stdout-every, \"200\"]\n  - name: latecomer\n    cmd: {poltergeist}\n    args: [--stdout-text, latecomer-verse, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dependent\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent-verse, --stdout-every, \"200\"]\n  - name: dependent2\n    cmd: {poltergeist}\n    args: [--stdout-text, dependent2-verse, --stdout-every, \"200\"]\n  - name: latecomer\n    cmd: {poltergeist}\n    args: [--stdout-text, latecomer-verse, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -592,7 +592,7 @@ fn an_unselected_preset_change_swaps_only() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, production-verse, --stdout-every, \"200\"]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, \"200\"]\n  - name: sidecar\n    cmd: {poltergeist}\n    args: [--stdout-text, sidecar-verse, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: service\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, production-verse, --stdout-every, \"200\"]\n      - name: debug\n        cmd: {poltergeist}\n        args: [--stdout-text, debug-verse, --stdout-every, \"200\"]\n  - name: sidecar\n    cmd: {poltergeist}\n    args: [--stdout-text, sidecar-verse, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -661,7 +661,7 @@ fn a_latch_check_change_is_sync_only_until_the_next_raise() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, heartbeat, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: heartbeat\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, heartbeat, --stdout-every, \"200\"]\n    check:\n      log:\n        pattern: heartbeat\n",
             socket.display()
         ),
     )
@@ -733,7 +733,7 @@ fn a_pre_spawn_change_walks_the_new_liturgy_at_the_next_raise() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, watchee-verse, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, 'echo pre=old']\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: watchee\n    cmd: {poltergeist}\n    args: [--stdout-text, watchee-verse, --stdout-every, \"200\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, 'echo pre=old']\n",
             socket.display()
         ),
     )
@@ -789,7 +789,7 @@ fn a_stop_timeout_change_is_sync_only_and_the_tempo_holds() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )

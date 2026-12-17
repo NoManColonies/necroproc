@@ -450,7 +450,7 @@ fn status_summons_the_daemon_when_none_answers() {
     std::fs::write(
         config_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -557,7 +557,7 @@ fn a_running_daemon_is_the_authority_over_a_broken_catalog() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -573,7 +573,7 @@ fn a_running_daemon_is_the_authority_over_a_broken_catalog() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: twice\n    cmd: /bin/true\n  - name: twice\n    cmd: /bin/true\n",
             socket.display()
         ),
     )
@@ -605,7 +605,7 @@ fn a_summon_that_dies_at_the_bind_fails_fast_with_the_death_line() {
     std::fs::write(
         config_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -702,7 +702,7 @@ fn racing_summons_stay_harmless() {
     std::fs::write(
         config_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -781,7 +781,7 @@ fn the_client_finds_a_daemon_on_a_custom_socket() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -818,7 +818,7 @@ fn the_env_socket_layer_moves_the_client_too() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             yaml_socket.display()
         ),
     )
@@ -862,7 +862,7 @@ fn the_config_flag_pins_the_whole_story() {
     std::fs::write(
         xdg_dir.join("necroproc.yaml"),
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             xdg_socket.display()
         ),
     )
@@ -875,7 +875,7 @@ fn the_config_flag_pins_the_whole_story() {
     std::fs::write(
         &flag_config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses: []\n",
             flag_socket.display()
         ),
     )

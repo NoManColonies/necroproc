@@ -31,7 +31,7 @@ fn an_abort_mode_failure_stops_the_walk_after_one_separator() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 failed (exit 7)"),
         "the failure banner lands before the consult: {screen}"
@@ -73,7 +73,7 @@ fn a_mixed_list_continues_past_an_ignored_failure() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 ok"),
         "an ok exit never consults its abort mode: {screen}"
@@ -108,7 +108,7 @@ fn a_build_failure_never_consults_even_in_abort_mode() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 failed (")
             && screen.contains("NECRO93_NO_SUCH_VAR is not set"),
@@ -139,7 +139,7 @@ fn an_abort_mode_timeout_aborts_the_walk() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("postmortem #1 failed (timeout after 300ms)"),
         "the timeout's failure banner lands: {screen}"
@@ -188,7 +188,7 @@ fn the_aborted_postmortem_leaves_the_cleanup_frame_on_the_glass() {
         &BTreeMap::new(),
         None,
     );
-    let screen = meta.screen.lock().screen().contents();
+    let screen = meta.screen_text();
     assert!(
         screen.contains("NECRO93_STREAMED"),
         "the failed hook's stream landed live — 91's streaming \

@@ -298,7 +298,7 @@ fn the_dropdown_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: app\n\
              \x20   cmd: /bin/sh\n\

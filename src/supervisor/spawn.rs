@@ -834,8 +834,8 @@ fn resolve_attempt_env(
 }
 
 /// The spawn separator (the RAISE edge): a dimmed boundary line fed
-/// through the NORMAL parser path under one lock hold (feed + broadcast
-/// — the pump's contract), so every SSE client receives it with zero
+/// through the NORMAL screen path in one message (parse + fan-out —
+/// the pump's contract), so every SSE client receives it with zero
 /// protocol changes and the no-gaps rule holds for banners too. The
 /// screen itself is never reset. The DEATH edge is
 /// [`write_death_banner`] — the daemon talks at both ends of an attempt,
@@ -866,7 +866,7 @@ fn write_spawn_failed_banner(
 }
 
 /// The death banner: the daemon's closing edge for an attempt
-/// it WITNESSED ending. Same dim line, same feed path, same lock hold —
+/// it WITNESSED ending. Same dim line, same feed path, same message —
 /// `attach` and the TUI see it with zero protocol change. The caller
 /// owns the ordering — the pump is JOINED first, so the banner lands
 /// after the last child byte — and the two sites partition every death

@@ -23,7 +23,7 @@ fn a_server_env_change_syncs_without_restarting_a_live_process() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n  env:\n    GREETING: \"one\"\n\nprocesses:\n  - name: greeted\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, \"$GREETING\", --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env:\n    GREETING: \"one\"\n\nprocesses:\n  - name: greeted\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, \"$GREETING\", --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -112,7 +112,7 @@ fn a_server_env_file_edit_hot_reloads_without_a_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: reaimed\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$WATCH_DIR\", --stdout-every, \"200\"]\n    watchs: [$WATCH_DIR]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: reaimed\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$WATCH_DIR\", --stdout-every, \"200\"]\n    watchs: [$WATCH_DIR]\n",
             socket.display()
         ),
     )
@@ -203,7 +203,7 @@ fn a_server_entry_anchors_at_the_root_config_dir() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: anchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$FROM_SERVER\", --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: anchored\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$FROM_SERVER\", --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -253,7 +253,7 @@ fn a_top_level_env_files_beside_presets_anchors_at_the_declaring_file() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\nincludes: [sub/app.yaml]\nprocesses: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nincludes: [sub/app.yaml]\nprocesses: []\n",
             socket.display()
         ),
     )
@@ -329,7 +329,7 @@ fn the_server_layer_overwrites_the_inherited_environment() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n  env:\n    PORT: \"4000\"\n\nprocesses:\n  - name: winner\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env:\n    PORT: \"4000\"\n\nprocesses:\n  - name: winner\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n",
             socket.display()
         ),
     )
@@ -361,4 +361,104 @@ fn the_server_layer_overwrites_the_inherited_environment() {
     let _ = daemon.exited();
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SCROLLBACK BUDGET'S ENV RUNG (127.2): the env is all strings,
+/// and the byte vocabulary reads them — `NECROPROC_SCROLLBACK_CAPACITY`
+/// beats the YAML's budget, reaches the daemon's boot line humanized
+/// and the wire in BYTES (no line count rides the wire any more); and
+/// a value that refuses FAILS THE BOOT, the field named.
+#[test]
+fn the_scrollback_budget_rides_the_env_to_the_boot_line_and_the_wire() {
+    let dir = temp_e2e_dir("necro127-budget-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  scrollback_capacity: 512KiB\n\nprocesses: []\n",
+            socket.display()
+        ),
+    )
+    .expect("write the config");
+
+    let mark = std::fs::read(daemon_stdout_log()).unwrap_or_default().len();
+    let mut command = spawn_daemon(&config, &[("NECROPROC_SCROLLBACK_CAPACITY", "3MiB")]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+
+    // THE WIRE: the env's budget in bytes — the YAML's 512KiB lost.
+    let (_, body) = get(&socket, "/screen");
+    let geometry: serde_json::Value = serde_json::from_str(&body).expect("the geometry parses");
+    assert_eq!(
+        geometry["scrollback_capacity"],
+        serde_json::json!(3 * 1024 * 1024),
+        "{body}"
+    );
+    assert!(
+        geometry.get("scrollback").is_none(),
+        "the line count is gone from the wire: {body}"
+    );
+
+    // THE BOOT LINE: humanized — the vocabulary's own spelling (the
+    // compact log styles its field names; the escapes are stripped).
+    let spoken = std::fs::read(daemon_stdout_log())
+        .unwrap_or_default()
+        .split_at(mark)
+        .1
+        .to_vec();
+    let spoken = plain(&String::from_utf8_lossy(&spoken));
+    assert!(
+        spoken.contains("scrollback_capacity=3MiB"),
+        "the boot line speaks the budget: {spoken}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+
+    // A VALUE THAT REFUSES FAILS THE BOOT: the daemon exits non-zero,
+    // the verdict names the field and the grammar, and no socket.
+    let _ = std::fs::remove_file(&socket);
+    let mark = std::fs::read(daemon_stderr_log()).unwrap_or_default().len();
+    let output = spawn_daemon(&config, &[("NECROPROC_SCROLLBACK_CAPACITY", "4.5MiB")])
+        .output()
+        .expect("the daemon runs");
+    assert!(
+        !output.status.success(),
+        "the refusing budget refuses the boot: {:?}",
+        output.status
+    );
+    let spoken = std::fs::read(daemon_stderr_log())
+        .unwrap_or_default()
+        .split_at(mark)
+        .1
+        .to_vec();
+    let spoken = String::from_utf8_lossy(&spoken).into_owned();
+    assert!(
+        spoken.contains("`server.scrollback_capacity`"),
+        "the field is named: {spoken}"
+    );
+    assert!(
+        spoken.contains("is not a byte count"),
+        "the grammar's words: {spoken}"
+    );
+    assert!(!socket.exists(), "a refused boot binds nothing");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A log's words without the compact format's styling.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('\x1b') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        rest = match after.find('m') {
+            Some(end) => &after[end + 1..],
+            None => "",
+        };
+    }
+    out.push_str(rest);
+    out
 }

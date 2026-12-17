@@ -279,7 +279,7 @@ fn a_reopened_window_replays_the_history_row_aligned() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback: 1000\n\n\
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\n\
              processes:\n\
              \x20 - name: wal\n\
              \x20   presets:\n\
@@ -421,7 +421,7 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
         &captured,
         &[
             "─── monk",
-            "scrollback 0/1000",
+            "scrollback 0/4000",
             "press any key to re-enter the coven",
         ],
     );
@@ -479,7 +479,7 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
 /// The scroll seam, hardcopy edition (the wheel test's arithmetic):
 /// thirty verses spill the daemon's 24-row viewport, and the 21-row
 /// pane rides the cursor's bottom on the live tail. A live dump names
-/// `scrollback 0/1000` and holds that tail; one wheel notch (three
+/// `scrollback 0/4000` and holds that tail; one wheel notch (three
 /// rows) seats the pane off the newest rows — and the SECOND dump
 /// holds that seat instead: the page hardcopies the same anchor law
 /// the renderer draws, never the newest rows behind the operator's
@@ -526,7 +526,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     // The live dump: the seat is the tail, and the tail is what lands
     // on the real screen.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 0/1000"]);
+    wait_until(&captured, &["scrollback 0/4000"]);
     let live_page = screen_text(&captured);
     assert!(
         live_page.contains("verse 39"),
@@ -555,7 +555,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     // The scrolled dump: the seat names itself, and the seat is what
     // lands — the live tail stayed below, out of the page.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 3/1000"]);
+    wait_until(&captured, &["scrollback 3/4000"]);
     let scrolled_page = screen_text(&captured);
     assert!(
         !scrolled_page.contains("verse 39"),
@@ -628,7 +628,7 @@ fn the_freeze_answers_the_hint_click() {
         &captured,
         &[
             "─── monk",
-            "scrollback 0/1000",
+            "scrollback 0/4000",
             "press any key to re-enter the coven",
         ],
     );

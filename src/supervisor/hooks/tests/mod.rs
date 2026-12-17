@@ -27,13 +27,14 @@ fn bare_meta() -> Arc<ProcessMetadata> {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), instruction);
     Arc::new(ProcessMetadata::new(
+        &ProcessName::new("hooked"),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).expect("24 rows"),
         std::num::NonZeroU16::new(80).expect("80 cols"),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ))
 }
 

@@ -242,7 +242,7 @@ fn the_horde_line_indents_to_the_titles_column() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: Some(7),
             uptime_ms: Some(1_000),
@@ -300,7 +300,7 @@ fn the_hover_bolds_its_leg_through_the_draw() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: None,
             uptime_ms: None,
@@ -399,7 +399,7 @@ fn the_pane_rules_targets_sit_on_the_cells_the_hint_paints() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: Some(7),
             uptime_ms: Some(1_000),
@@ -491,7 +491,7 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: Some(7),
             uptime_ms: Some(1_000),
@@ -611,7 +611,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: None,
             uptime_ms: None,
@@ -821,7 +821,7 @@ fn the_pane_rules_hints_hide_under_a_modal() {
             geometry: crate::wire::ScreenGeometry {
                 rows: 24,
                 cols: 80,
-                scrollback: 1000,
+                scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
             },
             pid: Some(7),
             uptime_ms: Some(1_000),

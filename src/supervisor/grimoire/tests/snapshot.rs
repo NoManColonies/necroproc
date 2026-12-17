@@ -1,5 +1,21 @@
 use super::*;
 
+/// The old capture law over a vt100 screen — vt100 STAYS THE DECODER
+/// of the dump (127.6): the file replays into a bare parser, and this
+/// is that parser's own render, for the test's comparison alone (the
+/// daemon's dump is the screen module's now, rebuilt over its engine).
+fn vt100_capture(parser: &vt100::Parser) -> String {
+    let mut out = String::new();
+    parser
+        .screen()
+        .write_contents_formatted_basic(
+            &mut out,
+            vt100::capture::BasicFormattedCaptureRange::Full(&mut Default::default()),
+        )
+        .expect("a String writer never fails");
+    out.replace('\n', "\r\n")
+}
+
 /// One bare grimoire with ONE process whose instruction carries the
 /// given snapshot path — built directly (the prod path is
 /// `from_resolved`, whose config-dir resolution the E2Es pin) so the
@@ -37,13 +53,14 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         },
     );
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("postgres"),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         NonZeroU16::new(24).unwrap(),
         NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let mut metadata = HashMap::new();
     metadata.insert(ProcessName::new("postgres"), meta.clone());
@@ -55,7 +72,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,
-            scrollback: 1000,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
         },
         watchdogs: parking_lot::Mutex::new(HashMap::new()),
         progress: parking_lot::Mutex::new(HashMap::new()),
@@ -86,9 +103,7 @@ fn the_dump_writes_a_stamped_complete_screen_for_a_summoned_process() {
     // pump's — fed directly here, CRLF like a real child (the
     // cursor must sit at col 0, or the stamp would wrap mid-row).
     meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
-    meta.screen
-        .lock()
-        .process(b"checkpoint complete\r\nready to accept\r\n");
+    meta.restore_screen(b"checkpoint complete\r\nready to accept\r\n");
 
     grimoire.dump_snapshots();
 
@@ -207,15 +222,10 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
     // LIFE 1: a known screen, dumped at the settle tail.
     let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
     meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
-    meta.screen
-        .lock()
-        .process(b"checkpoint complete\r\nready to accept\r\n");
+    meta.restore_screen(b"checkpoint complete\r\nready to accept\r\n");
     grimoire.dump_snapshots();
-    let a_dump = {
-        let screen = meta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
-    let a_cursor = meta.screen.lock().screen().cursor_position();
+    let a_dump = { meta.screen_dump(true) };
+    let a_cursor = meta.screen_cursor();
 
     // THE FAITHFUL REPLAY: a bare parser processing the file
     // lands on the same WHOLE-SCREEN state — every original row
@@ -233,7 +243,7 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
         100,
     );
     bare.process(&raw);
-    let bare_dump = crate::server::screen_dump(bare.screen());
+    let bare_dump = vt100_capture(&bare);
     let rows_of = |dump: &str| -> Vec<String> {
         dump.split("\r\n")
             .filter_map(|row| {
@@ -278,10 +288,7 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
     // path seeds its screen and speaks the edge.
     let (restored, rmeta) = snapshot_grimoire(Some(snapshot.clone()));
     restored.restore_snapshots();
-    let dump = {
-        let screen = rmeta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
+    let dump = { rmeta.screen_dump(true) };
     assert!(
         dump.contains("checkpoint complete") && dump.contains("ready to accept"),
         "the previous life is in the fresh screen: {dump:?}"
@@ -326,10 +333,7 @@ fn a_missing_file_and_an_absent_field_restore_nothing() {
     // MISSING (configured, no file): silent no-op.
     let (grimoire, meta) = snapshot_grimoire(Some(dir.join("never-dumped.snapshot")));
     grimoire.restore_snapshots();
-    let dump = {
-        let screen = meta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
+    let dump = { meta.screen_dump(true) };
     assert!(
         !dump.contains("restored from snapshot"),
         "a missing file speaks no restore edge: {dump:?}"
@@ -343,10 +347,7 @@ fn a_missing_file_and_an_absent_field_restore_nothing() {
     // ABSENT field: nothing to read, nothing spoken, no panic.
     let (grimoire, meta) = snapshot_grimoire(None);
     grimoire.restore_snapshots();
-    let dump = {
-        let screen = meta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
+    let dump = { meta.screen_dump(true) };
     assert!(
         !dump.contains('\u{2500}'),
         "no field, no restore, no banner: {dump:?}"
@@ -368,10 +369,7 @@ fn a_foreign_file_at_snapshot_file_boots_fresh() {
         .expect("plant the foreign file");
     let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
     grimoire.restore_snapshots();
-    let dump = {
-        let screen = meta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
+    let dump = { meta.screen_dump(true) };
     assert!(
         !dump.contains("restored from snapshot"),
         "a foreign file speaks no restore edge: {dump:?}"
@@ -395,7 +393,7 @@ fn the_restore_happens_at_grimoire_construction() {
     // The previous life's dump, planted where the config points.
     let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
     meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
-    meta.screen.lock().process(b"the first life\r\n");
+    meta.restore_screen(b"the first life\r\n");
     grimoire.dump_snapshots();
 
     // The REAL construction path — a config naming the snapshot,
@@ -411,10 +409,7 @@ fn the_restore_happens_at_grimoire_construction() {
         .get(&ProcessName::new("postgres"))
         .expect("the catalog entry")
         .clone();
-    let dump = {
-        let screen = rmeta.screen.lock();
-        crate::server::screen_dump(screen.screen())
-    };
+    let dump = { rmeta.screen_dump(true) };
     assert!(
         dump.contains("the first life"),
         "the construction-tail restore seeded the screen: {dump:?}"
@@ -467,7 +462,7 @@ fn a_mid_write_crash_leaves_the_previous_snapshot_intact() {
     let _ = std::fs::remove_file(&snapshot);
     let (grimoire, meta) = snapshot_grimoire(Some(snapshot.clone()));
     meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
-    meta.screen.lock().process(b"the good life\n");
+    meta.restore_screen(b"the good life\n");
 
     // Snapshot v1 — complete, stamped.
     grimoire.dump_snapshots();
@@ -486,7 +481,7 @@ fn a_mid_write_crash_leaves_the_previous_snapshot_intact() {
 
     // The next dump recovers: the tmp is replaced whole, the
     // rename lands v2, no partial byte ever visible at the target.
-    meta.screen.lock().process(b"the second life\n");
+    meta.restore_screen(b"the second life\n");
     grimoire.dump_snapshots();
     let v2 = std::fs::read_to_string(&snapshot).expect("v2 exists");
     assert!(

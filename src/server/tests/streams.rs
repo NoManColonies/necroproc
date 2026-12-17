@@ -1,26 +1,27 @@
 use super::*;
 
-#[test]
-fn the_snapshot_drain_drops_only_pre_snapshot_chunks() {
+#[tokio::test]
+async fn the_snapshot_drain_drops_only_pre_snapshot_chunks() {
     let (_grimoire, meta) = shared();
 
     // Bytes already on the screen when the snapshot renders.
-    meta.screen.lock().process(b"on-screen");
+    meta.restore_screen(b"on-screen");
     // A chunk broadcast BEFORE the subscription — buffered by nobody.
     meta.output_tx
         .send(OutputChunk::from(b"early".to_vec()))
         .ok();
 
-    let (mut rx, snapshot) = subscribe_and_snapshot(&meta);
+    let (mut rx, snapshot) = subscribe_and_snapshot(&meta).await;
     assert!(
         snapshot.contains("on-screen"),
         "the snapshot must contain the screen content"
     );
-    // The fn drained its frozen buffer before unlocking; nothing stale
-    // remains.
+    // The receiver is born at subscribe time, on the owning thread,
+    // after every earlier chunk was broadcast — nothing stale can be
+    // buffered in it.
     assert!(rx.try_recv().is_err(), "the buffer must be empty on return");
 
-    // Post-unlock chunks flow live — including one that raced the
+    // Post-subscription chunks flow live — including one that raced the
     // snapshot from the OUTSIDE (broadcast-only, screen untouched):
     // it was not in the snapshot, so it must stream.
     meta.output_tx
@@ -43,12 +44,15 @@ async fn the_sse_snapshot_seeds_scrollback_with_the_viewport() {
     let (grimoire, meta) = shared();
     let path = spawn_server(grimoire).await;
 
-    // Drive the metadata like a pump: line 1 leaves the 24-row
-    // viewport long before line 30 lands.
+    // Drive the metadata exactly like the pump: one message a line —
+    // the owning thread parses it, then broadcasts it — so line 1
+    // leaves the 24-row viewport long before line 30 lands.
     for i in 1..=30 {
-        let line = format!("history line {i}\r\n");
-        meta.screen.lock().process(line.as_bytes());
-        let _ = meta.output_tx.send(OutputChunk::from(line.into_bytes()));
+        assert!(
+            meta.screen
+                .feed(format!("history line {i}\r\n").into_bytes()),
+            "the screen takes the line"
+        );
     }
 
     let mut stream = get_stream(&path, "/sse/output/api").await;
@@ -76,7 +80,7 @@ async fn the_sse_snapshot_seeds_scrollback_with_the_viewport() {
 #[tokio::test]
 async fn the_output_stream_is_snapshot_then_live_chunks_in_order() {
     let (grimoire, meta) = shared();
-    meta.screen.lock().process(b"historic");
+    meta.restore_screen(b"historic");
     let path = spawn_server(grimoire).await;
 
     let mut stream = get_stream(&path, "/sse/output/api").await;

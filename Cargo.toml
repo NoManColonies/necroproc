@@ -54,6 +54,17 @@ anyhow = "1"
 tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "net", "signal", "macros", "io-util", "time"] }
 parking_lot = "0.13.0"
 vt100 = "0.18.1"
+# THE DAEMON'S ENGINE (127): Ghostty's VT emulator as a standalone C
+# library, through its Rust binding (a thin `-sys` crate beneath). The
+# sys crate's `vendored` feature (not a default there) downloads the
+# engine's release source — its sha256 checked — and compiles it with
+# Zig 0.17.1 (the rig's image carries it; `just install` wants it on
+# the host's PATH) at the first build: network, as cargo's own fetch
+# needs it. No Kitty graphics: nothing here renders images. The
+# version is a plain registry requirement on purpose — the patch below
+# decides the source. `src/screen/` is its one seat; vt100 stays
+# beside it in every client that parses, until 130.
+libghostty-vt = { version = "0.2", default-features = false, features = ["vendored"] }
 portable-pty = "0.9.0"
 # Client transport: UDS via `unix_socket`, SSE via
 # `bytes_stream`. TLS/json/charset machinery is dead weight on a socket —
@@ -87,11 +98,13 @@ unicode-truncate = "2"
 unicode-width = "0.2"
 # The monitor pane renders `&vt100::Screen` through
 # tui-term's PseudoTerminal. The default `vt100` feature pins vt100
-# 0.16 — but the daemon's screens (and our parser) are vt100 0.18, and
-# two vt100s in the tree cannot share a parser. With the feature off,
+# 0.16 — but the tree's own client parsers (`attach`, the TUI's panes,
+# the tests' decoder of the dump) are vt100 0.18, and two vt100s in the
+# tree cannot share a parser. (The daemon's screens are libghostty-vt's
+# — `src/screen/`.) With the feature off,
 # tui-term keeps its public `Screen`/`Cell` traits (the sanctioned
 # decoupling seam) and `tui::term` implements them for OUR types — one
-# vt100, one parser truth.
+# vt100, one client parser truth.
 tui-term = { version = "0.3", default-features = false }
 # 13.4 styled chrome: anstyle names the semantic roles (`cli/style.rs`);
 # anstream's AutoStream adapts the chrome writes to the terminal's color
@@ -115,18 +128,6 @@ sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 # Test-only: the feature joins the tree for the test profile alone.
 [dev-dependencies]
 tokio = { version = "1.54.1", features = ["test-util"] }
-# The engine bench's second engine (tests/bench/engine.rs): Ghostty's
-# VT emulator as a standalone C library, through its Rust binding (a
-# thin `-sys` crate beneath). The sys crate's `vendored` feature (not a
-# default there) downloads the engine's release source — its sha256
-# checked — and compiles it with Zig 0.17.1 (the rig's image carries
-# it; `just install` wants it on the host's PATH) at the first build:
-# network, as cargo's own fetch needs it. The version is a plain
-# registry requirement on purpose — the patch below decides the
-# source. No Kitty graphics: nothing here renders images. A
-# dev-dependency while the bench is its only seat — the daemon's own
-# screen still parses with vt100.
-libghostty-vt = { version = "0.2", default-features = false, features = ["vendored"] }
 
 # THE PATCH SEAT: the binding is taken from its upstream master at ONE
 # pinned revision. Its released crates still build a pre-1.0 engine on

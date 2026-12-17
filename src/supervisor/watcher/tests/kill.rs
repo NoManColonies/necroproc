@@ -144,13 +144,14 @@ async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
     let shared = bare_handle("shared");
     let other = bare_handle("other");
     let other_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("other"),
         HashMap::new(),
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     *other_meta.deps.lock() = vec![crate::entity::DependencyEdge::direct(
         Arc::clone(&shared),
@@ -207,13 +208,14 @@ async fn dying_preempts_a_mid_gate_retry() {
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new(NAME),
         presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     // A dep parked mid-gate forever: THE ACQUISITION kicks it (its
@@ -231,13 +233,14 @@ async fn dying_preempts_a_mid_gate_retry() {
     let mut dep_presets = HashMap::new();
     dep_presets.insert(PresetName::new("default"), parked);
     let dep_meta = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("dep"),
         dep_presets,
         PresetName::new("default"),
         PresetName::new("default"),
         false,
         std::num::NonZeroU16::new(24).unwrap(),
         std::num::NonZeroU16::new(80).unwrap(),
-        1000,
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     grimoire
         .metadata
