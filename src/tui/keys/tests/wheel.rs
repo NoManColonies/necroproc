@@ -832,21 +832,10 @@ fn a_notch_over_a_chooser_never_reaches_the_page_beneath() {
     // unmoved.
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
     monitor.attach_parser(&ProcessName::new("p1"));
-    {
-        let parser = monitor.chosen_screen().expect("the pane exists");
-        let mut guard = parser.lock();
-        let verses: Vec<String> = (1..=30).map(|index| format!("verse {index}")).collect();
-        guard.process(verses.join("\r\n").as_bytes());
-    }
+    let verses: Vec<String> = (1..=30).map(|index| format!("verse {index}")).collect();
+    monitor.feed_chosen(verses.join("\r\n").as_bytes());
     monitor.scroll_chosen(3);
-    let seat_at = |monitor: &Monitor| {
-        monitor
-            .chosen_screen()
-            .expect("the pane exists")
-            .lock()
-            .screen()
-            .scrollback()
-    };
+    let seat_at = |monitor: &Monitor| monitor.chosen_offset();
     assert_eq!(seat_at(&monitor), 3, "the pane's seat seeded");
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     handle_mouse(

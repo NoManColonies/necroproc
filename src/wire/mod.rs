@@ -538,57 +538,22 @@ pub struct DiscardConfigResponse {}
 
 /// `GET /screen` — the geometry every process screen shares: the
 /// layered `[server]` rows/cols and the scrollback capacity in BYTES,
-/// as the daemon itself built them. The TUI's client-side parsers MUST
-/// match the rows and cols exactly — the snapshot replay is only
-/// faithful into an equal-sized parser. The scrollback law keeps the
+/// as the daemon itself built them. The TUI's client-side terminals
+/// MUST match the rows and cols exactly — the snapshot replay is only
+/// faithful into an equal-sized terminal. The scrollback law keeps the
 /// client's readership at zero: the daemon remains the sole config
 /// owner, and the client-side scrollback holds at least the history
 /// the server keeps. THE CAPACITY IS A BUDGET, NOT A COUNT (127.2): the
 /// engine prunes history a whole page at a time and re-wraps it at
 /// every resize, so no line count can be promised — the wire carries
-/// the bytes, and a client that still counts lines converts
-/// ([`ScreenGeometry::scrollback_lines`]) until its own engine counts
-/// bytes. This is a wire fact, not a config peek.
+/// the bytes, and since 129 the clients seat them on the daemon's own
+/// engine, converting nothing. This is a wire fact, not a config peek.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ScreenGeometry {
     pub rows: u16,
     pub cols: u16,
     /// The scrollback budget of one process screen, in bytes.
     pub scrollback_capacity: u64,
-}
-
-impl ScreenGeometry {
-    /// THE CLIENT'S CONVERSION — temporary, until the client-side
-    /// engine counts bytes: the lines a vt100 parser needs to hold
-    /// every row the server can keep at this width. A row of `cols`
-    /// columns costs the engine at least `8 × cols` bytes of cells
-    /// (a cell is a `u64`), so `capacity / (8 × cols + 8)` is at or
-    /// past the engine's most rows; a non-zero capacity is first
-    /// raised to the engine's two-page floor (a smaller ask keeps two
-    /// pages silently); and the count rounds UP to the next thousand,
-    /// never below the old default of a thousand lines — the client's
-    /// scrollback may hold more than the server's, never less. 2 MiB:
-    /// 4,000 at 80 columns, 1,000 at 400. Zero stays zero (no
-    /// scrollback on either side).
-    pub fn scrollback_lines(&self) -> usize {
-        scrollback_lines(self.scrollback_capacity, self.cols)
-    }
-}
-
-/// The engine's floor, as 127.2 measured it: a capacity under two
-/// pages keeps two pages silently (800 KiB of plain output).
-const ENGINE_FLOOR: u64 = 800 * crate::entity::bytes::KIB;
-
-/// The client's conversion, as one function: see
-/// [`ScreenGeometry::scrollback_lines`].
-pub fn scrollback_lines(capacity: u64, cols: u16) -> usize {
-    if capacity == 0 {
-        return 0;
-    }
-    let row_bytes = u64::from(cols) * 8 + 8;
-    let rows = capacity.max(ENGINE_FLOOR) / row_bytes;
-    let rounded = rows.div_ceil(1000) * 1000;
-    usize::try_from(rounded).expect("a line count the client parses fits usize")
 }
 
 impl<'de> Deserialize<'de> for ScreenGeometry {

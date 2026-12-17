@@ -1,7 +1,7 @@
 //! The engine bench's own pins (the file law's child file): the
-//! window's cells — both engines held to one window — the history
-//! column's law, the gate's criteria, the lesser floor, and the
-//! table's arithmetic.
+//! window's cells — both engines held to one window, on the product's
+//! own type — the history column's law, the gate's criteria, the lesser
+//! floor, and the table's arithmetic.
 
 use super::*;
 
@@ -12,22 +12,28 @@ fn windows(bytes: &[u8]) -> (Window, Window) {
     let mut ghostty = Ghostty::born();
     Engine::feed(&mut vt100, bytes);
     Engine::feed(&mut ghostty, bytes);
-    let (mut ours, mut theirs) = (Window::new(), Window::new());
-    ours.begin();
+    let (mut ours, mut theirs) = (
+        Window::new(ROWS.get(), COLS.get()),
+        Window::new(ROWS.get(), COLS.get()),
+    );
     Engine::window(&mut vt100, &mut ours);
-    theirs.begin();
     Engine::window(&mut ghostty, &mut theirs);
     (ours, theirs)
 }
 
 /// The first cell the two windows disagree on, if any.
-fn disagreement(ours: &Window, theirs: &Window) -> Option<(u16, u16, OwnedCell, OwnedCell)> {
+fn disagreement(ours: &Window, theirs: &Window) -> Option<(u16, u16, Cell, Cell)> {
     (0..ROWS.get())
         .flat_map(|row| (0..COLS.get()).map(move |col| (row, col)))
         .find_map(|(row, col)| {
             let (a, b) = (ours.cell(row, col), theirs.cell(row, col));
-            (a != b).then_some((row, col, *a, *b))
+            (a != b).then_some((row, col, a.cloned()?, b.cloned()?))
         })
+}
+
+/// A cell none of the five attributes sits on.
+fn bare(cell: &Cell) -> bool {
+    !(cell.bold() || cell.italic() || cell.underline() || cell.inverse() || cell.dim())
 }
 
 /// THE WINDOW'S CELLS: one repaint frame into both engines, and each
@@ -42,25 +48,31 @@ fn the_window_holds_the_panes_cells_on_both_engines() {
     Tape::Repaint.push_record(0, &mut frame);
     let (ours, theirs) = windows(&frame);
 
-    assert_eq!(ours.filled(), cells(), "vt100 fills the pane's room");
     assert_eq!(
-        theirs.filled(),
-        cells(),
-        "libghostty-vt fills the pane's room"
+        (ours.rows(), ours.cols()),
+        (ROWS.get(), COLS.get()),
+        "vt100's window is the child's grid"
+    );
+    assert_eq!(
+        (theirs.rows(), theirs.cols()),
+        (ROWS.get(), COLS.get()),
+        "libghostty-vt's window is the child's grid"
     );
     if let Some((row, col, a, b)) = disagreement(&ours, &theirs) {
         panic!("row {row}, col {col}: vt100 {a:?} against libghostty-vt {b:?}");
     }
+    assert_eq!(ours.cursor(), theirs.cursor(), "one cursor");
+    assert_eq!((ours.offset(), theirs.offset()), (0, 0), "both live");
 
     for pane_row in 0..ROWS.get() - 1 {
         let frame_row = usize::from(pane_row + 1);
         let letter = char::from(b'a' + u8::try_from(frame_row % 26).expect("under 26")).to_string();
         let expected = |col: u16| if col % 10 == 9 { " " } else { letter.as_str() };
         for col in 0..COLS.get() {
-            let cell = ours.cell(pane_row, col);
+            let cell = ours.cell(pane_row, col).expect("a cell inside the grid");
             assert_eq!(cell.text(), expected(col), "pane row {pane_row}, col {col}");
             assert_eq!(
-                cell.fg,
+                cell.fg(),
                 Paint::Rgb(
                     u8::try_from(100 + frame_row * 5).expect("a frame's colour fits u8"),
                     80,
@@ -68,21 +80,24 @@ fn the_window_holds_the_panes_cells_on_both_engines() {
                 ),
                 "pane row {pane_row}: frame row {frame_row}'s truecolor"
             );
-            assert_eq!(cell.bg, Paint::Default);
-            assert_eq!(cell.attrs, 0, "a repaint row carries no attribute");
+            assert_eq!(cell.bg(), Paint::Default);
+            assert!(bare(cell), "a repaint row carries no attribute");
         }
     }
 
     let status = ROWS.get() - 1;
-    assert_eq!(ours.cell(status, 1).text(), "n", "the status row's word");
-    assert_ne!(
-        ours.cell(status, 1).attrs & INVERSE,
-        0,
+    assert_eq!(
+        ours.cell(status, 1).expect("the cell").text(),
+        "n",
+        "the status row's word"
+    );
+    assert!(
+        ours.cell(status, 1).is_some_and(|cell| cell.inverse()),
         "the status row is reverse video"
     );
-    assert_eq!(ours.cell(status, 1).fg, Paint::Default);
+    assert_eq!(ours.cell(status, 1).expect("the cell").fg(), Paint::Default);
     assert_eq!(
-        ours.cell(status, 0).text(),
+        ours.cell(status, 0).expect("the cell").text(),
         " ",
         "the status row opens with a space"
     );
@@ -102,38 +117,103 @@ fn the_window_reads_the_attributes_and_the_glyphs_on_both_engines() {
         panic!("row {row}, col {col}: vt100 {a:?} against libghostty-vt {b:?}");
     }
 
-    let row = |col: u16| *ours.cell(0, col);
+    let row = |col: u16| ours.cell(0, col).expect("a cell inside the grid").clone();
     assert_eq!(
         row(0),
-        OwnedCell::new(
+        Cell::new(
             "B",
             Paint::Default,
             Paint::Default,
-            BOLD | ITALIC | UNDERLINE
+            Cell::BOLD | Cell::ITALIC | Cell::UNDERLINE,
         )
     );
     assert_eq!(
         row(1),
-        OwnedCell::new("D", Paint::Default, Paint::Default, INVERSE | DIM)
+        Cell::new(
+            "D",
+            Paint::Default,
+            Paint::Default,
+            Cell::INVERSE | Cell::DIM
+        )
     );
     assert_eq!(
         row(2),
-        OwnedCell::new("T", Paint::Rgb(1, 2, 3), Paint::Idx(17), 0)
+        Cell::new("T", Paint::Rgb(1, 2, 3), Paint::Idx(17), 0)
     );
     assert_eq!(
         row(3),
-        OwnedCell::new("\u{280B}", Paint::Default, Paint::Default, 0),
+        Cell::new("\u{280B}", Paint::Default, Paint::Default, 0),
         "the braille, three bytes inline"
     );
     assert_eq!(
         row(4),
-        OwnedCell::new("\u{2638}", Paint::Default, Paint::Default, 0)
+        Cell::new("\u{2638}", Paint::Default, Paint::Default, 0)
     );
     assert_eq!(
         row(5),
-        OwnedCell::BLANK,
+        Cell::blank(),
         "the rest of the row is the default blank"
     );
+    assert_eq!(ours.cursor(), theirs.cursor(), "one cursor");
+}
+
+/// THE WIDE LAW ON BOTH ENGINES (129): the CJK tape — wide glyphs, a
+/// fullwidth comma, a cluster with a combining mark, and a wide glyph
+/// seated on the screen's last column, where it cannot fit — is ONE
+/// window on both engines, cell for cell and bit for bit: a head
+/// carries the wide bit, its second column is a blank, and the glyph
+/// that could not fit wraps whole to the next row.
+#[test]
+fn the_wide_tape_is_one_window_on_both_engines() {
+    let mut tape = Vec::new();
+    for n in 0..ROWS.get() as usize * 3 {
+        Tape::Wide.push_record(n, &mut tape);
+    }
+    let (ours, theirs) = windows(&tape);
+    if let Some((row, col, a, b)) = disagreement(&ours, &theirs) {
+        let show = |window: &Window, row: u16| {
+            (0..COLS.get())
+                .map(|col| window.cell(row, col).map_or("?", |cell| cell.text()))
+                .collect::<String>()
+        };
+        panic!(
+            "row {row}, col {col}: vt100 {a:?} against libghostty-vt {b:?}\n  vt100: {:?}\n  libghostty-vt: {:?}",
+            show(&ours, row),
+            show(&theirs, row)
+        );
+    }
+    assert_eq!(ours.cursor(), theirs.cursor(), "one cursor");
+
+    // THE LAYOUT of the last record: its long row ends one column
+    // short — the wide glyph there could not fit — and the glyph opens
+    // the row under it, two columns wide.
+    // (the record's own newline scrolls the wrapped glyph one row up)
+    let (long, next) = (ROWS.get() - 3, ROWS.get() - 2);
+    assert_eq!(
+        ours.cell(long, 0).expect("the cell").text(),
+        "I",
+        "the record's INFO opens the row"
+    );
+    assert!(
+        ours.cell(long, 5).is_some_and(|cell| cell.wide()),
+        "a wide head"
+    );
+    assert_eq!(
+        *ours.cell(long, 6).expect("the spacer"),
+        Cell::blank(),
+        "its spacer is blank"
+    );
+    assert!(
+        ours.cell(long, COLS.get() - 1)
+            .is_some_and(|cell| !cell.has_text()),
+        "the last column stays empty: the glyph could not fit"
+    );
+    assert!(
+        ours.cell(next, 0)
+            .is_some_and(|cell| cell.wide() && cell.text() == "\u{7EC8}"),
+        "the glyph wraps whole (U+7EC8, cited by code point)"
+    );
+    assert_eq!(*ours.cell(next, 1).expect("the spacer"), Cell::blank());
 }
 
 /// THE HISTORY COLUMN's LAW: the flood leaves both engines with

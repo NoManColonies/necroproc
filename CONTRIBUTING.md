@@ -1022,6 +1022,6 @@ rite; the dashboard's own batch key too: `R` walks quietly there.)
 
 Terminal resize: the focused window claims the daemon's **resize seat** and
 becomes the geometry's holder — its window (minus chrome) becomes every
-child's new screen size, and every other window mirrors its parsers to stay
+child's new screen size, and every other window mirrors its panes to stay
 faithful. The seat has one holder at a time; when the holder goes away the
 seat is freed and the next claimant picks it up.

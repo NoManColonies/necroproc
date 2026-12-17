@@ -79,11 +79,7 @@ fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
     let name = ProcessName::new("proc");
     let mut monitor = Monitor::fixture(vec![], Some(name.clone()));
     monitor.attach_parser(&name);
-    monitor
-        .chosen_screen()
-        .expect("the attached pane")
-        .lock()
-        .process(b"hello\r\n");
+    monitor.feed_chosen(b"hello\r\n");
 
     let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
     let mut session = Session::new(
@@ -527,12 +523,8 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
     // A pane with a history: thirty verses spill rows above the
     // fixture's 24-row screen — the arrows' gate opens.
     monitor.attach_parser(&crate::entity::ProcessName::new("api"));
-    {
-        let parser = monitor.chosen_screen().expect("the pane exists");
-        let mut guard = parser.lock();
-        let verses: Vec<String> = (1..=30).map(|i| format!("verse {i}")).collect();
-        guard.process(verses.join("\r\n").as_bytes());
-    }
+    let verses: Vec<String> = (1..=30).map(|i| format!("verse {i}")).collect();
+    monitor.feed_chosen(verses.join("\r\n").as_bytes());
 
     let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
     let mut session = Session::new(

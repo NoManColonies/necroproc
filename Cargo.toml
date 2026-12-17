@@ -62,8 +62,9 @@ vt100 = "0.18.1"
 # the host's PATH) at the first build: network, as cargo's own fetch
 # needs it. No Kitty graphics: nothing here renders images. The
 # version is a plain registry requirement on purpose — the patch below
-# decides the source. `src/screen/` is its one seat; vt100 stays
-# beside it in every client that parses, until 130.
+# decides the source. `src/screen/` is its one seat — the daemon's
+# screens and, since 129, every client terminal; vt100 stays beside it
+# for the tests and the bench alone, until 130.
 libghostty-vt = { version = "0.2", default-features = false, features = ["vendored"] }
 portable-pty = "0.9.0"
 # Client transport: UDS via `unix_socket`, SSE via
@@ -72,7 +73,7 @@ portable-pty = "0.9.0"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 # The type `bytes_stream` yields — named by the SSE re-assembly buffer.
 bytes = "1"
-# `attach`: raw mode + the alternate screen around the local parser's
+# `attach`: raw mode + the alternate screen around the local terminal's
 # render — no stdin FORWARDING ever (the viewer stays read-only to the
 # child), but LOCAL input (wheel scroll, ctrl-c/q quit) is handled —
 # the events machinery serves attach too, as it serves the TUI.
@@ -96,15 +97,18 @@ tachyonfx = "0.25"
 # primitive ratatui-core already pins (same version, no new code).
 unicode-truncate = "2"
 unicode-width = "0.2"
-# The monitor pane renders `&vt100::Screen` through
-# tui-term's PseudoTerminal. The default `vt100` feature pins vt100
-# 0.16 — but the tree's own client parsers (`attach`, the TUI's panes,
-# the tests' decoder of the dump) are vt100 0.18, and two vt100s in the
-# tree cannot share a parser. (The daemon's screens are libghostty-vt's
-# — `src/screen/`.) With the feature off,
-# tui-term keeps its public `Screen`/`Cell` traits (the sanctioned
-# decoupling seam) and `tui::term` implements them for OUR types — one
-# vt100, one client parser truth.
+# The owned window's cell text (`src/screen/window.rs`, 129): a compact
+# string — inline to twenty-four bytes, the heap past them, the kind
+# ratatui's own cell keeps — at the version ratatui-core already pins,
+# so a cluster a child prints is never cut and the lock gains no crate.
+compact_str = { version = "0.9", default-features = false }
+# The monitor pane renders the engine's owned window through tui-term's
+# PseudoTerminal. The crate's default `vt100` feature would bring a
+# second terminal engine into the graph, and pin vt100 0.16 beside the
+# tree's 0.18. With the feature off, tui-term keeps its public
+# `Screen`/`Cell` traits (the sanctioned decoupling seam) and
+# `tui::term` implements them for OUR types — the pane's window and its
+# cells: no engine rides in through the renderer.
 tui-term = { version = "0.3", default-features = false }
 # 13.4 styled chrome: anstyle names the semantic roles (`cli/style.rs`);
 # anstream's AutoStream adapts the chrome writes to the terminal's color

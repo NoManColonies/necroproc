@@ -640,33 +640,34 @@ fn render_page(
             let body = panel_body(area);
             // THE PANEL'S FLOOR: the body recessed one shade below
             // the page — the distinction the wash serves. The pane
-            // paints over it (the vt100 mapping lands the child's
+            // paints over it (the pane's mapping lands the child's
             // default backgrounds ON this floor), and a quiet pane
             // — no screen yet — keeps the bare floor between its
             // rules.
             buf.set_style(body, Style::new().bg(theme::PANEL));
-            if let Some(parser) = monitor.chosen_screen() {
-                let guard = parser.lock();
-                // The scroll state reads under THIS lock — the ruling:
+            if let Some(pane) = monitor.chosen_pane() {
+                // THE FRAME, pulled (129): the pane's window, asked of
+                // its owner when the pane changed since the last frame.
+                // The scroll state reads off THAT window — the ruling:
                 // the bottom rule names exactly the window the body
                 // renders, one consistent snapshot. The legs' scroll
-                // gates ride the SAME snapshot: the history's depth is
+                // gates ride the SAME window: the history's depth is
                 // the arrows' truth, the seat's offset `G tail`'s —
                 // the legs and the scroll word one pane's one moment.
-                let screen = guard.screen();
-                let scrollback = screen.scrollback();
+                let window = pane.window();
+                let scrollback = window.offset();
                 let hint_legs = process_hints(
                     monitor.chosen_summary(),
                     modal_up,
-                    screen.scrollback_len(),
+                    window.history(),
                     scrollback,
                 );
                 let hints = hint_legs
                     .as_ref()
                     .map(|legs| crate::tui::hint::compose(legs, hint_hover));
                 let bottom = bottom_border(hints.as_deref(), scrollback, area.width);
-                let pane = PaneScreen::new(guard.screen(), body.height, body.width);
-                PseudoTerminal::new(&pane).render(body, buf);
+                let screen = PaneScreen::new(&window, body.height, body.width);
+                PseudoTerminal::new(&screen).render(body, buf);
                 Paragraph::new(bottom).render(
                     Rect {
                         y: area.y + area.height.saturating_sub(1),

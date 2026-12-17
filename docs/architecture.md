@@ -223,8 +223,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   washing in the splash's backdrop, the sections (the output pane,
   the dashboard halves, the dialog glasses) recessing one shade
   darker onto the panel's floor, the stripes re-cut to the same
-  family; the child-output converters (`glass_color`, the vt100
-  decode) are the one exception — translation, not taste,
+  family; the child-output converters (`glass_color`, the pane's cell
+  mapping) are the one exception — translation, not taste,
   `monitor/swap.rs` the swap sweep — the pages' ONE animation: the
   chosen process changing sweeps the panel's body to the new
   process's screen — rows converting top → bottom, each row's colors
@@ -271,7 +271,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   bit, `r restart` uniform over the gate states) — the chrome dim, the
   legs the hint
   template's, every leg a click target); the reduced raise (the
-  `/processes` snapshot and the lifecycle stream only — no parsers,
+  `/processes` snapshot and the lifecycle stream only — no panes,
   no output subscriptions, no aim, no resize seat — a bare
   client coexists with a running full TUI; the TABULAR boot grows
   the stats stream beside the raise, the stat columns' telemetry,
@@ -488,8 +488,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
   knob, `intro.rs` the intro knob (the flag-over-config resolution of
   the splash's switch, `resolve_intro` beside `resolve_capacity`),
-  `monitor/` the daemon mirror (`mod.rs` the raise, the parsers,
-  and the verbs' READY futures — the shutdown's among them (`POST
+  `monitor/` the daemon mirror (`mod.rs` the raise, the panes on
+  their owner's seat, and the verbs' READY futures — the shutdown's among them (`POST
   /shutdown`, its reply's arrival the settle); `switch_to` the one
   pane re-point (the dropdown's Enter and the arrows' catalog ring
   cycle ride it alike — the same-name guard, the aim re-claim, the
@@ -566,14 +566,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   spinner set per dialog-open, its cyan riding the glyph's span while
   it turns, [`cli::throb`]'s tick → glyph pulse walking it),
   `term.rs` the pane decode, `freeze.rs` the
-  hardcopy. `tui-term` renders
-  the chosen process's `vt100::Screen` through its trait seam,
-  implemented for the crate's own parser so exactly one vt100 lives in
-  the tree; where the pane is bigger than the child's grid (a viewer
-  whose window is bigger than the resize seat holder's — the child
-  keeps the holder's geometry), the wrapper's floor answers past the
-  viewport, so the renderer's pre-paint wipe never bares the terminal
-  default through the pane's margin.
+  hardcopy, `pane.rs` a pane on the client's seat. Every pane is a
+  terminal on ONE owner's seat (`screen/terminals.rs`: a thread a client
+  owns the terminals and hands each frame an owned window,
+  `screen/window.rs` — pulled by the draw when the pane changed since
+  the last), and `tui-term` renders that window through its trait
+  seam, implemented for the crate's own cell: no engine rides in
+  through the renderer; where the pane is bigger than the child's grid
+  (a viewer whose window is bigger than the resize seat holder's — the
+  child keeps the holder's geometry), a blank cell in the default
+  colours answers past the viewport, so the renderer's pre-paint wipe
+  never bares the terminal default through the pane's margin.
 - `bin/poltergeist.rs` — the test spirit.
 
 ## ProcessMetadata — the per-process record
@@ -782,7 +785,7 @@ diff — and the REPLY DOES NOT WAIT THE WALKS: classification,
 installs, and releases are synchronous; the walks KICK DETACHED (the
 batch rite's law — a failed walk leaves a revivable corpse); the
 clients re-target on the event (the TUI's `refresh_world`: released
-parsers leave, added parsers warm, the chosen re-aims only if
+panes leave, added panes warm, the chosen re-aims only if
 released). The TEMPO governs every kill: kill-with-old (the birth
 capture), raise-with-new. Discard keeps the disk. Every raise is a
 new birth: restart/revive/summon re-derive from the synced views, so
@@ -892,6 +895,16 @@ one mid-attempt voice: each landed degradation speaks `degraded` and each
 self-recovery speaks `recovered` through the same grammar, so a dump
 shows the flap boundaries inline with the child's output.
 
+The clients seat their own terminals on the same engine the same way:
+one owner thread a client (`screen/terminals.rs`) holds every terminal
+— each monitor pane, `attach`'s viewer — and nothing above it names the
+engine. A pane hands the owner its bytes over a bounded channel and asks
+it for a frame only when the pane changed since the last; the answer is
+an OWNED window (`screen/window.rs`) — the child's grid copied into
+plain data with the scroll seat beside it — which the renderer, the
+freeze page and the bench all read, so no frame takes a lock and the
+terminal never crosses a thread.
+
 For snapshot processes the persistence spans the DAEMON's own restarts:
 at grimoire construction (before the daemon answers anything) each
 configured `snapshot_file` that exists is replayed into the fresh screen
@@ -916,9 +929,9 @@ The **resize seat** is how the world gets its geometry. The daemon is the
 lock: a claim is a held SSE stream (granted → the token arrives as the first
 event; held → the claim refuses). The holder's window — minus the client's
 own chrome — is posted to `/resize` with the token echoing back; the daemon
-resizes every parser and every live PTY (TIOCSWINSZ + SIGWINCH to the
+resizes every screen and every live PTY (TIOCSWINSZ + SIGWINCH to the
 child's process group) and broadcasts `Resized`, which every window mirrors
-into its own parsers. The holder's stream dropping frees the seat and
+into its own panes. The holder's stream dropping frees the seat and
 broadcasts `ResizeSeatFreed`; the next claimant picks it up. Geometry is
 child-sized: the TUI subtracts its chrome rows, a raw `tail` subtracts
 nothing. The CLI never claims a seat it cannot hold (no terminal → no
@@ -929,10 +942,10 @@ claim).
 - **CLI verbs** — pin, unpin, restart, revive, status (the
   dependency forest), tail (follow live output; `--history` prepends the
   stored screen; claims the seat when it has a terminal), dump, attach
-  (the minimal viewer: a local vt100 parser fed by the same SSE stream,
-  tui-term's `PseudoTerminal` fullscreen, no chrome — the wheel scrolls
-  the parser's scrollback, `q`/ctrl-c quits; no seat, no stdin
-  forwarding), schema, shutdown. One discovery rule: a
+  (the minimal viewer: a local terminal on the client's seat fed by the
+  same output stream, tui-term's `PseudoTerminal` fullscreen, no chrome
+  — the wheel scrolls the terminal's history, `q`/ctrl-c quits; no
+  seat, no stdin forwarding), schema, shutdown. One discovery rule: a
   client finding no daemon re-executes `necroproc daemon` detached, handing
   its own terminal size down as the default geometry rungs — but only
   after the summon pre-flight judges the config file by the boot
@@ -941,7 +954,7 @@ claim).
   serving fails fast with the log-pointing line. A daemon that answers
   outranks its on-disk file.
 - **TUI** — ratatui chrome around a tui-term pane rendering the chosen
-  process's parser. The horde strip carries every process's summary; modals
+  process's pane. The horde strip carries every process's summary; modals
   cover the process dropdown (live — its rows repaint from the synced
   summaries while it is up, the cursor anchored by name), the preset picker
   (a snapshot of the catalog, the RAISER's own name riding in the
@@ -966,9 +979,9 @@ claim).
   preset swap mid-scroll), the picker's footer note walks a carousel: the
   note scrolls a window at a time, breathing at both ends, latest note wins.
 - **attach** — the minimal viewer: raw mode + the alternate screen, a
-  local vt100 parser seeded by the same SSE snapshot, live chunks
-  feeding it, tui-term's `PseudoTerminal` fullscreen with no chrome —
-  the wheel scrolls the parser's scrollback, `q`/ctrl-c leaves. No
+  local terminal on the client's seat seeded by the same snapshot, live
+  chunks feeding it, tui-term's `PseudoTerminal` fullscreen with no
+  chrome — the wheel scrolls the terminal's history, `q`/ctrl-c leaves. No
   seat, no stdin forwarding — the viewer stays read-only to the child.
 
 ## Graceful shutdown

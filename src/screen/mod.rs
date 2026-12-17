@@ -1,8 +1,10 @@
-//! The daemon's one screen module (docs/architecture.md): a
-//! libghostty-vt terminal under every process screen, owned by ONE
-//! thread, and the voices that reach it. Nothing above this module
-//! names the engine — a query that cannot fail on a live terminal is
-//! `expect`ed with its reason inside the module.
+//! The one screen module (docs/architecture.md): a libghostty-vt
+//! terminal under every process screen, owned by ONE thread, and the
+//! voices that reach it — the daemon's seat — and, since 129, the
+//! client's: [`terminals`] owns every client terminal the same way and
+//! hands each frame an owned [`window::Window`]. Nothing above this
+//! module names the engine — a query that cannot fail on a live
+//! terminal is `expect`ed with its reason inside the module.
 //!
 //! ONE THREAD A PROCESS OWNS ITS TERMINAL (127.3): the binding's types
 //! are `!Send` — the C library may keep thread-local state — so a
@@ -49,6 +51,13 @@
 
 mod dump;
 pub(crate) mod tail;
+pub mod terminals;
+pub mod window;
+
+pub use window::Cell;
+pub use window::Paint;
+pub use window::Window;
+pub use window::WindowReader;
 
 #[cfg(test)]
 mod tests;

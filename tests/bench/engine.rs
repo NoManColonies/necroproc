@@ -11,14 +11,13 @@
 //! THE WINDOW IS THE CLIENT'S SHAPE: after every 16 KiB chunk the
 //! pane's rows and columns are copied into an OWNED grid — vt100
 //! through the `Screen::cell` loop, the way `PaneScreen::new` reads it
-//! (`src/tui/term.rs`, copied bench-local: the module is
-//! crate-private), libghostty-vt through `RenderState::update` and its
-//! row and cell iterators — the bridge a client-side engine swap (129)
-//! would build, in miniature. ONE OWNED CELL serves both engines: the
-//! cluster's UTF-8 inline (no heap a cell — ratatui's own cell keeps a
-//! compact string the same way), the two colours and the five
-//! attributes the pane's renderer reads. The pins hold the two engines
-//! to one window, cell for cell.
+//! (`src/tui/term.rs`), libghostty-vt the one way every window is read
+//! off the engine (`Window::read`). THE WINDOW IS THE
+//! PRODUCT'S OWN SINCE 129 (`necroproc::screen::{Cell, Window}`): the
+//! bridge this bench carried in miniature retired into it, and vt100's
+//! side now fills the product's window through a bench-local adapter —
+//! the one writer outside the seat. The pins hold the two engines to
+//! one window, cell for cell, the wide bit included.
 //!
 //! THE ACCOUNTING IS 125's: `libc::getrusage(RUSAGE_SELF)` deltas, and
 //! the feed is the pump's own — 16 KiB chunks. An engine warms on a
@@ -54,17 +53,14 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
-use libghostty_vt::RenderState;
 use libghostty_vt::Terminal;
-use libghostty_vt::render::CellIterator;
-use libghostty_vt::render::RowIterator;
-use libghostty_vt::style::Style;
-use libghostty_vt::style::StyleColor;
-use libghostty_vt::style::Underline;
+use necroproc::screen::Cell;
+use necroproc::screen::Paint;
+use necroproc::screen::Window;
+use necroproc::screen::WindowReader;
 use vt100::Cell as VtCell;
 use vt100::Color as VtColor;
 use vt100::Parser;
-use vt100::Screen as VtScreen;
 
 use crate::COLS;
 use crate::ROWS;
@@ -109,203 +105,47 @@ impl Shape {
     }
 }
 
-// ---- THE WINDOW (the client's shape) ----
+// ---- THE WINDOW (the client's shape; the product's own type) ----
 
-/// The inline room for a cell's cluster, in bytes — ratatui's compact
-/// string's own: nothing a pane prints allocates.
-const INLINE: usize = 24;
-
-/// The five attributes the pane's renderer reads of a cell
-/// (`PaneCell::apply`, `src/tui/term.rs`) — an owned cell's bits.
-const BOLD: u8 = 1 << 0;
-const ITALIC: u8 = 1 << 1;
-const UNDERLINE: u8 = 1 << 2;
-const INVERSE: u8 = 1 << 3;
-const DIM: u8 = 1 << 4;
-
-/// A colour as the pane's renderer takes it: the terminal's default, a
-/// palette index, or a direct RGB.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Paint {
-    Default,
-    Idx(u8),
-    Rgb(u8, u8, u8),
-}
-
-impl Paint {
-    fn of_vt100(color: VtColor) -> Self {
-        match color {
-            VtColor::Default => Self::Default,
-            VtColor::Idx(index) => Self::Idx(index),
-            VtColor::Rgb(r, g, b) => Self::Rgb(r, g, b),
-        }
-    }
-
-    fn of_ghostty(color: StyleColor) -> Self {
-        match color {
-            StyleColor::None => Self::Default,
-            StyleColor::Palette(index) => Self::Idx(index.0),
-            StyleColor::Rgb(rgb) => Self::Rgb(rgb.r, rgb.g, rgb.b),
-        }
+/// vt100's colour as the pane's renderer takes it.
+fn paint_of_vt100(color: VtColor) -> Paint {
+    match color {
+        VtColor::Default => Paint::Default,
+        VtColor::Idx(index) => Paint::Idx(index),
+        VtColor::Rgb(r, g, b) => Paint::Rgb(r, g, b),
     }
 }
 
-/// An OWNED cell — what a bridge hands a frame: the cluster's UTF-8
-/// inline, the two colours and the attributes the renderer reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct OwnedCell {
-    text: [u8; INLINE],
-    len: u8,
-    fg: Paint,
-    bg: Paint,
-    attrs: u8,
-}
-
-impl OwnedCell {
-    /// A blank in the terminal's default colours.
-    const BLANK: Self = Self {
-        text: [0; INLINE],
-        len: 0,
-        fg: Paint::Default,
-        bg: Paint::Default,
-        attrs: 0,
-    };
-
-    /// A cell from its cluster and its style. A cluster past the inline
-    /// room keeps its head on a char boundary (the tapes' clusters are
-    /// three bytes at most).
-    fn new(text: &str, fg: Paint, bg: Paint, attrs: u8) -> Self {
-        let mut cut = text.len().min(INLINE);
-        while !text.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        let mut cell = Self::BLANK;
-        cell.text[..cut].copy_from_slice(&text.as_bytes()[..cut]);
-        cell.len = u8::try_from(cut).expect("the inline room fits u8");
-        cell.fg = fg;
-        cell.bg = bg;
-        cell.attrs = attrs;
-        cell
+/// vt100's cell into the product's own — the bench-local adapter, the
+/// one writer outside the seat. The five attributes the pane's renderer
+/// reads, and the wide bit: vt100 marks the head of a two-column
+/// cluster with `is_wide`, its second column an empty cell.
+fn cell_of_vt100(cell: &VtCell) -> Cell {
+    let mut attrs = 0;
+    if cell.bold() {
+        attrs |= Cell::BOLD;
     }
-
-    /// vt100's cell, read the way `PaneCell::apply` reads it.
-    fn of_vt100(cell: &VtCell) -> Self {
-        let mut attrs = 0;
-        if cell.bold() {
-            attrs |= BOLD;
-        }
-        if cell.italic() {
-            attrs |= ITALIC;
-        }
-        if cell.underline() {
-            attrs |= UNDERLINE;
-        }
-        if cell.inverse() {
-            attrs |= INVERSE;
-        }
-        if cell.dim() {
-            attrs |= DIM;
-        }
-        Self::new(
-            cell.contents(),
-            Paint::of_vt100(cell.fgcolor()),
-            Paint::of_vt100(cell.bgcolor()),
-            attrs,
-        )
+    if cell.italic() {
+        attrs |= Cell::ITALIC;
     }
-
-    /// libghostty-vt's cell: the cluster the iteration handed back and
-    /// the style it answered for it.
-    fn of_ghostty(text: &str, style: &Style) -> Self {
-        let mut attrs = 0;
-        if style.bold {
-            attrs |= BOLD;
-        }
-        if style.italic {
-            attrs |= ITALIC;
-        }
-        if style.underline != Underline::None {
-            attrs |= UNDERLINE;
-        }
-        if style.inverse {
-            attrs |= INVERSE;
-        }
-        if style.faint {
-            attrs |= DIM;
-        }
-        Self::new(
-            text,
-            Paint::of_ghostty(style.fg_color),
-            Paint::of_ghostty(style.bg_color),
-            attrs,
-        )
+    if cell.underline() {
+        attrs |= Cell::UNDERLINE;
     }
-
-    fn text(&self) -> &str {
-        std::str::from_utf8(&self.text[..usize::from(self.len)])
-            .expect("a cluster cut on a char boundary is UTF-8")
+    if cell.inverse() {
+        attrs |= Cell::INVERSE;
     }
-}
-
-/// The window's room: the screen's cells.
-fn cells() -> usize {
-    usize::from(ROWS.get()) * usize::from(COLS.get())
-}
-
-/// The pane's window, owned: the screen's `ROWS × COLS` cells,
-/// row-major, one buffer filled a frame at a time.
-struct Window {
-    cells: Vec<OwnedCell>,
-    /// How many cells the frame pushed — counted past the grid's room
-    /// too, so an over-long walk is seen, never silently dropped.
-    pushed: usize,
-}
-
-impl Window {
-    fn new() -> Self {
-        Self {
-            cells: vec![OwnedCell::BLANK; cells()],
-            pushed: 0,
-        }
+    if cell.dim() {
+        attrs |= Cell::DIM;
     }
-
-    /// A frame begins: the buffer is refilled from its first cell.
-    fn begin(&mut self) {
-        self.pushed = 0;
+    if cell.is_wide() {
+        attrs |= Cell::WIDE;
     }
-
-    fn push(&mut self, cell: OwnedCell) {
-        if let Some(slot) = self.cells.get_mut(self.pushed) {
-            *slot = cell;
-        }
-        self.pushed += 1;
-    }
-
-    /// The cells the last frame pushed — the grid's room at most.
-    fn filled(&self) -> usize {
-        self.pushed.min(self.cells.len())
-    }
-
-    fn cell(&self, row: u16, col: u16) -> &OwnedCell {
-        &self.cells[usize::from(row) * usize::from(COLS.get()) + usize::from(col)]
-    }
-}
-
-/// The pane's first visible row — `window_start` (`src/tui/term.rs`),
-/// copied bench-local: the module is crate-private. A bench parser is
-/// never scrolled back, and its cursor rests on the last row once the
-/// tape has scrolled, so the window is the live screen; the law rides
-/// along whole, so the loop is the pane's own.
-fn window_start(screen: &VtScreen, height: u16) -> u16 {
-    if screen.scrollback() > 0 {
-        0
-    } else {
-        let (rows, _) = screen.size();
-        let (cursor_row, _) = screen.cursor_position();
-        cursor_row
-            .saturating_sub(height.saturating_sub(1))
-            .min(rows.get().saturating_sub(height))
-    }
+    Cell::new(
+        cell.contents(),
+        paint_of_vt100(cell.fgcolor()),
+        paint_of_vt100(cell.bgcolor()),
+        attrs,
+    )
 }
 
 // ---- THE ENGINES ----
@@ -318,7 +158,8 @@ fn window_start(screen: &VtScreen, height: u16) -> u16 {
 trait Engine {
     fn born() -> Self;
     fn feed(&mut self, chunk: &[u8]);
-    /// Copy the pane's window — the live screen — into owned cells.
+    /// Copy the engine's viewport into the window — the live screen —
+    /// the seat facts read beside the cells.
     fn window(&mut self, into: &mut Window);
     fn scrollback_rows(&self) -> usize;
 }
@@ -333,20 +174,26 @@ impl Engine for Parser {
     }
 
     /// `PaneScreen::new`'s loop (`src/tui/term.rs`): every pane cell is
-    /// the child's cell at its row over the window's seat — copied
-    /// here, borrowed there.
+    /// the child's cell at its row — the live screen, a bench parser
+    /// never scrolled.
     fn window(&mut self, into: &mut Window) {
         let screen = self.screen();
-        let offset = window_start(screen, ROWS.get());
         for row in 0..ROWS.get() {
             for col in 0..COLS.get() {
-                into.push(
+                into.put(
+                    row,
+                    col,
                     screen
-                        .cell(row + offset, col)
-                        .map_or(OwnedCell::BLANK, OwnedCell::of_vt100),
+                        .cell(row, col)
+                        .map_or_else(Cell::blank, cell_of_vt100),
                 );
             }
         }
+        into.set_seat(
+            screen.cursor_position(),
+            screen.scrollback(),
+            screen.scrollback_len(),
+        );
     }
 
     fn scrollback_rows(&self) -> usize {
@@ -354,17 +201,12 @@ impl Engine for Parser {
     }
 }
 
-/// libghostty-vt's seat: the terminal and its reader — one render state
-/// and its two iterators, born once and reused a frame at a time, as
-/// the daemon's own reader is (`src/screen/dump.rs`).
+/// libghostty-vt's seat: the terminal and the product's own reader —
+/// born once and reused a frame at a time, as the client seat's owner
+/// reuses its own.
 struct Ghostty {
     terminal: Terminal<'static>,
-    render: RenderState<'static>,
-    rows: RowIterator<'static>,
-    cells: CellIterator<'static>,
-    /// One cluster, as the engine hands it back (its read REPLACES the
-    /// buffer).
-    cluster: String,
+    reader: WindowReader,
 }
 
 impl Engine for Ghostty {
@@ -385,10 +227,7 @@ impl Engine for Ghostty {
             .expect("the engine takes its byte cap");
         Self {
             terminal,
-            render: RenderState::new().expect("the engine's render state allocates"),
-            rows: RowIterator::new().expect("the engine's row iterator allocates"),
-            cells: CellIterator::new().expect("the engine's cell iterator allocates"),
-            cluster: String::new(),
+            reader: WindowReader::new(),
         }
     }
 
@@ -396,32 +235,11 @@ impl Engine for Ghostty {
         self.terminal.vt_write(chunk);
     }
 
-    /// The bridge in miniature: one snapshot, its rows, each row's
-    /// cells — text and style copied out, nothing borrowed past the
-    /// frame.
+    /// The one way every window is read off the engine — the product's
+    /// own function, the buffer handed back for the re-use.
     fn window(&mut self, into: &mut Window) {
-        let snapshot = self
-            .render
-            .update(&self.terminal)
-            .expect("a render update on a live terminal allocates or cannot fail");
-        let mut rows = self
-            .rows
-            .update(&snapshot)
-            .expect("a row iteration over a fresh snapshot cannot fail");
-        while let Some(row) = rows.next() {
-            let mut cells = self
-                .cells
-                .update(row)
-                .expect("a cell iteration over a live row cannot fail");
-            while let Some(cell) = cells.next() {
-                let style = cell
-                    .style()
-                    .expect("a cell's style on a live terminal cannot fail");
-                cell.graphemes_utf8(&mut self.cluster)
-                    .expect("a cell's cluster on a live terminal cannot fail");
-                into.push(OwnedCell::of_ghostty(&self.cluster, &style));
-            }
-        }
+        let buffer = std::mem::replace(into, Window::empty());
+        *into = Window::read(&self.terminal, &mut self.reader, Some(buffer));
     }
 
     fn scrollback_rows(&self) -> usize {
@@ -434,11 +252,10 @@ impl Engine for Ghostty {
 /// The tape through one engine, the pump's way: 16 KiB at a time — and
 /// a window after every chunk when the shape is the client's.
 fn feed<E: Engine>(engine: &mut E, tape: &[u8], shape: Shape) {
-    let mut window = Window::new();
+    let mut window = Window::new(ROWS.get(), COLS.get());
     for chunk in tape.chunks(CHUNK) {
         engine.feed(chunk);
         if shape.windows() {
-            window.begin();
             engine.window(&mut window);
         }
     }
@@ -512,14 +329,10 @@ fn measure<E: Engine>(tape: &[u8], shape: Shape) -> Sample {
 
 // ---- THE GATE ----
 
-/// One shape's four ratios — libghostty-vt's share of vt100's cost on
-/// the best pass: `yes` first, then the three real tapes.
-type Ratios = [f64; 4];
-
 /// THE GATE'S CRITERIA on one shape (128): libghostty-vt costs at most
-/// HALF of vt100's on `yes`, and NO MORE than vt100's on each of the
-/// three real tapes — the bounds themselves are met.
-fn shape_opens(ratios: &Ratios) -> bool {
+/// HALF of vt100's on `yes`, and NO MORE than vt100's on each real
+/// tape after it — the bounds themselves are met.
+fn shape_opens(ratios: &[f64]) -> bool {
     ratios[0] <= 0.5 && ratios[1..].iter().all(|ratio| *ratio <= 1.0)
 }
 
@@ -613,8 +426,8 @@ fn print_table(rows: &[Row], tallied: bool) {
         "{:<10} {:>6} {:>12} {:<15} {:<13} {:<24} {:>7} {:>8}",
         "tape", "unit B", "rec/MiB", "shape", "engine", "passes", "best", "history"
     );
-    let mut ratios: [Ratios; 2] = [[0.0; 4]; 2];
-    for (index, row) in rows.iter().enumerate() {
+    let mut ratios: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
+    for row in rows.iter() {
         println!(
             "{:<10} {:>6} {:>12}",
             row.tape.label(),
@@ -623,7 +436,7 @@ fn print_table(rows: &[Row], tallied: bool) {
         );
         for shape in Shape::ALL {
             let pair = row.pair(shape);
-            ratios[usize::from(shape.windows())][index] = pair.ratio();
+            ratios[usize::from(shape.windows())].push(pair.ratio());
             for (engine, sample) in [("vt100", &pair.vt100), ("libghostty-vt", &pair.ghostty)] {
                 let passes = sample
                     .passes
@@ -694,7 +507,7 @@ fn print_table(rows: &[Row], tallied: bool) {
             }
         );
     }
-    let opens = ratios.iter().all(shape_opens);
+    let opens = ratios.iter().all(|shape| shape_opens(shape));
     println!(
         "THE GATE'S ARITHMETIC ON THIS TABLE: {} — the ruling is the user's",
         if opens {

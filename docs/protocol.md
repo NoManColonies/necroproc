@@ -47,7 +47,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /categories` | — | `CategoriesResponse` — the respected config's merged registry, one `CategorySummary { name, members }` per category in the registry's resolved order (walk order, first declaration keeping its seat); `members` lists the processes whose memberships carry the category, in the catalog's name order (the same list a category pin walks), so the counts DERIVE from the members. A declared-but-unmembered category is a row with an empty `members` — the verb refusals (below) do not apply here; the reply is a read, not an aim |
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
-| `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; a client that still counts lines converts it) |
+| `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
 | `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
@@ -325,7 +325,7 @@ base64, no record header. With `?history=true` the body opens on the
 snapshot render (the same bytes the SSE route base64s, under the same
 no-gaps order) and then carries every live chunk verbatim, in pump
 order; without the query it carries the live chunks alone. A consumer
-that asked for history feeds the body to a vt100 parser; a `tail`
+that asked for history feeds the body to its terminal; a `tail`
 writes it out. The route exists because the double encoding costs
 CPU on both sides, not because the old one lies. An unknown process
 refuses with the same 404 `ApiError` shape as every read route.
@@ -377,9 +377,9 @@ too — one law, both faces.
 
 The old face's frames decode to the same bytes the tape carries: the
 current clients read the octet route instead (a `tail` writes them
-out; `attach` and the TUI's pane feed them through a vt100 parser —
+out; `attach` and the TUI's pane feed them to their terminals —
 the mirror law); a client on this face writes the decoded bytes or
-feeds the parser the same way.
+feeds its terminal the same way.
 
 ### `GET /sse/events` — the lifecycle hub
 
@@ -392,10 +392,10 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `unpinned` | `name` | pin released |
 | `pruned` | `name` | an auto-raised dependency reaped by the prune cascade |
 | `selection` | `name`, `preset?` | preset chosen / cleared / swapped |
-| `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its parsers |
+| `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its panes |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
 | `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
-| `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added parsers, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
+| `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added panes, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 
 States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,

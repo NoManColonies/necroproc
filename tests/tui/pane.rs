@@ -380,6 +380,27 @@ fn a_reopened_window_replays_the_history_row_aligned() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+/// The page's seat, as its separator names it — `scrollback
+/// {offset}/{rows}` (129.4: the offset is the law; the rows are what
+/// the terminal holds, a live count).
+fn seat_of(page: &str) -> (usize, usize) {
+    let line = page
+        .lines()
+        .find(|line| line.contains(" · scrollback "))
+        .expect("the page names the seat");
+    let label = line
+        .rsplit(" · scrollback ")
+        .next()
+        .expect("the seat's label");
+    let (offset, rows) = label.split_once('/').expect("offset/rows");
+    let numbers = (
+        offset.parse().expect("the offset"),
+        rows.parse().expect("the rows"),
+    );
+    println!("the seat, as the page names it: scrollback {offset}/{rows}");
+    numbers
+}
+
 /// The freeze: `z` leaves the coven — alternate screen,
 /// raw mode, mouse capture all handed back — and hardcopies the chosen
 /// process's pane onto the real screen, framed by the separator and
@@ -421,7 +442,9 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
         &captured,
         &[
             "─── monk",
-            "scrollback 0/4000",
+            // 129.4: the rows the terminal HOLDS — none, before the
+            // monk ever spoke.
+            "scrollback 0/0",
             "press any key to re-enter the coven",
         ],
     );
@@ -479,7 +502,7 @@ fn the_freeze_hardcopies_the_pane_and_any_key_reenters() {
 /// The scroll seam, hardcopy edition (the wheel test's arithmetic):
 /// thirty verses spill the daemon's 24-row viewport, and the 21-row
 /// pane rides the cursor's bottom on the live tail. A live dump names
-/// `scrollback 0/4000` and holds that tail; one wheel notch (three
+/// the tail (`scrollback 0/…`) and holds it; one wheel notch (three
 /// rows) seats the pane off the newest rows — and the SECOND dump
 /// holds that seat instead: the page hardcopies the same anchor law
 /// the renderer draws, never the newest rows behind the operator's
@@ -526,8 +549,18 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     // The live dump: the seat is the tail, and the tail is what lands
     // on the real screen.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 0/4000"]);
+    // 129.4: the label's denominator is the rows the terminal holds —
+    // a live count while the monk chants — so the needle names the
+    // OFFSET (the law under test) and the reader checks the shape.
+    wait_until(&captured, &["scrollback 0/"]);
     let live_page = screen_text(&captured);
+    let (offset, rows) = seat_of(&live_page);
+    assert_eq!(offset, 0, "the live dump seats at the tail: {live_page:?}");
+    assert!(
+        rows > 0,
+        "the verses spilled into a history the page names: {live_page:?}"
+    );
+    println!("the live seat, as the page names it: scrollback {offset}/{rows}");
     assert!(
         live_page.contains("verse 39"),
         "the tail is the page's body: {live_page:?}"
@@ -555,8 +588,18 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     // The scrolled dump: the seat names itself, and the seat is what
     // lands — the live tail stayed below, out of the page.
     writer.write_all(b"z").expect("type z into the window");
-    wait_until(&captured, &["scrollback 3/4000"]);
+    wait_until(&captured, &["scrollback 3/"]);
     let scrolled_page = screen_text(&captured);
+    let (offset, rows) = seat_of(&scrolled_page);
+    assert_eq!(
+        offset, 3,
+        "the scrolled dump names the seat: {scrolled_page:?}"
+    );
+    assert!(
+        rows > 3,
+        "the seat sits inside a history the page names: {scrolled_page:?}"
+    );
+    println!("the scrolled seat, as the page names it: scrollback {offset}/{rows}");
     assert!(
         !scrolled_page.contains("verse 39"),
         "the tail is below the seat: {scrolled_page:?}"
@@ -628,7 +671,9 @@ fn the_freeze_answers_the_hint_click() {
         &captured,
         &[
             "─── monk",
-            "scrollback 0/4000",
+            // 129.4: the rows the terminal HOLDS — none, before the
+            // monk ever spoke.
+            "scrollback 0/0",
             "press any key to re-enter the coven",
         ],
     );

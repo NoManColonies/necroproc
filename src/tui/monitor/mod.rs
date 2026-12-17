@@ -1,24 +1,26 @@
 //! The monitor: the read-only view of one chosen process —
-//! its screen (a client-side `vt100::Parser` fed by the process's
-//! output stream — the client's two faces, [`crate::rpc::output`],
-//! rendered by tui-term through [`super::term::PaneScreen`]) and its
+//! its screen (a client terminal on the owner's seat,
+//! [`crate::screen::terminals`] — fed by the process's output stream,
+//! the client's two faces, [`crate::rpc::output`], and handed to each
+//! frame as an owned window, rendered by tui-term through
+//! [`super::term::PaneScreen`]) and its
 //! live state (the `/sse/events` lifecycle + the humanize-boundary
 //! `/processes` beat, spoken through the status vocabulary). The
 //! controls' aim: switching (the instant re-render from a
-//! warm parser) and the pin/unpin verbs as ready futures the loop
+//! warm pane) and the pin/unpin verbs as ready futures the loop
 //! runs outside its arms — plus the restart verb (`r`)
 //! — and honors the persistence rule on the pane: the daemon's screen
 //! is NEVER reset across attempts (the separators mark the
-//! boundaries in a continuous history), so the client parser mirrors
-//! it — a client that wiped its grid at every separator would desync
+//! boundaries in a continuous history), so the client terminal mirrors
+//! it — a client that wiped its screen at every separator would desync
 //! from the snapshot replays and the same-history scrollback the
 //! server holds.
 //!
 //! The law this module exists for (the mirror law's warm side): at
 //! startup the TUI subscribes to
 //! EVERY configured process at once, started or not, one stream each,
-//! each feeding its own parser — so a later monitor switch
-//! re-renders from an already-warm parser instead of waiting on a new
+//! each feeding its own terminal — so a later monitor switch
+//! re-renders from an already-warm pane instead of waiting on a new
 //! connection. The daemon's screens exist from t=0 (eager
 //! allocation), so every subscription is valid immediately.
 //!
@@ -26,30 +28,31 @@
 //! name) unless `--process` named one or the dropdown switched. The
 //! geometry comes from `GET /screen` (the wire law: the daemon owns
 //! the numbers; the wire is how clients learn them) because a snapshot
-//! replay is only faithful into an equal-sized parser.
+//! replay is only faithful into an equal-sized terminal.
 //!
-//! Tasks hold [`Client`] clones and never hold a parser lock across an
-//! await — bytes are fed under a per-event lock, the draw and the wheel
-//! take the same lock per frame. Stream ends speak the lore line
+//! Tasks hold [`Client`] clones and hand each event's bytes to the
+//! owner ([`pane`], 129) — the hand-off is bounded, so a task that
+//! outruns the owner waits and holds nothing across an await; the draw
+//! and the wheel ask the owner for a frame. Stream ends speak the lore line
 //! into the ring: the daemon went dark, and the pane keeps the last
 //! truth.
 
+mod pane;
 mod render;
 mod stream;
 pub(crate) mod swap;
 
+pub(crate) use pane::Pane;
 pub(crate) use render::bottom_border;
 pub(crate) use render::process_hints;
 pub(super) use render::rule_style;
 pub(crate) use render::scroll_word;
-pub(crate) use render::scrolled;
 pub(crate) use render::state_style;
 pub(crate) use render::top_border;
 pub(crate) use render::truncate_spans;
 pub(crate) use stream::Settled;
 
 use render::horde_spans;
-use render::scroll_parser;
 use render::strip;
 use stream::CategoriesCall;
 use stream::ConfigApplyCall;
@@ -65,12 +68,10 @@ use std::num::NonZeroU16;
 use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Span;
 use tokio::sync::watch;
-use vt100::Parser;
 
 use super::LOG_TARGET;
 use super::freeze;
@@ -83,6 +84,7 @@ use crate::entity::State;
 use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
+use crate::screen::terminals::Terminals;
 use crate::util::logging::RingTee;
 use crate::wire::ConfigPendingKind;
 use crate::wire::PendingConfig;
@@ -97,9 +99,9 @@ use crate::wire::UnpinRequest;
 #[cfg(test)]
 mod tests;
 
-/// The monitor's whole world: one parser per configured process, the
-/// geometry they were sized by, the summaries that name the states, and
-/// the lifecycle stream the loop drains for transitions.
+/// The monitor's whole world: one pane per configured process, every
+/// terminal on one owner's seat, the summaries that name the states,
+/// and the lifecycle stream the loop drains for transitions.
 pub struct Monitor {
     client: Client,
     /// The glyph theme, resolved once in `main` and carried so
@@ -127,9 +129,12 @@ pub struct Monitor {
     /// → bottom, colors washing out to the pane floor and the new
     /// body's in (the rules stay put). See [`swap`].
     pub(crate) swap: swap::SwapState,
-    /// The chosen parser lives here too — every parser stays warm
-    /// (the fan-out), only one renders.
-    parsers: HashMap<ProcessName, Arc<Mutex<Parser>>>,
+    /// The chosen pane lives here too — every pane stays warm (the
+    /// fan-out), only one renders.
+    panes: HashMap<ProcessName, Pane>,
+    /// The one owner of every pane's terminal (129): a thread a client,
+    /// joined when the monitor goes.
+    terminals: Arc<Terminals>,
     /// The daemon-wide lifecycle stream, drained by the window loop.
     /// `None` once it ends — the daemon went dark and the arm retires.
     pub lifecycle: Option<SseStream>,
@@ -152,7 +157,7 @@ pub struct Monitor {
     /// server closes its body (it resyncs instead), so a released
     /// name's task is retired HERE: the handle aborts it. A name
     /// released and re-added in one apply would otherwise leave the
-    /// old task feeding an orphaned parser forever.
+    /// old task feeding an orphaned terminal forever.
     tasks: HashMap<ProcessName, tokio::task::JoinHandle<()>>,
 }
 
@@ -177,18 +182,17 @@ impl Monitor {
     ) -> Result<Self, tui::Error> {
         let geometry: ScreenGeometry = client.get_json("/screen").await?;
         // The receipt is worth a ring line: the window's whole story —
-        // parser geometry, replay fidelity, scrollback depth — rides on
+        // pane geometry, replay fidelity, scrollback budget — rides on
         // these numbers, and the operator should see them at open. The
-        // daemon speaks a byte budget; the line beside it is what this
-        // client's line-counting parser makes of it (the conversion is
-        // temporary — until the client-side engine counts bytes).
+        // daemon speaks a byte budget, and the client's engine counts
+        // bytes too since 129: nothing is converted.
         tracing::info!(
             scrollback_capacity = %crate::entity::bytes::humanize(geometry.scrollback_capacity),
-            scrollback = geometry.scrollback_lines(),
             "screen {}×{}",
             geometry.rows,
             geometry.cols
         );
+        let terminals = Arc::new(Terminals::spawn());
         let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
         let summaries = snapshot.processes;
         let chosen = pick_chosen(chosen_flag, &summaries)?;
@@ -211,26 +215,21 @@ impl Monitor {
             )),
         };
 
-        // Per-process parsers, seeded from each process's OWN stored
+        // Per-process panes, born from each process's OWN stored
         // geometry — mixed geometries are representable, and the boot
         // default alone no longer describes the world (the summaries
         // carry each process's truth; `/screen` unnamed only names the
         // boot default).
-        let mut parsers = HashMap::new();
+        let mut panes = HashMap::new();
         for summary in &summaries {
-            parsers.insert(
+            panes.insert(
                 summary.name.clone(),
-                Arc::new(Mutex::new(fresh_parser(&summary.geometry))),
+                Pane::birth(&terminals, &summary.geometry),
             );
         }
         let mut tasks = HashMap::new();
-        for name in parsers.keys() {
-            let task = subscription(
-                name.clone(),
-                client.clone(),
-                Arc::clone(&parsers[name]),
-                tee.clone(),
-            );
+        for (name, pane) in &panes {
+            let task = subscription(name.clone(), client.clone(), pane.handle(), tee.clone());
             tasks.insert(name.clone(), tokio::spawn(task));
         }
         let lifecycle = Some(client.sse("/sse/events").await?);
@@ -247,7 +246,8 @@ impl Monitor {
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries,
-            parsers,
+            panes,
+            terminals,
             lifecycle,
             aim,
             tee: tee.clone(),
@@ -258,7 +258,7 @@ impl Monitor {
 
     /// The BARE raise (`necroproc tree`): the snapshot and the
     /// lifecycle stream ONLY — no `/screen` geometry, no per-process
-    /// parsers, no output-stream subscriptions, no `/config/pending`
+    /// panes, no output-stream subscriptions, no `/config/pending`
     /// discovery, no aim. The tree needs none of the pane's world; a
     /// bare client coexists with a running full TUI like every CLI
     /// verb — it touches nothing the aimed window owns. The chosen
@@ -282,7 +282,8 @@ impl Monitor {
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
             summaries: snapshot.processes,
-            parsers: HashMap::new(),
+            panes: HashMap::new(),
+            terminals: Arc::new(Terminals::spawn()),
             lifecycle,
             aim: watch::channel(None).0,
             tee: tee.clone(),
@@ -294,12 +295,12 @@ impl Monitor {
     /// THE TARGETED REFRESH: the apply's diff moved the
     /// world and the window keeps its feet. NO re-bootstrap — the
     /// summaries re-sync from the daemon (released rows gone, added
-    /// rows in), the released parsers leave AND their subscription
+    /// rows in), the released panes leave AND their subscription
     /// tasks are retired (the stream's recovery means a task no
     /// longer ends on the server closing its body — the handle's
     /// abort is the retirement; a name released and re-added in one
     /// apply would otherwise leave the old task feeding an orphaned
-    /// parser), the added names warm a parser and a subscription of
+    /// terminal), the added names warm a pane and a subscription of
     /// their own, and the chosen process re-aims ONLY if it was
     /// released (the boot rule: same name else first). Existing
     /// subscriptions for surviving processes stay AS IS — the
@@ -312,31 +313,34 @@ impl Monitor {
                 return;
             }
         };
-        // RELEASED: the parsers leave, the tasks retire. (A released
-        // chosen re-aims below.)
+        // RELEASED: the panes leave — their terminals dropped with
+        // them — and the tasks retire. (A released chosen re-aims
+        // below.)
         for name in &diff.released {
-            self.parsers.remove(name);
+            if let Some(pane) = self.panes.remove(name) {
+                pane.free();
+            }
             if let Some(task) = self.tasks.remove(name) {
                 task.abort();
             }
             tracing::info!("released {name} — its pane is gone");
         }
-        // ADDED: fresh parser + subscription — the boot fan-out's
+        // ADDED: a fresh pane + subscription — the boot fan-out's
         // same ritual, one row at a time, the handle kept for the
         // next release.
         for name in &diff.added {
             let Some(summary) = snapshot.processes.iter().find(|row| &row.name == name) else {
                 continue;
             };
-            let parser = Arc::new(parking_lot::Mutex::new(fresh_parser(&summary.geometry)));
+            let pane = Pane::birth(&self.terminals, &summary.geometry);
             let task = subscription(
                 name.clone(),
                 self.client.clone(),
-                Arc::clone(&parser),
+                pane.handle(),
                 self.tee.clone(),
             );
             self.tasks.insert(name.clone(), tokio::spawn(task));
-            self.parsers.insert(name.clone(), parser);
+            self.panes.insert(name.clone(), pane);
             tracing::info!("added {name} — its pane warmed");
         }
         // The chosen re-aims ONLY if it was released (same rule as
@@ -367,27 +371,27 @@ impl Monitor {
     }
 
     /// The daemon's truth moved for ONE process (`Resized` on the
-    /// lifecycle hub) — that process's parser mirrors it, holder or
-    /// not, so the pane stays faithful to a child that now stands at
-    /// its holder's window. The OTHER parsers keep their own stored
+    /// lifecycle hub) — that process's pane mirrors it, holder or not,
+    /// so the pane stays faithful to a child that now stands at its
+    /// holder's window. The OTHER panes keep their own stored
     /// geometries — mixed geometries are representable, and a resize
     /// on one process is no other process's truth. The scrollback rides
-    /// unchanged (vt100 keeps it through set_size).
-    pub fn resize_parser(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) {
-        if let Some(parser) = self.parsers.get(name) {
-            parser.lock().set_size(rows, cols);
+    /// with the engine's own reflow, the daemon's law.
+    pub fn resize_pane(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) {
+        if let Some(pane) = self.panes.get(name) {
+            pane.resize(rows, cols);
         }
     }
 
-    /// The chosen process's parser — the pane renders this one screen.
+    /// The chosen process's pane — the one the monitor renders.
     /// `None` with an empty catalog (no processes configured).
-    pub fn chosen_screen(&self) -> Option<Arc<Mutex<Parser>>> {
+    pub fn chosen_pane(&self) -> Option<&Pane> {
         let chosen = self.chosen.as_ref()?;
-        self.parsers.get(chosen).cloned()
+        self.panes.get(chosen)
     }
 
     /// The instant switch: point the pane at another
-    /// process. LOCAL — the parser is already warm (every configured
+    /// process. LOCAL — the pane is already warm (every configured
     /// process has been subscribed since the raise), so the next draw
     /// re-renders a screen that has been eating bytes all along: no new
     /// connection, no snapshot wait. The name comes from the dropdown's
@@ -395,7 +399,7 @@ impl Monitor {
     /// modal answered from an older truth — the live catalog is fixed
     /// anyway, no hot reload).
     pub fn switch_to(&mut self, name: &ProcessName) {
-        if self.parsers.contains_key(name) {
+        if self.panes.contains_key(name) {
             let former = self.chosen.clone();
             self.chosen = Some(name.clone());
             // The aim moves with the pane: the seat conversation
@@ -504,7 +508,7 @@ impl Monitor {
     /// follows the walks (the corpse rites' stages, the holds'
     /// cascades) to the batch's terminal. GLOBAL: no chosen dependence
     /// — the call carries no name, so even an empty-catalog window
-    /// (the parsers' client is all it needs) can send it; zero corpses
+    /// (the panes' client is all it needs) can send it; zero corpses
     /// refuses 409 and the footer note speaks the refusal.
     pub fn revive(&self) -> StreamCall {
         let client = self.client.clone();
@@ -668,25 +672,24 @@ impl Monitor {
 
     /// Wheel the chosen pane's view: positive `lines` toward older
     /// output (into the history), negative toward newer (back to the
-    /// live tail). One parser lock, the draw's own; the target clamps at
-    /// zero here and at the history's depth inside vt100
-    /// ([`Parser::screen`]`().set_scrollback`). A catalog-less monitor
+    /// live tail). The owner moves the viewport; the target clamps at
+    /// zero and at the history's depth there. A catalog-less monitor
     /// has nothing to scroll.
     pub fn scroll_chosen(&self, lines: isize) {
-        if let Some(parser) = self.chosen_screen() {
-            scroll_parser(&parser, lines);
+        if let Some(pane) = self.chosen_pane() {
+            pane.scroll(lines);
         }
     }
 
     /// Snap the chosen pane's view back to the live tail (scrollback
     /// 0) — `G`'s engine, the keyboard's one-step walk home beside
     /// [`Monitor::scroll_chosen`]'s row-per-press steps and the
-    /// wheel's notches. One parser lock, the same one the scroll
-    /// rides; a catalog-less monitor has nothing to snap (and the
-    /// leg never speaks there — at the tail the key is a no-op).
+    /// wheel's notches. A catalog-less monitor has nothing to snap
+    /// (and the leg never speaks there — at the tail the key is a
+    /// no-op).
     pub fn tail_chosen(&self) {
-        if let Some(parser) = self.chosen_screen() {
-            parser.lock().screen_mut().set_scrollback(0);
+        if let Some(pane) = self.chosen_pane() {
+            pane.tail();
         }
     }
 
@@ -696,15 +699,15 @@ impl Monitor {
     /// `body_rows` × `body_cols` is the caller's truth — the window
     /// loop owns [`super::CHROME_ROWS`] and the terminal's live size —
     /// so the hardcopy is exactly the window the operator was looking
-    /// at. The parser lock is held only for the render; SSE keeps
-    /// feeding (and the parsers keep changing) while the page is on
-    /// the real screen. `None` with an empty catalog — `z` is unmapped
+    /// at. The page is taken off the pane's frame; the stream keeps
+    /// feeding (and the owner keeps parsing) while the page is on the
+    /// real screen. `None` with an empty catalog — `z` is unmapped
     /// when there is nothing to freeze.
     pub fn freeze_page(&self, body_rows: u16, body_cols: u16) -> Option<String> {
-        let parser = self.chosen_screen()?;
+        let pane = self.chosen_pane()?;
         let summary = self.chosen_summary()?;
-        let guard = parser.lock();
-        Some(freeze::page(&guard, summary, body_rows, body_cols))
+        let window = pane.window();
+        Some(freeze::page(&window, summary, body_rows, body_cols))
     }
 
     /// Re-read `/processes`: the state strip's truth. Rides every
@@ -768,27 +771,6 @@ impl Monitor {
     pub(super) fn roll_horde_face(&mut self) {
         self.horde_face = crate::cli::throb::roll(self.glyphs.spinners);
     }
-}
-
-/// A parser shaped by the daemon's geometry — the raise's grids,
-/// any future re-seed's, and attach's viewer are the same shape, so a
-/// client screen is indistinguishable from the server's: same rows,
-/// same cols, and a scrollback that holds at least the history the
-/// server keeps. THE CONVERSION IS TEMPORARY (127.2): the daemon
-/// speaks a byte budget and this parser still counts lines — the
-/// wire type owns the arithmetic.
-pub(crate) fn fresh_parser(geometry: &ScreenGeometry) -> Parser {
-    Parser::new(
-        geometry
-            .rows
-            .try_into()
-            .expect("the daemon's geometry is non-zero"),
-        geometry
-            .cols
-            .try_into()
-            .expect("the daemon's geometry is non-zero"),
-        geometry.scrollback_lines(),
-    )
 }
 
 /// The choice the pane renders: `--process` names it (and a name the

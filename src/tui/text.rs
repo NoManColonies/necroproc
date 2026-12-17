@@ -21,7 +21,7 @@ use crate::tui::theme;
 /// exactly one row, so the tail-follow math below never predicts what
 /// ratatui would do — we own the wrap outright (hard, terminal-style,
 /// like every other surface this project renders through, from the CLI's
-/// passthrough to the vt100 monitor). Ring text is ANSI-free by
+/// passthrough to the monitor pane). Ring text is ANSI-free by
 /// construction (the styled-chrome boundary), so cell widths are trustworthy.
 pub(super) fn wrap_chunks(text: &str, width: u16) -> Vec<&str> {
     if width == 0 {

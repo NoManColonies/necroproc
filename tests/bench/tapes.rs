@@ -6,8 +6,10 @@
 //! cursor home, 24 rows in their own truecolor foregrounds, the last
 //! row's newline scrolling once and a reverse-video status row landing
 //! on the new bottom line; a one-line spinner — erase-line, carriage
-//! return, a cyan glyph, a counter, never a scroll. The first is the
-//! flood 125 measured; the other three are what a watched process
+//! return, a cyan glyph, a counter, never a scroll; a CJK service log
+//! (129) — wide glyphs, a cluster with a combining mark, and a wide
+//! glyph seated on the last column, where it cannot fit. The first is
+//! the flood 125 measured; the others are what a watched process
 //! prints all day. A child of `engine.rs` since the window shape
 //! (128): the builders and their pins together, the engines apart.
 
@@ -24,9 +26,9 @@ pub(crate) const TAPE: usize = 4 * 1024 * 1024;
 
 pub(crate) const MIB: usize = 1024 * 1024;
 
-/// The four tapes. Each is a builder of one RECORD at a time — a line,
-/// a log record, a frame — so a tape is a whole number of them and
-/// never ends mid-sequence.
+/// The tapes. Each is a builder of one RECORD at a time — a line, a
+/// log record, a frame — so a tape is a whole number of them and never
+/// ends mid-sequence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tape {
     /// `y\r\n`: a line per write, a scroll per line.
@@ -38,11 +40,20 @@ pub(crate) enum Tape {
     Repaint,
     /// A one-line spinner redraw.
     Spinner,
+    /// A CJK service log: wide glyphs, a fullwidth comma, a cluster
+    /// with a combining mark, and a wide glyph on the last column.
+    Wide,
 }
 
 impl Tape {
     /// The table's rows, in order.
-    pub(crate) const ALL: [Self; 4] = [Self::Yes, Self::BuildLog, Self::Repaint, Self::Spinner];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Yes,
+        Self::BuildLog,
+        Self::Repaint,
+        Self::Spinner,
+        Self::Wide,
+    ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
@@ -50,6 +61,7 @@ impl Tape {
             Self::BuildLog => "build-log",
             Self::Repaint => "repaint",
             Self::Spinner => "spinner",
+            Self::Wide => "wide",
         }
     }
 
@@ -92,6 +104,20 @@ impl Tape {
                     out,
                     "\x1b[2K\r\x1b[36m{}\x1b[0m working {n:6} items",
                     GLYPHS[n % GLYPHS.len()]
+                );
+            }
+            Self::Wide => {
+                // A CJK service log line, 81 columns wide on the
+                // 80-column screen: its last glyph is wide and sits on
+                // the last column, where it cannot fit — the wrap
+                // carries it whole. The ideographs are typed (none is a
+                // box glyph); the combining mark and the glyph at the
+                // margin are cited by code point, so the pins and the
+                // tape name them the same way.
+                let _ = write!(
+                    out,
+                    "\x1b[36mINFO\x1b[0m 服务 api-{n:04} · 请求 GET /v1/items 200 ok · 耗时 {:3} ms · co\u{301}t 总计，完成 a\u{7EC8}\r\n",
+                    n % 900
                 );
             }
         }
@@ -231,4 +257,42 @@ fn the_spinner_tape_never_scrolls() {
 
     let (tape, frames) = Tape::Spinner.build();
     assert_eq!(records_per_mib(frames, tape.len()), 27_594);
+}
+
+/// The wide tape's records a MiB — the table's shape column.
+const RECORDS_PER_MIB: usize = 9_555;
+
+/// The CJK tape: a record is one log line 81 columns wide — past the
+/// 80 it wraps at — carrying wide glyphs and a cluster with a combining
+/// mark, and its last glyph is a wide one seated on the screen's last
+/// column, where it cannot fit (the tape's builder cites it by code
+/// point). The widths are counted, not trusted.
+#[test]
+fn the_wide_tape_seats_a_wide_glyph_on_the_last_column() {
+    use unicode_width::UnicodeWidthStr as _;
+
+    let mut record = Vec::new();
+    Tape::Wide.push_record(0, &mut record);
+    let record = String::from_utf8(record).expect("a record is UTF-8");
+    let line = record.trim_end_matches("\r\n");
+    let text = line.replace("\x1b[36m", "").replace("\x1b[0m", "");
+    assert!(text.starts_with("INFO "), "INFO opens the record, in cyan");
+    assert!(record.ends_with("\r\n"), "a record is one closed line");
+    assert!(text.contains('\u{301}'), "a cluster with a combining mark");
+    assert!(text.contains('，'), "a fullwidth comma, two columns");
+    assert_eq!(
+        text.width(),
+        COLS.get() as usize + 1,
+        "one column past the screen"
+    );
+    let (before, last) = text.split_at(text.len() - '\u{7EC8}'.len_utf8());
+    assert!(last.starts_with('\u{7EC8}'));
+    assert_eq!(
+        before.width(),
+        COLS.get() as usize - 1,
+        "the wide glyph starts on the LAST column, where two do not fit"
+    );
+
+    let (tape, records) = Tape::Wide.build();
+    assert_eq!(records_per_mib(records, tape.len()), RECORDS_PER_MIB);
 }

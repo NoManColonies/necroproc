@@ -13,16 +13,17 @@
 //! write, the worst case, present on both sides of the container
 //! line. THE CONSUMERS ARE THE PRODUCT'S OWN, in-process through the
 //! lib — the old face is `Client::sse` + the real `SseStream` + the
-//! real `decode_output` + a vt100 parser (the monitor's own
-//! subscription loop), the new face is `Client::octet`'s raw bytes
-//! into the same parser. The harness owns only the feed loop, as the
+//! real `decode_output` + the client's seat (the monitor's own
+//! subscription loop since 129: a terminal on its owner, the bytes
+//! handed to it), the new face is `Client::octet`'s raw bytes handed
+//! to the same seat. The harness owns only the feed loop, as the
 //! consumers' loops do.
 //!
 //! THE ACCOUNTING NEEDS NO TOOL: `libc::getrusage` deltas —
 //! `RUSAGE_CHILDREN` across the daemon's life (read after its reaping,
 //! and holding the flood's own CPU too: the daemon reaps `yes`, and a
 //! reaped child's clock folds into its parent's), `RUSAGE_SELF` across
-//! the consumer's window; the bytes fed to the parser are counted, and
+//! the consumer's window; the bytes handed to the seat are counted, and
 //! the chunks they arrived in. THE SERIAL LAW: children usage sums EVERY
 //! reaped child, so two daemons alive at once would poison each
 //! other's deltas — the world lock holds one daemon at a time, and
@@ -58,20 +59,22 @@ use crate::cpu_seconds;
 use crate::thread_split;
 use crate::threads;
 use crate::tick_s;
+use bytes::Bytes;
 use necroproc::entity::PresetName;
 use necroproc::entity::ProcessName;
 use necroproc::entity::State;
 use necroproc::rpc::Client;
+use necroproc::screen::terminals::Id;
+use necroproc::screen::terminals::Terminals;
 use necroproc::wire::PinRequest;
 use necroproc::wire::PinResponse;
 use necroproc::wire::ProcessesSnapshot;
-use necroproc::wire::scrollback_lines;
 use necroproc::wire::sse::OUTPUT_EVENT;
 use necroproc::wire::sse::SNAPSHOT_EVENT;
 use necroproc::wire::sse::decode_output;
 use necroproc::wire::stream::output_route;
+use std::sync::Arc;
 use tokio_stream::StreamExt;
-use vt100::Parser;
 
 /// One measuring window per run; three runs per scenario. Long enough
 /// that the raise's boot noise drowns, short enough that four
@@ -89,8 +92,8 @@ static WORLD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The scenarios, each a fixed window: (1) the floor — the flood with
 /// no subscriber, the daemon's own parse sitting under every row after
-/// it; (2) the old route, history asked, into the parser; (3) the new
-/// route, history asked, into the parser; (4) the new route, live
+/// it; (2) the old route, history asked, into the seat; (3) the new
+/// route, history asked, into the seat; (4) the new route, live
 /// only, discarded.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
@@ -169,7 +172,7 @@ impl Threads {
 
 /// One run's row: the daemon's CPU across its whole life (raise →
 /// flood → reap), the consumer's CPU across its window, the bytes fed
-/// to the parser and the chunks they arrived in (none on the floor),
+/// to the seat and the chunks they arrived in (none on the floor),
 /// the window's real elapsed span — and, on the floor, the daemon's
 /// threads across the window.
 struct Row {
@@ -190,8 +193,9 @@ impl Row {
     }
 
     /// Consumer CPU per MiB fed — the headline number: the old face
-    /// pays framing parse + base64 decode + vt100, the new face pays
-    /// vt100 alone (live-only pays neither).
+    /// pays framing parse + base64 decode + the seat (the hand-off and
+    /// the engine's parse on the owner), the new face pays the seat
+    /// alone (live-only pays neither).
     fn consumer_per_mib(&self) -> f64 {
         if self.bytes == 0 {
             return 0.0; // no bytes, no rate — no division bomb
@@ -312,19 +316,49 @@ struct Fed {
     chunks: usize,
 }
 
+/// The client's seat (129): the product's own consumer — one owner
+/// thread, the bytes handed to it as the monitor's subscription loop
+/// hands them (`src/tui/monitor/stream.rs`). The hand-off is the
+/// product's: a full queue waits for the room.
+struct Seat {
+    terminals: Arc<Terminals>,
+    id: Id,
+}
+
+impl Seat {
+    /// A terminal at the shared geometry under the daemon's byte cap.
+    fn born() -> Self {
+        let terminals = Arc::new(Terminals::spawn());
+        let id = terminals.birth(ROWS.get(), COLS.get(), SCROLLBACK_CAPACITY);
+        Self { terminals, id }
+    }
+
+    fn feed(&self, bytes: Bytes) {
+        assert!(
+            self.terminals.feed(self.id, bytes),
+            "the owner takes the bytes"
+        );
+    }
+
+    /// The window's ask: the owner answers only after every byte handed
+    /// before it is parsed (the queue's order) — the drain before the
+    /// clock is read.
+    fn settled(&self) {
+        self.terminals
+            .window(self.id, None)
+            .expect("the owner answers a window");
+    }
+}
+
 /// The OLD face: the monitor's own subscription loop
 /// (`src/tui/monitor/stream.rs`) — the real `SseStream`'s events
-/// through the real `decode_output`, payload bytes into the vt100
-/// parser.
+/// through the real `decode_output`, the payload handed to the seat
+/// the way the product's SSE adapter hands it (a copy into a `Bytes`).
 async fn consume_old(socket: &Path, window: Duration) -> Fed {
     let client = Client::bind(socket).expect("bind the client");
     let route = "/sse/output/flood?history=true";
     let mut stream = client.sse(route).await.expect("subscribe the old route");
-    let mut parser = Parser::new(
-        ROWS,
-        COLS,
-        scrollback_lines(SCROLLBACK_CAPACITY, COLS.get()),
-    );
+    let seat = Seat::born();
     let started = Instant::now();
     let before = cpu_seconds(libc::RUSAGE_SELF);
     let mut fed = Fed::default();
@@ -343,24 +377,21 @@ async fn consume_old(socket: &Path, window: Duration) -> Fed {
         };
         fed.bytes += payload.as_slice().len() as u64;
         fed.chunks += 1;
-        parser.process(payload.as_slice());
+        seat.feed(Bytes::from(payload.as_slice().to_vec()));
     }
+    seat.settled();
     fed.cpu_s = cpu_seconds(libc::RUSAGE_SELF) - before;
     fed
 }
 
-/// The NEW face: `Client::octet`'s raw byte stream into the same
-/// parser (history asked → the snapshot rides first, verbatim). With
-/// `parse` off the bytes are counted and discarded — the live-only
-/// scenario, the new face's floor.
+/// The NEW face: `Client::octet`'s raw byte stream handed to the same
+/// seat, the `Bytes` moved whole (history asked → the snapshot rides
+/// first, verbatim). With `parse` off the bytes are counted and
+/// discarded — the live-only scenario, the new face's floor.
 async fn consume_new(socket: &Path, route: &str, parse: bool, window: Duration) -> Fed {
     let client = Client::bind(socket).expect("bind the client");
     let mut body = client.octet(route).await.expect("open the tape");
-    let mut parser = Parser::new(
-        ROWS,
-        COLS,
-        scrollback_lines(SCROLLBACK_CAPACITY, COLS.get()),
-    );
+    let seat = Seat::born();
     let started = Instant::now();
     let before = cpu_seconds(libc::RUSAGE_SELF);
     let mut fed = Fed::default();
@@ -372,9 +403,10 @@ async fn consume_new(socket: &Path, route: &str, parse: bool, window: Duration) 
         fed.bytes += chunk.len() as u64;
         fed.chunks += 1;
         if parse {
-            parser.process(&chunk);
+            seat.feed(chunk);
         }
     }
+    seat.settled();
     fed.cpu_s = cpu_seconds(libc::RUSAGE_SELF) - before;
     fed
 }

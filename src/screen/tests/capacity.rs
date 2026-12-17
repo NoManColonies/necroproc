@@ -9,7 +9,6 @@ use libghostty_vt::Terminal;
 use tokio::sync::broadcast;
 
 use crate::entity::OutputChunk;
-use crate::wire::scrollback_lines;
 
 use super::CAPACITY;
 use super::Reader;
@@ -245,34 +244,40 @@ fn no_line_limit_is_ever_set() {
     assert_eq!(limit(&terminal), None, "after a resize");
 }
 
-/// THE CLIENT'S CONVERSION NEVER UNDERCUTS THE ENGINE: at seven
-/// widths, a client that still counts lines gives its parser
-/// `scrollback_lines(capacity, cols)` rows — and the engine's MOST
-/// rows (the peak of what it keeps while plain lines pour in, one a
-/// write) never exceed them. The default budget, and a budget under
-/// the engine's two-page floor — accepted, never refused, keeping its
-/// two pages (127.12's law) and still inside the conversion.
+/// THE CLIENT HOLDS AT LEAST THE HISTORY THE DAEMON HOLDS (the
+/// mirror law, RE-SHAPED at 129): the client's engine is the daemon's
+/// own — the same bytes, the same byte budget — so the law holds by
+/// construction, and the pin reads it off a real replay. At seven
+/// widths a daemon's screen is filled past its budget and dumps its
+/// history; a client terminal under the same budget replays the dump
+/// whole. The default budget, and a budget under the engine's two-page
+/// floor — accepted, never refused, keeping its two pages (127.12's
+/// law) and mirrored the same. The pair is printed for the seal.
 #[test]
-fn the_mirror_capacity_never_undercuts_the_engine() {
+fn the_client_holds_at_least_the_history_the_daemon_holds() {
     for capacity in [CAPACITY, 1000] {
         for cols in WIDTHS {
-            let budget = scrollback_lines(capacity, cols);
-            let mut terminal = engine(cols, 24, capacity);
-            let mut peak = 0;
-            for _ in 0..budget {
-                terminal.vt_write(b"y\r\n");
-                peak = peak.max(history_rows(&terminal));
+            let mut daemon = engine(cols, 24, capacity);
+            for _ in 0..6_000 {
+                daemon.vt_write(b"line past the budget\r\n");
             }
+            let mut reader = Reader::new();
+            let dump = reader.dump(&mut daemon, true);
+            let held = history_rows(&daemon);
+
+            let mut client = engine(cols, 24, capacity);
+            client.vt_write(dump.as_bytes());
+            let mirrored = history_rows(&client);
             println!(
-                "conversion table: a {capacity:>7}-byte budget at {cols:>3} columns: the engine kept at most {peak:>5} rows, the client's parser gets {budget:>5}"
+                "mirror table: a {capacity:>7}-byte budget at {cols:>3} columns: the daemon holds {held:>5} rows, the client {mirrored:>5}"
             );
             assert!(
-                peak > 0,
+                held > 0,
                 "a {capacity}-byte budget is accepted — the engine keeps its floor's pages"
             );
             assert!(
-                peak <= budget,
-                "at {cols} columns a {capacity}-byte budget kept {peak} rows — past the client's {budget}"
+                mirrored >= held,
+                "at {cols} columns a {capacity}-byte budget: the client mirrored {mirrored} rows of the daemon's {held}"
             );
         }
     }

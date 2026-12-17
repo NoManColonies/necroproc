@@ -29,11 +29,12 @@
 //! tree); the passthrough verbs (`tail`/`dump`) keep writing
 //! raw bytes to std stdout, because AutoStream would strip the CHILD's
 //! ANSI when stdout is a pipe — `dump | cat` must keep the child's
-//! colors (attach renders instead — the parser's screen, chrome-free).
+//! colors (attach renders instead — the pane's screen, chrome-free).
 //! The input rule: no stdin FORWARDING anywhere — the verbs never
 //! speak to the child; attach's viewer handles its LOCAL keys (wheel
 //! scroll, ctrl-c/q quit), everything else stays input-free.
 
+pub mod attach;
 pub mod describe;
 pub mod glyphs;
 pub mod progress;
@@ -41,21 +42,14 @@ pub mod status;
 pub mod style;
 pub mod throb;
 
+pub use attach::attach;
+
 use std::io::Write;
 use std::io::stdout;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crossterm::event::EnableMouseCapture;
-use crossterm::event::Event;
-use crossterm::event::EventStream;
-use crossterm::event::KeyCode;
-use crossterm::event::KeyEventKind;
-use crossterm::event::KeyModifiers;
-use crossterm::execute;
-use crossterm::terminal::EnterAlternateScreen;
-use crossterm::terminal::enable_raw_mode;
 use snafu::IntoError;
 use snafu::prelude::*;
 use tokio_stream::StreamExt;
@@ -68,16 +62,6 @@ use crate::config;
 use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
-use crate::tui::PaneScreen;
-use crate::tui::fresh_parser;
-use crate::tui::restore_shell;
-use crate::tui::scrolled;
-use crate::tui::wheel_delta;
-use ratatui::Terminal;
-use ratatui::backend::CrosstermBackend;
-use ratatui::prelude::Widget;
-use tui_term::widget::PseudoTerminal;
-use vt100::Parser;
 
 use crate::error::cli::Error;
 use crate::error::cli::IoSnafu;
@@ -99,7 +83,6 @@ use crate::wire::PinRequest;
 use crate::wire::ProcessesSnapshot;
 use crate::wire::ResizeRequest;
 use crate::wire::ResizeResponse;
-use crate::wire::ScreenGeometry;
 use crate::wire::ShutdownResponse;
 use crate::wire::UnpinRequest;
 use crate::wire::UnpinResponse;
@@ -769,125 +752,6 @@ pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<
     }
     let bytes = client.get_bytes(&route).await?;
     emit(&mut stdout(), &bytes)
-}
-
-/// `attach <name>` — the minimal viewer: raw mode + the alternate
-/// screen, a LOCAL vt100 parser seeded by the same SSE snapshot (the
-/// replayable ANSI lands in its scrollback), live chunks feeding it —
-/// the monitor pane's client-side model. tui-term's `PseudoTerminal`
-/// fullscreen, NO chrome: no rules, no horde, no footer — the widget
-/// alone. The wheel scrolls the parser's stored scrollback (the
-/// monitor's exact math); `q` and ctrl-c end the viewer. No stdin
-/// FORWARDING ever — the viewer stays read-only to the child; the
-/// LOCAL keys are the viewer's own. The daemon's server-side screen
-/// size is the summon truth (no seat, no PTY resize — tail holds the
-/// seat, attach never asks); a client-side resize just redraws.
-pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
-    let client = connect(config).await?;
-    warn_version_mismatch(&client, config, &format!("attach {name}"));
-    // Subscribe BEFORE entering the alternate screen: a 404 for an
-    // unknown name must fail on the ordinary terminal, with the ordinary
-    // error line. The output stream carries the recovery: attach's
-    // parser is replaced on every reset, the new body's snapshot
-    // re-seeds it.
-    let mut stream = client.output_stream(&name, true).await?;
-    let route = crate::wire::stream::output_route(&name);
-    // The daemon's server-side screen size is the summon truth: the
-    // parser is its exact shape — the same law the monitor's panes
-    // wear (a client screen indistinguishable from the server's).
-    let geometry: ScreenGeometry = client.get_json(&format!("/screen?process={name}")).await?;
-    let mut parser = fresh_parser(&geometry);
-
-    // The TUI's ritual — raw mode, the alternate screen, the mouse
-    // wheel. Every fallible step stays on the ordinary terminal.
-    enable_raw_mode().context(IoSnafu)?;
-    execute!(std::io::stdout(), EnterAlternateScreen, EnableMouseCapture).context(IoSnafu)?;
-    let mut terminal = Terminal::new(CrosstermBackend::new(std::io::stdout())).context(IoSnafu)?;
-
-    let mut events = EventStream::new();
-    let outcome = view(&mut stream, &route, &mut parser, &mut terminal, &mut events).await;
-    // The shell gets its view back no matter how the vision ended; after
-    // a broken pipe even the restore fails — best effort from here on.
-    restore_shell();
-    match outcome {
-        Ok(()) => {
-            eprintln!("detached");
-            Ok(())
-        }
-        Err(err) => Err(err),
-    }
-}
-
-/// The viewer's loop: draw the parser's pane fullscreen, then wait on
-/// the three wakes — a fed frame (the snapshot seeds, live bytes
-/// continue; drawn next pass), a local event (the wheel scrolls, `q`
-/// and ctrl-c quit, a resize redraws), or the signal. The single owner
-/// means no lock: the parser is this loop's alone, unlike the
-/// monitor's (whose subscription tasks share it under a mutex).
-async fn view(
-    stream: &mut rpc::output::OutputStream,
-    route: &str,
-    parser: &mut Parser,
-    terminal: &mut Terminal<CrosstermBackend<std::io::Stdout>>,
-    events: &mut EventStream,
-) -> Result<(), Error> {
-    loop {
-        terminal
-            .draw(|frame| {
-                let area = frame.area();
-                let pane = PaneScreen::new(parser.screen(), area.height, area.width);
-                PseudoTerminal::new(&pane).render(area, frame.buffer_mut());
-            })
-            .context(IoSnafu)?;
-        tokio::select! {
-            frame = stream.next() => {
-                let Some(item) = frame else {
-                    return Err(StreamEndedSnafu {
-                        route: route.to_owned(),
-                    }
-                    .build()
-                    .into());
-                };
-                match item? {
-                    rpc::output::Output::Feed(bytes) => parser.process(&bytes),
-                    rpc::output::Output::Reset => {
-                        // THE GAP: the daemon dropped the body and its
-                        // recovery reopened it — the parser is rebuilt
-                        // at the old screen's size and scrollback, and
-                        // the new body's snapshot re-seeds it; the
-                        // loop's top redraws.
-                        let (rows, cols) = parser.screen().size();
-                        let scrollback = parser.screen().scrollback_len();
-                        *parser = Parser::new(rows, cols, scrollback);
-                    }
-                }
-            }
-            maybe_event = events.next() => {
-                match maybe_event {
-                    Some(Ok(Event::Key(key))) if key.kind == KeyEventKind::Press => {
-                        if key.code == KeyCode::Char('q')
-                            || (key.code == KeyCode::Char('c')
-                                && key.modifiers.contains(KeyModifiers::CONTROL))
-                        {
-                            return Ok(());
-                        }
-                    }
-                    Some(Ok(Event::Mouse(mouse))) => {
-                        if let Some(delta) = wheel_delta(mouse.kind) {
-                            let current = parser.screen().scrollback();
-                            parser.screen_mut().set_scrollback(scrolled(current, delta));
-                        }
-                    }
-                    // A resize redraws (the loop top); every other
-                    // gesture is nobody's.
-                    Some(Ok(_)) => {}
-                    // The event source died — detach quietly.
-                    _ => return Ok(()),
-                }
-            }
-            _ = tokio::signal::ctrl_c() => return Ok(()),
-        }
-    }
 }
 
 /// tail's output-stream loop: write each `Feed` out raw; on `Reset`

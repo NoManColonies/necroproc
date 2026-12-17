@@ -95,10 +95,9 @@ pub use self::capacity::resolve_capacity;
 pub use self::intro::resolve_intro;
 pub use self::view::CHROME_ROWS;
 // The attach viewer's shares: the laws the monitor pane and the
-// minimal viewer speak identically — the parser's shaping, the wheel's
-// arithmetic and mapping, the pane's screen bridge.
-pub(crate) use monitor::fresh_parser;
-pub(crate) use monitor::scrolled;
+// minimal viewer speak identically — a pane on the terminals' seat, the
+// wheel's mapping, the pane's screen bridge.
+pub(crate) use monitor::Pane;
 pub(crate) use mouse::wheel_delta;
 pub(crate) use term::PaneScreen;
 

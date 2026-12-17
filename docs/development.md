@@ -254,8 +254,8 @@ bench, below). The
 routes' harness carries no product code: one world per run (a scratch
 config, a fresh daemon, one pinned `yes` flooding its PTY), the
 consumers are the product's own in-process paths (`Client::sse` +
-`decode_output` + a vt100 parser on the old face, `Client::octet` into
-the same parser on the new face), and the accounting is `getrusage`
+`decode_output` + the client's seat on the old face, `Client::octet` into
+the same seat on the new face), and the accounting is `getrusage`
 deltas — `RUSAGE_CHILDREN` across the daemon's raise-and-reap,
 `RUSAGE_SELF` across the consumer's window, bytes counted at the
 parser's mouth. The scenarios: the floor (the flood with no
@@ -309,9 +309,10 @@ which a per-chunk cost reads as a per-byte one.
 - **The engine bench** (`tests/bench/engine.rs`, its pins in
   `engine/tests.rs`; the tapes and their pins in `tapes.rs`) sets the
   two terminal engines against each other
-  on the same bytes, no daemon: four tapes built in memory (the `yes`
-  flood, a build log, a full-screen repaint, a one-line spinner) fed in
-  the pump's 16 KiB chunks to a vt100 parser and a libghostty-vt
+  on the same bytes, no daemon: five tapes built in memory (the `yes`
+  flood, a build log, a full-screen repaint, a one-line spinner, a CJK
+  service log whose last wide glyph cannot fit the screen's last column)
+  fed in the pump's 16 KiB chunks to a vt100 parser and a libghostty-vt
   terminal at the shared geometry, one `RUSAGE_SELF` delta per
   whole-tape pass after a warm quarter — each tape under both orders
   of its shapes, the lesser floor kept, so the order of measurement is
@@ -319,10 +320,12 @@ which a per-chunk cost reads as a per-byte one.
   TWO SHAPES: the parse alone (the daemon's cost — one owner
   thread a process feeds the engine) and the parse with a window built
   after every chunk (the client's — what a pane pays a frame: vt100
-  through the `Screen::cell` loop the pane uses, libghostty-vt through
-  its render state's iterators, both copied into one owned grid — the
-  bridge a client-side engine swap would build, in miniature). The
-  table carries the gate's arithmetic beside the numbers. Only the
+  through the `Screen::cell` loop the pane uses, libghostty-vt the one
+  way every window is read off it, both copied into the product's own
+  window, `necroproc::screen::Window` — the bridge every client frame is
+  handed; vt100's side is filled through a bench-local adapter, the one
+  writer outside the seat). The table carries the gate's arithmetic
+  beside the numbers. Only the
   engines' speeds ride the ignored test — the tapes' shapes, the
   per-MiB arithmetic, the gate's criteria, what each engine keeps as
   history (vt100 the old daemon's thousand lines, the reference;

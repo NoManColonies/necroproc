@@ -4,12 +4,9 @@
 
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
 
-use parking_lot::Mutex;
 use tokio::sync::watch;
 use tokio_stream::StreamExt;
-use vt100::Parser;
 
 use crate::cli::throb::Outcome;
 use crate::entity::ProcessName;
@@ -19,6 +16,7 @@ use crate::error::client::StreamEndedSnafu;
 use crate::rpc::Client;
 use crate::rpc::output::Output;
 use crate::rpc::sse::SseStream;
+use crate::tui::monitor::pane::PaneHandle;
 use crate::tui::progress::ProgressSeed;
 use crate::util::logging::RingTee;
 use crate::wire::ApplyConfigResponse;
@@ -315,26 +313,29 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
     }
 }
 
-/// One subscription: the process's output stream, fed into its parser
-/// until the daemon goes dark. The opening snapshot seeds the parser
-/// (subscribe-before-snapshot ordering is the server's no-gaps
-/// contract), live bytes follow — each fed frame bumps the tee's
-/// redraw wake, one of the loop's four render triggers. The parser is
-/// a faithful MIRROR of the daemon's screen (the persistence rule:
-/// the screen is never reset across attempts — the separators mark
-/// the boundaries in a continuous history, and the mirror keeps
-/// snapshot replays, attach-time screens, and scrollback depth
-/// honest). The stream's own recovery rides inside: a dropped body
-/// whose daemon still answers lands as a RESET — the parser is
-/// replaced at the old screen's size and scrollback (the new body's
-/// snapshot re-seeds it) and one ring line speaks the gap; the
-/// mirror law survives the drop. Ends speak the lore line into the
-/// ring. A frame that lies about the wire warns and rides on — the
-/// mirror keeps the frames that did not lie.
+/// One subscription: the process's output stream, handed to its
+/// terminal's owner until the daemon goes dark. The opening snapshot
+/// seeds the terminal (subscribe-before-snapshot ordering is the
+/// server's no-gaps contract), live bytes follow — each handed frame
+/// bumps the tee's redraw wake, one of the loop's four render
+/// triggers, and the wake's ask stands in the owner's queue behind the
+/// bytes that raised it. The terminal is a faithful MIRROR of the
+/// daemon's screen (the persistence rule: the screen is never reset
+/// across attempts — the separators mark the boundaries in a
+/// continuous history, and the mirror keeps snapshot replays,
+/// attach-time screens, and scrollback depth honest). The hand-off is
+/// bounded: a stream that outruns the owner waits for the room, and
+/// holds nothing across the wait. The stream's own recovery rides
+/// inside: a dropped body whose daemon still answers lands as a RESET
+/// — the terminal is reset on its owner (the engine's own `reset()`,
+/// 129.7) and the new body's snapshot re-seeds it — and one ring line
+/// speaks the gap; the mirror law survives the drop. Ends speak the
+/// lore line into the ring. A frame that lies about the wire warns and
+/// rides on — the mirror keeps the frames that did not lie.
 pub(super) async fn subscription(
     name: ProcessName,
     client: Client,
-    parser: Arc<Mutex<Parser>>,
+    pane: PaneHandle,
     tee: RingTee,
 ) {
     let mut stream = match client.output_stream(name.as_str(), true).await {
@@ -348,16 +349,15 @@ pub(super) async fn subscription(
     loop {
         match stream.next().await {
             Some(Ok(Output::Feed(bytes))) => {
-                parser.lock().process(&bytes);
+                pane.feed(bytes);
                 tee.bump();
             }
             Some(Ok(Output::Reset)) => {
-                {
-                    let mut guard = parser.lock();
-                    let (rows, cols) = guard.screen().size();
-                    let scrollback = guard.screen().scrollback_len();
-                    *guard = Parser::new(rows, cols, scrollback);
-                }
+                // THE GAP: the daemon dropped the body and its recovery
+                // reopened it — the terminal is cleared on its owner and
+                // the new body's snapshot re-seeds it; the next frame
+                // redraws.
+                pane.reset();
                 tracing::info!(
                     target: super::LOG_TARGET,
                     "{name}: the output stream dropped — resuming; the gap's bytes are lost"

@@ -2,6 +2,7 @@ use super::*;
 
 use crate::cli::glyphs::Glyphs;
 use crate::cli::glyphs::Spinner;
+use crate::screen::terminals::scrolled;
 
 /// The plain cycle — the ASCII column's own face, the roll's
 /// identity: the test stands in for a rolled face deterministically.
@@ -674,30 +675,26 @@ fn the_wheel_scrolls_into_the_history_and_back_to_the_tail() {
     // live window opens on `line 15`. Three rows up, the window
     // opens on `line 12` — history that had left the screen. All
     // the way down again, the live tail is exactly where it was.
-    let parser = history(20);
-    assert_eq!(parser.screen().scrollback_len(), 14);
-    assert_eq!(top_left(&parser), "l", "line 15 tops the live window");
-    assert_eq!(
-        parser.screen().cell(0, 6).expect("the cell").contents(),
-        "5",
-        "…which is `line 15`"
-    );
+    let (terminals, id) = history(20);
+    let window = frame(&terminals, id);
+    assert_eq!(window.history(), 14);
+    assert_eq!(top_left(&window), "l", "line 15 tops the live window");
+    assert_eq!(at(&window, 0, 6), "5", "…which is `line 15`");
 
-    let parser = Mutex::new(parser);
-    scroll_parser(&parser, 3);
-    let screen = parser.lock().screen().clone();
-    assert_eq!(screen.scrollback(), 3);
+    terminals.scroll(id, 3);
+    let window = frame(&terminals, id);
+    assert_eq!(window.offset(), 3);
     assert_eq!(
-        screen.cell(0, 6).expect("the cell").contents(),
+        at(&window, 0, 6),
         "2",
         "three rows up, the window opens on `line 12`"
     );
 
-    scroll_parser(&parser, -50);
-    let screen = parser.lock().screen().clone();
-    assert_eq!(screen.scrollback(), 0, "the wheel returns to the tail");
+    terminals.scroll(id, -50);
+    let window = frame(&terminals, id);
+    assert_eq!(window.offset(), 0, "the wheel returns to the tail");
     assert_eq!(
-        screen.cell(0, 6).expect("the cell").contents(),
+        at(&window, 0, 6),
         "5",
         "and the live window opens on `line 15` again"
     );
@@ -705,17 +702,17 @@ fn the_wheel_scrolls_into_the_history_and_back_to_the_tail() {
 
 #[test]
 fn the_wheel_clamps_at_both_ends_of_the_history() {
-    let parser = Mutex::new(history(20));
-    scroll_parser(&parser, 1_000);
-    let screen = parser.lock().screen().clone();
+    let (terminals, id) = history(20);
+    terminals.scroll(id, 1_000);
+    let window = frame(&terminals, id);
     assert_eq!(
-        screen.scrollback(),
-        screen.scrollback_len(),
+        window.offset(),
+        window.history(),
         "far past the top, the window rests on the oldest row"
     );
-    scroll_parser(&parser, -1_000);
+    terminals.scroll(id, -1_000);
     assert_eq!(
-        parser.lock().screen().scrollback(),
+        frame(&terminals, id).offset(),
         0,
         "far past the bottom, the live tail"
     );
@@ -731,31 +728,28 @@ fn scrolling_stays_pinned_while_the_child_prints() {
     // scrollback OFFSET by the same count instead of dragging the
     // view down — the window stays glued to the content it shows.
     // (At offset 0 the view follows the tail, as a tail should.)
-    let parser = Mutex::new(history(20));
-    scroll_parser(&parser, 5);
-    {
-        let screen = parser.lock().screen().clone();
-        assert_eq!(screen.scrollback(), 5);
-        assert_eq!(
-            screen.cell(0, 6).expect("the cell").contents(),
-            "0",
-            "the window opens on `line 10`"
-        );
-    }
+    let (terminals, id) = history(20);
+    terminals.scroll(id, 5);
+    let window = frame(&terminals, id);
+    assert_eq!(window.offset(), 5);
+    assert_eq!(at(&window, 0, 6), "0", "the window opens on `line 10`");
     // Three more lines arrive while scrolled: the window must not
     // move — same content, offset grown by the same three.
-    {
-        let mut parser = parser.lock();
-        parser.process(b"line 21\r\nline 22\r\nline 23\r\n");
-    }
-    let screen = parser.lock().screen().clone();
+    assert!(
+        terminals.feed(
+            id,
+            Bytes::copy_from_slice(b"line 21\r\nline 22\r\nline 23\r\n")
+        ),
+        "the owner takes the lines"
+    );
+    let window = frame(&terminals, id);
     assert_eq!(
-        screen.scrollback(),
+        window.offset(),
         8,
         "the offset grew with the scroll so the view stays pinned"
     );
     assert_eq!(
-        screen.cell(0, 6).expect("the cell").contents(),
+        at(&window, 0, 6),
         "0",
         "still `line 10` at the top: nothing the child printed moved the view"
     );

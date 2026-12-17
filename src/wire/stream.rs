@@ -8,7 +8,7 @@
 //! render (the same bytes the old route base64s) then every live chunk
 //! verbatim in pump order; without it the live chunks alone. NO
 //! FRAMING: no SSE fields, no base64, no record header — a consumer
-//! feeds the body to a vt100 parser or writes it out.
+//! feeds the body to its terminal or writes it out.
 //!
 //! A lagged subscriber obeys THE QUIET WINDOW (both routes, one law):
 //! the ring is pushed through, and the body ends only after 500 ms of

@@ -1489,6 +1489,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "clap",
+ "compact_str 0.9.1",
  "crossterm",
  "dirs",
  "envy",

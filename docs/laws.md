@@ -16,13 +16,13 @@ from it.
 
 ## The mirror law
 
-The client-side parser never resets. A client mirrors a process's screen by
-replaying the same byte stream the daemon's parser consumes — snapshot
-first, then the live feed — and stays faithful by never discarding its grid
-mid-life. Restarts do not re-snapshot: the new attempt's spawn separator
-arrives on the same stream and is the boundary. A window that learns the
-world resized mirrors its parsers to the new geometry; it does not start
-over.
+The client-side terminal never resets across attempts. A client mirrors a
+process's screen by replaying the same byte stream the daemon's terminal
+consumes — snapshot first, then the live feed — and stays faithful by never
+discarding its screen mid-life. Restarts do not re-snapshot: the new
+attempt's spawn separator arrives on the same stream and is the boundary.
+A window that learns the world resized mirrors its terminals to the new
+geometry; it does not start over.
 
 ## The schema law
 

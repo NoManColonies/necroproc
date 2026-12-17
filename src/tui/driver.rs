@@ -85,7 +85,7 @@ pub(super) enum Half {
 /// former triggers, moved behind the driver.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum MonitorWake {
-    /// Fresh content in a parser or the ring (the tee's channel
+    /// Fresh content in a pane or the ring (the tee's channel
     /// bumped — bursts coalesce).
     Redraw,
     /// A humanized uptime next changes (the beat).
@@ -137,7 +137,7 @@ pub(super) enum Wake {
 /// beat, the dialog throb — exactly today's arms, moved behind one
 /// struct.
 pub(super) struct MonitorDriver {
-    /// The tee's redraw watch (fresh log lines and fed parser bytes
+    /// The tee's redraw watch (fresh log lines and fed pane bytes
     /// bump it). The sender can never drop — the tee outlives the
     /// loop — so the arm's error case never fires.
     redraw: watch::Receiver<u64>,

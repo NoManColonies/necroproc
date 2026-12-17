@@ -128,7 +128,7 @@ pub(super) fn handle_key(
         // arrows walk the snapshot or scroll
         // the diary's seat); Enter acts
         // on a chooser — a switch is LOCAL
-        // (the parser is warm), a pin hands
+        // (the pane is warm), a pin hands
         // the request to the control future
         // and closes the modal at once (the
         // strip speaks the outcome as the
@@ -633,7 +633,7 @@ pub(super) fn handle_key(
                     // toward the present, and `G` — the capital
                     // convention; lowercase `g` stays the category fetch
                     // above — snaps the live tail home in one step. The
-                    // vt100 clamps both ends itself (0 and the history's
+                    // owner clamps both ends itself (0 and the history's
                     // depth); a catalog-less pane has nothing to move.
                     // HINT CLICKS RIDE FREE: the legs' synthesized
                     // Up/Down/`G` land on these arms, every law above
@@ -656,7 +656,7 @@ pub(super) fn handle_key(
                     // the cycle's reverse and forward gears exactly as
                     // Left/Right, `j`/`k` the pane's walk exactly as
                     // Down/Up. THE SAME ARMS — every law above (the
-                    // vt100 clamps, the catalog-less no-ops) inherited
+                    // owner's clamps, the catalog-less no-ops) inherited
                     // whole.
                     crossterm::event::KeyCode::Char('h') => {
                         monitor.cycle(false);

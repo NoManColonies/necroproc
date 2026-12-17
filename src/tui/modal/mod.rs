@@ -7,7 +7,7 @@
 //! crate), colored by the strip's own state palette, the pin glyph
 //! (blue, the status tree's pin role) when pinned, the active preset —
 //! and Enter switches the monitored process,
-//! which is instant by the fan-out law (every parser is already warm,
+//! which is instant by the fan-out law (every pane is already warm,
 //! so the pane re-renders with no connection and no snapshot wait). The
 //! picker lists the monitored process's presets from the `/processes`
 //! snapshot; choosing one issues `POST /pin` — the pin API IS the

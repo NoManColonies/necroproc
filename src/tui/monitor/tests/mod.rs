@@ -1,14 +1,14 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use bytes::Bytes;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use tokio::sync::watch;
-use vt100::Parser;
 
 use super::Monitor;
 use super::beat_after;
@@ -17,8 +17,6 @@ use super::cycle_neighbor;
 use super::horde_spans;
 use super::pick_chosen;
 use super::process_hints;
-use super::render::scrolled;
-use super::scroll_parser;
 use super::state_style;
 use super::strip;
 use super::top_border;
@@ -29,6 +27,9 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::rpc::Client;
+use crate::screen::terminals::Id;
+use crate::screen::terminals::Terminals;
+use crate::screen::window::Window;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
@@ -36,10 +37,10 @@ mod render;
 
 #[cfg(test)]
 impl Monitor {
-    /// A raised-looking monitor without a daemon: empty parsers, no
-    /// lifecycle stream, the given summaries and aim — the dispatch
-    /// tests' stand-in (`raise` needs a live daemon; the keybinding
-    /// laws do not). `Client::bind` does no I/O.
+    /// A raised-looking monitor without a daemon: no panes, an owner's
+    /// seat with nothing on it, no lifecycle stream, the given summaries
+    /// and aim — the dispatch tests' stand-in (`raise` needs a live
+    /// daemon; the keybinding laws do not). `Client::bind` does no I/O.
     pub(crate) fn fixture(summaries: Vec<ProcessSummary>, chosen: Option<ProcessName>) -> Self {
         Self {
             client: Client::bind(std::path::Path::new("/necroproc-fixture.sock"))
@@ -48,7 +49,8 @@ impl Monitor {
             horde_face: crate::cli::throb::roll(Glyphs::ASCII.spinners),
             swap: super::swap::SwapState::new(),
             summaries,
-            parsers: HashMap::new(),
+            panes: HashMap::new(),
+            terminals: Arc::new(Terminals::spawn()),
             lifecycle: None,
             aim: watch::channel(chosen.clone()).0,
             tee: RingTee::new(1),
@@ -59,17 +61,35 @@ impl Monitor {
     }
 
     /// A pane behind the named process — the view-output dispatch's
-    /// stand-in (`switch_to` moves the aim only where a parser
-    /// speaks; the bare fixture has none).
+    /// stand-in (`switch_to` moves the aim only where a pane speaks;
+    /// the bare fixture has none): a terminal born on the fixture's
+    /// seat at 24×80, under the default budget.
     pub(crate) fn attach_parser(&mut self, name: &ProcessName) {
-        self.parsers.insert(
-            name.clone(),
-            std::sync::Arc::new(Mutex::new(Parser::new(
-                24.try_into().expect("test rows fit"),
-                80.try_into().expect("test cols fit"),
-                1000,
-            ))),
-        );
+        let geometry = crate::wire::ScreenGeometry {
+            rows: 24,
+            cols: 80,
+            scrollback_capacity: crate::config::DEFAULT_SCROLLBACK_CAPACITY,
+        };
+        self.panes
+            .insert(name.clone(), super::Pane::birth(&self.terminals, &geometry));
+    }
+
+    /// The tests' feed: bytes into the chosen pane, through its owner.
+    pub(crate) fn feed_chosen(&self, bytes: &[u8]) {
+        if let Some(pane) = self.chosen_pane() {
+            pane.feed(Bytes::copy_from_slice(bytes));
+        }
+    }
+
+    /// The chosen pane's seat, as its frame reads it: the rows the
+    /// viewport sits above the live tail.
+    pub(crate) fn chosen_offset(&self) -> usize {
+        self.chosen_pane().map_or(0, |pane| pane.window().offset())
+    }
+
+    /// The chosen pane's history, as its frame reads it.
+    pub(crate) fn chosen_history(&self) -> usize {
+        self.chosen_pane().map_or(0, |pane| pane.window().history())
     }
 }
 
@@ -280,26 +300,41 @@ fn the_beat_takes_the_nearest_alive_boundary() {
     assert_eq!(beat_after(&[bare]), None);
 }
 
-/// A 6-row parser with 50 rows of scrollback, fed `lines` numbered
-/// verses — the wheel's testbed. The cursor rests on the last line's
-/// end.
-fn history(lines: usize) -> Parser {
-    let mut parser = Parser::new(
-        6.try_into().expect("test rows fit"),
-        20.try_into().expect("test cols fit"),
-        50,
-    );
+/// A 6×20 terminal on a seat of its own, fed `lines` numbered verses
+/// — the wheel's testbed, the product's own path. The cursor rests on
+/// the last line's end. The answer is the seat and the terminal's
+/// name.
+fn history(lines: usize) -> (Terminals, Id) {
+    let terminals = Terminals::spawn();
+    let id = terminals.birth(6, 20, crate::config::DEFAULT_SCROLLBACK_CAPACITY);
     let fed: Vec<String> = (1..=lines).map(|i| format!("line {i:02}")).collect();
-    parser.process(fed.join("\r\n").as_bytes());
-    parser
+    assert!(
+        terminals.feed(id, Bytes::copy_from_slice(fed.join("\r\n").as_bytes())),
+        "the owner takes the verses"
+    );
+    (terminals, id)
 }
 
-fn top_left(parser: &Parser) -> String {
-    parser
-        .screen()
+/// A window off the seat's terminal.
+fn frame(terminals: &Terminals, id: Id) -> Window {
+    terminals
+        .window(id, None)
+        .expect("the owner answers a window")
+}
+
+fn top_left(window: &Window) -> String {
+    window
         .cell(0, 0)
-        .map(|cell| cell.contents().to_owned())
+        .map(|cell| cell.text().to_owned())
         .expect("the window's top-left holds a cell")
+}
+
+/// A window cell's text.
+fn at(window: &Window, row: u16, col: u16) -> String {
+    window
+        .cell(row, col)
+        .map(|cell| cell.text().to_owned())
+        .expect("the cell")
 }
 
 /// THE ARROWS' NEIGHBOR: the pure cycle — wrap both ends of the

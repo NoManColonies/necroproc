@@ -1,10 +1,14 @@
 //! The screen module's pins, a child file per law: `dump.rs` — the
 //! byte law; `capacity.rs` — the scrollback budget and the client's
-//! conversion; and here the hand-off's own laws across the owning
-//! thread — the one-hold law, the no-gaps order, the stall, the log.
+//! conversion; `window.rs` — the owned window's cells (129);
+//! `terminals.rs` — the client seat's laws across its owning thread
+//! (129); and here the daemon hand-off's own laws — the one-hold law,
+//! the no-gaps order, the stall, the log.
 
 mod capacity;
 mod dump;
+mod terminals;
+mod window;
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;

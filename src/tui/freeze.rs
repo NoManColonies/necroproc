@@ -12,12 +12,13 @@
 //! speak) —
 //! while the copied text stays clean: escape sequences live in the
 //! stream, the terminal's clipboard takes the plain characters. The
-//! writer mirrors vt100's own basic capture semantics (SGR diffs
-//! between style runs, colored blanks styled, trailing blanks skipped,
-//! wide glyphs one step over two columns) but owns the bytes outright,
-//! windowed to the pane's rows and columns — vt100's capture API
-//! speaks whole visible screens, and the page must speak the
-//! operator's window.
+//! writer mirrors the old basic capture's semantics (SGR diffs between
+//! style runs, colored blanks styled, trailing blanks skipped, wide
+//! glyphs one step over two columns) but owns the bytes outright,
+//! windowed to the pane's rows and columns — and since 129 it reads
+//! them off the pane's owned window ([`crate::screen::Window`]), the
+//! same frame the renderer draws: a pane and its hardcopy can never
+//! disagree.
 //!
 //! The key mechanics live in the window loop ([`super`]): `z` enters,
 //! every keypress re-enters the coven (alt screen, raw mode, mouse), and SSE
@@ -27,9 +28,11 @@
 
 use jiff::Timestamp;
 use snafu::ResultExt as _;
-use vt100::Parser;
 
 use crate::error::tui;
+use crate::screen::Cell;
+use crate::screen::Paint;
+use crate::screen::Window;
 use crate::util::time::epoch_ms;
 use crate::util::time::iso8601_utc;
 use crate::wire::ProcessSummary;
@@ -77,12 +80,11 @@ const RESET: &str = "\x1b[0m";
 /// the hardcopy is always exactly the window the operator was looking
 /// at, scrolled seat included.
 pub(super) fn page(
-    parser: &Parser,
+    window: &Window,
     summary: &ProcessSummary,
     body_rows: u16,
     body_cols: u16,
 ) -> String {
-    let screen = parser.screen();
     let mut out = String::new();
 
     // The page owns the real screen while it is out: clear and home
@@ -97,9 +99,10 @@ pub(super) fn page(
     // instant (the separator's ISO-8601 UTC, computed from the
     // snapshot's uptime — the daemon's only spawn-time fact, so a
     // process with no live attempt carries no stamp), and the
-    // scrollback seat (`offset/capacity` — `0` names the live tail).
-    // NOTHING else: no state, no pid, no preset — the dump is the
-    // child's output, not the strip.
+    // scrollback seat (`offset/rows held` — `0` names the live tail;
+    // the engine keeps a byte budget, so the rows it holds are the
+    // only depth there is, 129.4). NOTHING else: no state, no pid, no
+    // preset — the dump is the child's output, not the strip.
     out.push_str(RESET);
     out.push_str("─── ");
     out.push_str(&summary.name.to_string());
@@ -114,13 +117,13 @@ pub(super) fn page(
     }
     out.push_str(&format!(
         " · scrollback {}/{}\n",
-        screen.scrollback(),
-        screen.scrollback_capacity()
+        window.offset(),
+        window.history()
     ));
 
     // The pane's rows, one line each — the hardcopy of the window the
     // operator was looking at, live tail or scrolled seat alike.
-    let start = super::term::window_start(screen, body_rows);
+    let start = super::term::window_start(window, body_rows);
     let mut style = Style::default();
     for row in 0..body_rows {
         let mut line = String::new();
@@ -130,12 +133,12 @@ pub(super) fn page(
             // Past the child's viewport (a pane taller or wider than
             // the screen): the rest of the row is blank, like the
             // renderer's skipped cells.
-            let Some(cell) = screen.cell(start + row, col) else {
+            let Some(cell) = window.cell(start + row, col) else {
                 break;
             };
-            let advance = if cell.is_wide() { 2 } else { 1 };
+            let advance = if cell.wide() { 2 } else { 1 };
             let next = Style::of(cell);
-            if next.is_default() && !cell.has_contents() {
+            if next.is_default() && !cell.has_text() {
                 // A default blank: held, not printed — trailing
                 // blanks die, leading ones ride the next run.
                 blanks += 1;
@@ -146,11 +149,7 @@ pub(super) fn page(
                 style = next;
                 // A colored blank still earns its escape: the style
                 // moved, the space carries it.
-                line.push_str(if cell.has_contents() {
-                    cell.contents()
-                } else {
-                    " "
-                });
+                line.push_str(if cell.has_text() { cell.text() } else { " " });
             }
             col += advance;
         }
@@ -168,14 +167,13 @@ pub(super) fn page(
     out
 }
 
-/// One cell's presentation, read off vt100's public getters — the same
-/// vocabulary the pane's [`super::term::PaneCell`] mapping reads. The
-/// SGR diff is ours to emit: vt100's own `Attrs` writer needs its
-/// internal `Attrs` value, and no public getter returns one.
+/// One cell's presentation, read off the owned window's cell — the
+/// same vocabulary the pane's mapping reads ([`super::term`]). The SGR
+/// diff is ours to emit.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 struct Style {
-    fg: vt100::Color,
-    bg: vt100::Color,
+    fg: Paint,
+    bg: Paint,
     bold: bool,
     dim: bool,
     italic: bool,
@@ -184,10 +182,10 @@ struct Style {
 }
 
 impl Style {
-    fn of(cell: &vt100::Cell) -> Self {
+    fn of(cell: &Cell) -> Self {
         Self {
-            fg: cell.fgcolor(),
-            bg: cell.bgcolor(),
+            fg: cell.fg(),
+            bg: cell.bg(),
             bold: cell.bold(),
             dim: cell.dim(),
             italic: cell.italic(),
@@ -238,46 +236,72 @@ impl Style {
     }
 }
 
-/// One SGR parameter for a vt100 color: the 8 base hues as the classic
+/// One SGR parameter for a colour: the 8 base hues as the classic
 /// codes, the bright 8 as their aixterm aliases, indexed beyond 16
 /// through the 256-palette escape, and truecolor as the full `38;2` —
 /// the pane's passthrough rule (the child's colors ARE necroproc's
 /// colors), never a downscale. `39`/`49` hand the color back to the
 /// terminal default.
-fn color_param(color: vt100::Color, foreground: bool) -> String {
+fn color_param(paint: Paint, foreground: bool) -> String {
     let base = if foreground { 30 } else { 40 };
     let bright = if foreground { 90 } else { 100 };
     let deep = if foreground { "38" } else { "48" };
     let reset = if foreground { "39" } else { "49" };
-    match color {
-        vt100::Color::Default => reset.to_owned(),
-        vt100::Color::Idx(i) if i < 8 => (base + i).to_string(),
-        vt100::Color::Idx(i) if i < 16 => (bright + (i - 8)).to_string(),
-        vt100::Color::Idx(i) => format!("{deep};5;{i}"),
-        vt100::Color::Rgb(r, g, b) => format!("{deep};2;{r};{g};{b}"),
+    match paint {
+        Paint::Default => reset.to_owned(),
+        Paint::Idx(i) if i < 8 => (base + i).to_string(),
+        Paint::Idx(i) if i < 16 => (bright + (i - 8)).to_string(),
+        Paint::Idx(i) => format!("{deep};5;{i}"),
+        Paint::Rgb(r, g, b) => format!("{deep};2;{r};{g};{b}"),
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use bytes::Bytes;
+
     use super::page;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
+    use crate::screen::terminals::Id;
+    use crate::screen::terminals::Terminals;
     use crate::wire::ProcessSummary;
-    use vt100::Parser;
 
-    /// A parser with `lines` printed from the top, `\r\n`-separated,
-    /// cursor resting at the end of the last line — the tests' screen
-    /// factory. Scrollback capacity rides the argument.
-    fn parser(rows: u16, cols: u16, scrollback: usize, lines: &[String]) -> Parser {
-        let mut parser = Parser::new(
-            rows.try_into().expect("test rows fit"),
-            cols.try_into().expect("test cols fit"),
-            scrollback,
+    /// A terminal on a seat of its own with `lines` printed from the
+    /// top, `\r\n`-separated, cursor resting at the end of the last
+    /// line — the tests' screen factory, the product's own path (born,
+    /// fed and read back through the owner).
+    fn screen(rows: u16, cols: u16, lines: &[String]) -> (Terminals, Id) {
+        let terminals = Terminals::spawn();
+        let id = terminals.birth(rows, cols, crate::config::DEFAULT_SCROLLBACK_CAPACITY);
+        feed(&terminals, id, &lines.join("\r\n"));
+        (terminals, id)
+    }
+
+    fn feed(terminals: &Terminals, id: Id, text: &str) {
+        assert!(
+            terminals.feed(id, Bytes::copy_from_slice(text.as_bytes())),
+            "the owner takes the bytes"
         );
-        parser.process(lines.join("\r\n").as_bytes());
-        parser
+    }
+
+    /// The page off the pane's frame.
+    fn hardcopy(
+        terminals: &Terminals,
+        id: Id,
+        summary: &ProcessSummary,
+        body_rows: u16,
+        body_cols: u16,
+    ) -> String {
+        page(
+            &terminals
+                .window(id, None)
+                .expect("the owner answers a window"),
+            summary,
+            body_rows,
+            body_cols,
+        )
     }
 
     /// `line N` for N in `range` — the multi-line screens' factory.
@@ -325,15 +349,15 @@ mod tests {
 
     #[test]
     fn the_page_frames_the_pane_with_name_scrollback_and_hint() {
-        let parser = parser(6, 20, 1000, &[String::from("hello")]);
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[String::from("hello")]);
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(
             page.starts_with("\x1b[2J\x1b[H\x1b[0m─── monk "),
             "the clean page, framed name: {page:?}"
         );
         assert!(
-            page.contains(" · scrollback 0/1000\n"),
-            "the seat: {page:?}"
+            page.contains(" · scrollback 0/0\n"),
+            "the seat — the rows HELD, 129.4: {page:?}"
         );
         assert!(page.contains("press any key to re-enter the coven"));
         assert!(page.contains("hello"), "the body holds the row");
@@ -343,8 +367,8 @@ mod tests {
     fn an_alive_process_stamps_the_spawn_instant_in_iso8601_utc() {
         let mut alive = summary();
         alive.uptime_ms = Some(5_000);
-        let parser = parser(6, 20, 1000, &[String::from("hello")]);
-        let page = page(&parser, &alive, 4, 20);
+        let (terminals, id) = screen(6, 20, &[String::from("hello")]);
+        let page = hardcopy(&terminals, id, &alive, 4, 20);
         let stamped = page
             .split_once(" · spawned ")
             .expect("the separator carries the stamp")
@@ -357,8 +381,8 @@ mod tests {
 
     #[test]
     fn an_idle_process_carries_no_stamp() {
-        let parser = parser(6, 20, 1000, &[String::from("hello")]);
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[String::from("hello")]);
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(
             !page.contains("spawned"),
             "no live attempt, no stamp: {page:?}"
@@ -371,8 +395,8 @@ mod tests {
         // 3-row pane, anchored at the cursor's bottom, opens on the
         // last lines — the early rows are above the window, the
         // anchor law the renderer and the dump share.
-        let parser = parser(6, 20, 1000, &lines(1..=10));
-        let page = page(&parser, &summary(), 3, 20);
+        let (terminals, id) = screen(6, 20, &lines(1..=10));
+        let page = hardcopy(&terminals, id, &summary(), 3, 20);
         assert!(page.contains("line 10"), "the cursor's line: {page:?}");
         assert!(page.contains("line 8"), "the window's oldest rows");
         assert!(
@@ -383,12 +407,12 @@ mod tests {
 
     #[test]
     fn a_scrolled_pane_hardcopies_the_scrolled_seat() {
-        let mut parser = parser(6, 20, 1000, &lines(1..=10));
-        parser.screen_mut().set_scrollback(2);
-        let page = page(&parser, &summary(), 3, 20);
+        let (terminals, id) = screen(6, 20, &lines(1..=10));
+        terminals.scroll(id, 2);
+        let page = hardcopy(&terminals, id, &summary(), 3, 20);
         assert!(
-            page.contains(" · scrollback 2/1000\n"),
-            "the seat is named: {page:?}"
+            page.contains(" · scrollback 2/4\n"),
+            "the seat is named — offset 2 of the 4 rows held: {page:?}"
         );
         // Offset 2 seats the view two rows up: the pane's three rows
         // are the seat's oldest content — lines 3..5 — and both the
@@ -404,9 +428,9 @@ mod tests {
 
     #[test]
     fn styled_bytes_survive_the_dump() {
-        let mut parser = parser(6, 20, 1000, &[]);
-        parser.process(b"\x1b[31mred\x1b[0m plain\r\n");
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[]);
+        feed(&terminals, id, "\x1b[31mred\x1b[0m plain\r\n");
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(page.contains("\x1b[31m"), "the red rides: {page:?}");
         // The reset between style runs is the faithful shape — the
         // text is separated by it, not lost.
@@ -418,9 +442,9 @@ mod tests {
 
     #[test]
     fn bold_and_color_ride_one_sgr_run() {
-        let mut parser = parser(6, 20, 1000, &[]);
-        parser.process(b"\x1b[1;31mloud\x1b[0m\r\n");
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[]);
+        feed(&terminals, id, "\x1b[1;31mloud\x1b[0m\r\n");
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(
             page.contains("\x1b[1;31m"),
             "one escape, both parameters: {page:?}"
@@ -429,9 +453,9 @@ mod tests {
 
     #[test]
     fn a_truecolor_cell_rides_the_256_palette_escape() {
-        let mut parser = parser(6, 20, 1000, &[]);
-        parser.process(b"\x1b[38;2;12;34;56mdeep\x1b[0m\r\n");
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[]);
+        feed(&terminals, id, "\x1b[38;2;12;34;56mdeep\x1b[0m\r\n");
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(
             page.contains("\x1b[38;2;12;34;56m"),
             "truecolor passes through, the pane's law: {page:?}"
@@ -440,28 +464,34 @@ mod tests {
 
     #[test]
     fn wide_glyphs_take_two_columns_and_one_step() {
-        let mut parser = parser(6, 20, 1000, &[]);
-        parser.process("你a".as_bytes());
-        let page = page(&parser, &summary(), 4, 20);
-        assert!(page.contains("你a"), "contiguous, no gap: {page:?}");
+        let (terminals, id) = screen(6, 20, &[]);
+        feed(&terminals, id, "\u{4F60}a");
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
+        assert!(
+            page.contains("\u{4F60}a"),
+            "contiguous, no gap (U+4F60, cited by code point): {page:?}"
+        );
         let body_line = body(&page).lines().next().expect("a body line");
-        assert_eq!(body_line, "你a", "trailing blanks trimmed: {body_line:?}");
+        assert_eq!(
+            body_line, "\u{4F60}a",
+            "trailing blanks trimmed: {body_line:?}"
+        );
     }
 
     #[test]
     fn leading_blanks_ride_and_trailing_blanks_die() {
-        let parser = parser(6, 20, 1000, &[String::from("  x")]);
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[String::from("  x")]);
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         let body_line = body(&page).lines().next().expect("a body line");
         assert_eq!(body_line, "  x", "indented text stays indented");
     }
 
     #[test]
     fn a_colored_blank_keeps_its_style() {
-        let mut parser = parser(6, 20, 1000, &[]);
-        // A red space: no contents, a style that must survive.
-        parser.process(b"\x1b[41m \x1b[0m|\r\n");
-        let page = page(&parser, &summary(), 4, 20);
+        let (terminals, id) = screen(6, 20, &[]);
+        // A red space: a style that must survive.
+        feed(&terminals, id, "\x1b[41m \x1b[0m|\r\n");
+        let page = hardcopy(&terminals, id, &summary(), 4, 20);
         assert!(
             page.contains("\x1b[41m "),
             "the space carries the red: {page:?}"
@@ -470,10 +500,10 @@ mod tests {
 
     #[test]
     fn a_pane_taller_than_the_screen_takes_blank_lines() {
-        let parser = parser(6, 20, 1000, &[String::from("hello")]);
+        let (terminals, id) = screen(6, 20, &[String::from("hello")]);
         // Eight requested rows on a 6-row screen: the two past the
         // viewport print as bare lines, the way the renderer skips.
-        let page = page(&parser, &summary(), 8, 20);
+        let page = hardcopy(&terminals, id, &summary(), 8, 20);
         assert!(page.contains("hello"));
         assert_eq!(
             page.lines().count(),

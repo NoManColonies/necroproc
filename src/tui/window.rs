@@ -602,7 +602,7 @@ pub(super) async fn window(
                                 tracing::debug!(target: LOG_TARGET, "{name} turned {}", status::state_text(state));
                             }
                             // The daemon's truth moved for ONE
-                            // process: that process's parser mirrors
+                            // process: that process's pane mirrors
                             // it — holder or not — so the pane stays
                             // faithful; the others keep their own
                             // stored geometries (mixed geometries are
@@ -620,14 +620,14 @@ pub(super) async fn window(
                                         // The daemon's truth, in the
                                         // boot line's own vocabulary —
                                         // the diary names whose
-                                        // geometry moved as its parser
+                                        // geometry moved as its pane
                                         // follows it.
                                         tracing::info!(
                                             target: LOG_TARGET,
                                             screen = %format!("{}×{}", rows, cols),
-                                            "{process}'s geometry moved — its parser follows"
+                                            "{process}'s geometry moved — its pane follows"
                                         );
-                                        monitor.resize_parser(&process, rows, cols);
+                                        monitor.resize_pane(&process, rows, cols);
                                     }
                                     _ => {
                                         tracing::warn!(target: LOG_TARGET, "a resize event lied: {rows}×{cols}");
@@ -856,7 +856,7 @@ pub(super) async fn window(
             // THE ACTIVE SCREEN'S ARMS: whichever driver is up answers.
             wake = wake => match wake {
                 // — THE MONITOR'S —
-                // Fresh content: a completed log line or fed parser
+                // Fresh content: a completed log line or fed pane
                 // bytes bumped the tee's channel. A burst coalesces
                 // into one wake.
                 Wake::Monitor(MonitorWake::Redraw) => {}

@@ -22,20 +22,9 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
     // A pane with a history: thirty verses over the fixture's
     // 24-row screen — seven rows above the live window.
     monitor.attach_parser(&ProcessName::new("api"));
-    {
-        let parser = monitor.chosen_screen().expect("the pane exists");
-        let mut guard = parser.lock();
-        let verses: Vec<String> = (1..=30).map(|i| format!("verse {i}")).collect();
-        guard.process(verses.join("\r\n").as_bytes());
-    }
-    let seat = |monitor: &Monitor| {
-        monitor
-            .chosen_screen()
-            .expect("the pane exists")
-            .lock()
-            .screen()
-            .scrollback()
-    };
+    let verses: Vec<String> = (1..=30).map(|i| format!("verse {i}")).collect();
+    monitor.feed_chosen(verses.join("\r\n").as_bytes());
+    let seat = |monitor: &Monitor| monitor.chosen_offset();
     let mut press = |code, state: &mut Session, monitor: &mut Monitor| -> Flow {
         handle_key(
             key(code),
@@ -74,12 +63,7 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
 
     // The clamp is the history's depth — nine climbs walk it whole,
     // whatever the depth (the number is vt100's own row accounting).
-    let depth = monitor
-        .chosen_screen()
-        .expect("the pane exists")
-        .lock()
-        .screen()
-        .scrollback_len();
+    let depth = monitor.chosen_history();
     assert!(depth > 0, "the verses spilled into the history");
     for _ in 0..9 {
         press(KeyCode::Up, &mut state, &mut monitor);
@@ -113,7 +97,7 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
     // answers Continue and moves nothing (the no-op the legs'
     // absence names).
     let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    assert!(monitor.chosen_screen().is_none(), "the bare fixture");
+    assert!(monitor.chosen_pane().is_none(), "the bare fixture");
     let mut press = |code, state: &mut Session, monitor: &mut Monitor| {
         handle_key(
             key(code),

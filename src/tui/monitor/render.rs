@@ -1,13 +1,11 @@
 //! The monitor's pure render vocabulary: the horde row, the rules,
-//! the spans' truncation, the scroll arithmetic, and the strip.
+//! the spans' truncation, and the strip.
 
-use parking_lot::Mutex;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use unicode_truncate::UnicodeTruncateStr;
-use vt100::Parser;
 
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
@@ -200,10 +198,10 @@ pub(crate) fn top_border(info: Option<&[Span<'static>]>, width: u16) -> Line<'st
 /// process's hint legs hug the LEFT edge (behind `══`, the
 /// template's own face via [`crate::tui::hint`]), the SCROLL STATE
 /// hugs the RIGHT edge: `─══ space presets · p pin ═════ live tail
-/// ══─`. `live tail` while the pane sits at the parser's present
+/// ══─`. `live tail` while the pane sits at the live edge
 /// (scrollback 0), `history ↑ N` once the wheel has walked it back N
-/// rows. The draw reads the scrollback under its own parser lock, so
-/// the rule names exactly the window the body above it renders —
+/// rows. The draw reads the scroll state off the pane's one
+/// window, so the rule names exactly the window the body renders —
 /// never a beat stale. At narrow widths the hints truncate FIRST
 /// (the top rule's law — the cut never splits a glyph), retiring
 /// whole when nothing fits; the scroll word keeps the right slot's
@@ -223,7 +221,7 @@ pub(crate) fn bottom_border(
 }
 
 /// The bottom rule's right-slot word: `live tail` while the pane
-/// sits at the parser's present (scrollback 0), `history ↑ N` once
+/// sits at the live edge (scrollback 0), `history ↑ N` once
 /// the wheel has walked it back N rows. One truth for the rule's own
 /// span AND the draw's hint-budget arithmetic — the hints' cells
 /// never lie against the slot they share the row with.
@@ -310,8 +308,8 @@ fn rule_dual(left: Option<&[Span<'static>]>, right: &[Span<'static>], width: u16
 /// legs — the rule runs bare to its scroll word. The legs speak
 /// [`crate::tui::hint`]'s template: key white, action dim — the
 /// compose happens at the draw, where the hover's bold and the
-/// targets' recording live. The SCROLL legs ride the parser's own
-/// truth, passed in from the draw's lock: `↑/↓ scroll` where the
+/// targets' recording live. The SCROLL legs ride the pane's own
+/// truth, passed in from the draw's window: `↑/↓ scroll` where the
 /// history holds a row to climb into, `G tail` while the seat is
 /// away from the live edge. Pure — the unit tests own every state's
 /// set, the modal's hold, and the scroll gates.
@@ -339,7 +337,7 @@ pub(crate) fn process_hints(
     // THE PANE'S OWN KEYS, the keybind-table law's gates: the arrows
     // speak where the history can work — a row scrolled off the top
     // exists to climb into (the depth read rides the same
-    // parser-locked draw as the rule's scroll word, one snapshot) —
+    // window as the rule's scroll word, one snapshot) —
     // and `G tail` only while the pane sits away from the tail, where
     // the key would do nothing. No hint for a verb that cannot work.
     if scroll_len > 0 {
@@ -380,24 +378,6 @@ pub(crate) fn truncate_spans(spans: &[Span<'static>], budget: u16) -> Vec<Span<'
 /// cell-exact, not char-counted.
 fn spans_width(spans: &[Span<'static>]) -> usize {
     spans.iter().map(Span::width).sum()
-}
-
-/// The wheel's arithmetic: the current scrollback position moved by
-/// `delta` notches' worth of rows, never below zero. The upper clamp is
-/// vt100's own — `set_scrollback` clamps to the history's depth — so
-/// this stays one pure, honest saturating step.
-pub(crate) fn scrolled(current: usize, delta: isize) -> usize {
-    current.saturating_add_signed(delta)
-}
-
-/// Wheel one parser's view ([`Monitor::scroll_chosen`]'s engine, free
-/// so the tests can drive a bare parser). One lock; the read of the
-/// current position and the write of the new one share it, so a
-/// subscription task's feed interleaves whole, never between.
-pub(super) fn scroll_parser(parser: &Mutex<Parser>, lines: isize) {
-    let mut parser = parser.lock();
-    let current = parser.screen().scrollback();
-    parser.screen_mut().set_scrollback(scrolled(current, lines));
 }
 
 /// The strip's spans for one summary — pure, so the words stay
