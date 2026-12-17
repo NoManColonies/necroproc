@@ -50,7 +50,12 @@
   "mounts": [
     "type=volume,source=necroproc-target,target=${localWorkspaceFolder}/target",
     "type=volume,source=necroproc-cargo-home,target=/usr/local/cargo",
-    "type=volume,source=necroproc-rustup-home,target=/usr/local/rustup"
+    "type=volume,source=necroproc-rustup-home,target=/usr/local/rustup",
+    // The keyrings ride their own named volume (131): the Secret
+    // Service's collection files survive recreation, so a recreated
+    // rig keeps its secrets. The initializeCommand chowns it
+    // host-side, the target's law.
+    "type=volume,source=necroproc-keyrings,target=/home/rust/.local/share/keyrings"
   ],
 
   // The E2E harness's daemon logs resolve in-container (the
@@ -71,7 +76,11 @@
   "containerEnv": {
     "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs",
     "RUST_TEST_THREADS": "1",
-    "ZIG_GLOBAL_CACHE_DIR": "/usr/local/cargo/zig-global-cache"
+    "ZIG_GLOBAL_CACHE_DIR": "/usr/local/cargo/zig-global-cache",
+    // The session bus's address (131): ONE source — the start script
+    // (the overrideCommand) raises the bus exactly here, and every
+    // exec face inherits it (the door's cargo, the tests' daemons).
+    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/home/rust/.cache/necroproc-keyring/bus"
   },
 
   // Every exec face drops to the non-root user; the container itself
@@ -91,8 +100,25 @@
   // of an empty volume never re-reads the image's ownership). Self-
   // healing: a stale root-owned volume from an older rig is fixed on
   // the next `up`. The 1000 here is the Dockerfile's uid — the two
-  // hold hands.
-  "initializeCommand": "docker run --rm -v necroproc-target:/t rust:1.100.1-bookworm chown 1000:1000 /t",
+  // hold hands. The keyrings volume (131) joins the same law. ONE
+  // LINE, joined with `&&`: a host-side command's array form is ONE
+  // command's argv, never a list of command lines (the CLI spawns the
+  // first element as the program name — proven by the failed `just
+  // dev` of 2026-12-18).
+  "initializeCommand": "docker run --rm -v necroproc-target:/t rust:1.100.1-bookworm chown 1000:1000 /t && docker run --rm -v necroproc-keyrings:/k rust:1.100.1-bookworm chown 1000:1000 /k",
+
+  // The rig's keychain starts with the container (131): the start
+  // script runs at EVERY successful start, as the remote user — one
+  // session bus at containerEnv's DBUS_SESSION_BUS_ADDRESS, the
+  // keyring unlocked as the bus's first client (the order law),
+  // then it returns; the daemons outlive it. (The seat for this is
+  // postStartCommand, NOT overrideCommand: the spec makes that
+  // property a BOOLEAN — the CLI's own keep-alive is what the
+  // container runs, and a string here rides truthy straight into
+  // that default. Proven by the first recreate of 2026-12-18: the
+  // container came up with the image, the volume and the env, and
+  // the CLI's sleep loop as its command.)
+  "postStartCommand": "/usr/local/bin/necroproc-rig-init.sh",
 
   // The toolchain facts keep ONE source: rust-toolchain.toml (the
   // stable pin, riding the mount) governs every build; the post-create

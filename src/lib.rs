@@ -7,9 +7,9 @@
 //! this repository's docs: `README.md` + `docs/` (architecture, laws,
 //! protocol, development).
 //!
-//! Layering, bottom-up (no cycles): `util`/`entity` → `error` → `config` (+
-//! `schema`, `wire`) → `supervisor` → `server` → `daemon`; client side
-//! `wire`/`util` → `rpc` → `cli`/`tui`. `main.rs` dispatches to all roles.
+//! Layering, bottom-up (no cycles): `util`/`entity` → `error` (+ `secret`) →
+//! `config` (+ `schema`, `wire`) → `supervisor` → `server` → `daemon`; client
+//! side `wire`/`util` → `rpc` → `cli`/`tui`. `main.rs` dispatches to all roles.
 
 // Crate lint gates: sync locks are `parking_lot` (no poisoning) and
 // must never be held across an `.await`.
@@ -30,6 +30,7 @@ pub mod entity;
 pub mod error;
 pub mod rpc;
 pub mod screen;
+pub mod secret;
 pub mod server;
 pub mod supervisor;
 pub mod tui;

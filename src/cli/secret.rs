@@ -1,0 +1,189 @@
+//! The `secret` verbs: the OS keychain behind three local faces —
+//! `create`, `delete`, `list`. DAEMON-LESS by ruling: no daemon
+//! rises, no socket is probed, no route exists — the store installs
+//! at the verb's head and the value never touches the wire. The
+//! value's two doors: stdin a terminal types it twice (dialoguer's
+//! `Password`, the empty refused by the prompt itself); stdin a pipe
+//! IS the value (read to EOF, one trailing newline trimmed, the
+//! empty refused). dialoguer refuses a non-terminal itself
+//! (`NotConnected`) — the path is chosen on stdin's own TTY-ness,
+//! never assumed. The faces speak plain English, one line each,
+//! riding the emit law (a broken pipe is a quiet end); no theme
+//! resolves.
+
+use std::io::IsTerminal;
+use std::io::Read;
+use std::io::stdin;
+
+use dialoguer::Confirm;
+use dialoguer::Password;
+use snafu::prelude::*;
+
+use super::emit;
+use crate::cli::style::Styles;
+use crate::error::cli::Error;
+use crate::error::cli::VerdictSnafu;
+use crate::error::secret::IoSnafu;
+use crate::error::secret::SecretError;
+use crate::secret;
+
+/// `secret create <NAME> [--force]`: store a value under the name.
+/// An existing name asks first at a terminal (`Confirm`, default
+/// no; `--force` is the answer without asking) — a pipe cannot
+/// answer, so without `--force` it refuses. Then one line: the
+/// name, created.
+pub async fn create(name: String, force: bool) -> Result<(), Error> {
+    check_name(&name)?;
+    secret::install_store()?;
+    if matches!(secret::present(&name), Ok(())) && !force {
+        if stdin().is_terminal() {
+            let overwrite = Confirm::new()
+                .with_prompt(format!(
+                    "a secret named {name} already exists — overwrite it?"
+                ))
+                .default(false)
+                .interact()
+                .map_err(|error| {
+                    VerdictSnafu {
+                        message: format!("could not ask to overwrite: {error}"),
+                    }
+                    .build()
+                })?;
+            if !overwrite {
+                let mut out = anstream::stdout();
+                return emit(
+                    &mut out,
+                    format!("secret {name} left unchanged\n").as_bytes(),
+                );
+            }
+        } else {
+            return Err(VerdictSnafu {
+                message: format!(
+                    "a secret named {name} already exists — pass --force to overwrite it"
+                ),
+            }
+            .build());
+        }
+    }
+    let value = if stdin().is_terminal() {
+        prompt_value(&name)?
+    } else {
+        piped_value()?
+    };
+    secret::set(&name, &value)?;
+    let mut out = anstream::stdout();
+    emit(&mut out, format!("secret {name} created\n").as_bytes())
+}
+
+/// `secret delete <NAME>`: remove the credential. Missing is the
+/// styled warning — the `NotFound` voice's own words, one source —
+/// and a clean exit (as written: a warning, never a refusal). No
+/// prompt.
+pub async fn delete(name: String) -> Result<(), Error> {
+    check_name(&name)?;
+    secret::install_store()?;
+    match secret::delete(&name) {
+        Ok(()) => {
+            let mut out = anstream::stdout();
+            emit(&mut out, format!("secret {name} deleted\n").as_bytes())
+        }
+        Err(error @ SecretError::NotFound { .. }) => {
+            anstream::eprint!("{}", Styles::STYLED.warn_line(error));
+            Ok(())
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// `secret list`: the stored names, one per line, plain — a pipe's
+/// currency. Empty prints nothing.
+pub async fn list() -> Result<(), Error> {
+    secret::install_store()?;
+    let names = secret::list()?;
+    let mut out = anstream::stdout();
+    for name in &names {
+        emit(&mut out, format!("{name}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
+/// The name's one law of ours: non-empty. Everything past that is
+/// the store's own refusal (its `Invalid` voice) — no charset law
+/// of ours.
+fn check_name(name: &str) -> Result<(), Error> {
+    if name.is_empty() {
+        return Err(VerdictSnafu {
+            message: "a secret's name cannot be empty".to_owned(),
+        }
+        .build());
+    }
+    Ok(())
+}
+
+/// The terminal door: the value typed twice, the mismatch named by
+/// the prompt, the empty refused by it.
+fn prompt_value(name: &str) -> Result<String, Error> {
+    Password::new()
+        .with_prompt(format!("a value for secret {name}"))
+        .with_confirmation("repeat it", "the two values differ")
+        .interact()
+        .map_err(|error| {
+            VerdictSnafu {
+                message: format!("could not read the secret: {error}"),
+            }
+            .build()
+        })
+}
+
+/// The pipe door: stdin to EOF, one trailing newline trimmed, the
+/// empty refused.
+fn piped_value() -> Result<String, Error> {
+    let mut raw = String::new();
+    stdin().read_to_string(&mut raw).context(IoSnafu)?;
+    let value = trim_trailing_newline(&raw);
+    if value.is_empty() {
+        return Err(VerdictSnafu {
+            message: "the piped secret is empty".to_owned(),
+        }
+        .build());
+    }
+    Ok(value.to_owned())
+}
+
+/// The pipe's trim: exactly ONE trailing newline comes off — a
+/// shell's `echo` loses only the newline it added, and a value that
+/// ENDS in a blank line keeps it. The `\r` rides along only as the
+/// newline's own carriage half.
+fn trim_trailing_newline(raw: &str) -> &str {
+    match raw.strip_suffix('\n') {
+        Some(without) => without.strip_suffix('\r').unwrap_or(without),
+        None => raw,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_name;
+    use super::trim_trailing_newline;
+
+    /// The trim's pins: one newline, the CRLF pair, the already-raw
+    /// value, the blank line kept, the lone newline emptied.
+    #[test]
+    fn the_pipe_trim_takes_one_trailing_newline() {
+        assert_eq!(trim_trailing_newline("value\n"), "value");
+        assert_eq!(trim_trailing_newline("value\r\n"), "value");
+        assert_eq!(trim_trailing_newline("value"), "value");
+        assert_eq!(trim_trailing_newline("value\n\n"), "value\n");
+        assert_eq!(trim_trailing_newline("\n"), "");
+        assert_eq!(trim_trailing_newline(""), "");
+        assert_eq!(trim_trailing_newline("\r\n"), "");
+    }
+
+    /// The name's one law of ours.
+    #[test]
+    fn the_name_check_refuses_the_empty() {
+        assert!(check_name("db-pass").is_ok());
+        let error = check_name("").expect_err("the empty name refuses");
+        assert!(error.to_string().contains("cannot be empty"), "{error}");
+    }
+}

@@ -17,6 +17,24 @@ RUN groupadd -g 1000 rust && useradd -m -u 1000 -g rust -s /bin/bash rust
 # first mount, because the image's own directories are.
 RUN chown -R rust:rust /usr/local/cargo /usr/local/rustup
 
+# The Secret Service — the rig's keychain (131): the `secret` verbs
+# and the daemon's reads speak the freedesktop Secret Service, and
+# the recipe is headless: the container's own start command
+# (devcontainer.json's overrideCommand) raises a session bus and
+# unlocks gnome-keyring against a blank password as the bus's first
+# client — no display, no XDG_RUNTIME_DIR. `--no-install-recommends`
+# holds the stack to the two packages the recipe names; the lists
+# clean behind the install.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends dbus gnome-keyring \
+    && rm -rf /var/lib/apt/lists/*
+
+# The start command: one session bus, the unlock in the bus's
+# first-client seat, then the long sleep. Executable at the fixed
+# seat the committed overrideCommand names.
+COPY necroproc-rig-init.sh /usr/local/bin/necroproc-rig-init.sh
+RUN chmod 0755 /usr/local/bin/necroproc-rig-init.sh
+
 # Zig 0.17.1 — the build tool of libghostty-vt, the daemon's terminal
 # engine: the `libghostty-vt-sys` crate's build script compiles the
 # engine's release source with the `zig` on PATH, and the engine's own

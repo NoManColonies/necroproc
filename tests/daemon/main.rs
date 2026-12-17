@@ -47,6 +47,8 @@ mod rederive;
 mod retry;
 mod screen;
 mod seats;
+#[cfg(target_os = "linux")]
+mod secret;
 mod server_env;
 mod shutdown;
 mod snapshots;

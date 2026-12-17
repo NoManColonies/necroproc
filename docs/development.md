@@ -92,6 +92,17 @@ the CLI's runtime alone).
   stalls) — the remedy is recreating the rig (`docker rm` the
   container, `devcontainer up` again) and rerunning, never chasing
   test ghosts.
+- **The rig's keychain.** The Secret Service runs in the container:
+  the image carries `dbus` + `gnome-keyring`, and the container's own
+  start command (the spec's `overrideCommand`) raises a session bus
+  at the `DBUS_SESSION_BUS_ADDRESS` the `containerEnv` names, then
+  unlocks the keyring as the bus's first client — the order law: a
+  client before the unlock is activated into a locked daemon, and a
+  later unlock spawns a rival. The keyrings ride the
+  `necroproc-keyrings` volume and survive recreation. A daemon
+  restarted without a reachable bus hands out nothing: the remedy is
+  `just keyring-unlock`, and the `secret` verbs speak it when the
+  store is gone.
 - **Editor faces are runtime layers.** VS Code and Zed open the rig
   natively; JetBrains rides its own devcontainer support; nvim stays
   host-native — the nvim attach is one dynamic `cmd` in the global

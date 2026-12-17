@@ -436,6 +436,28 @@ folded in. The walk-by-walk reference, hooks included, lives in
 `env_file:` still reads — as the deprecated alias for a one-entry
 `env_files:` — but the list is the form to write.
 
+### Secrets
+
+The `secret` verb family manages the values processes hold — the OS
+keychain keeps them under necroproc's own service name, and nothing of
+them lands in the tree, the config, or a state file. The verbs are
+daemon-less: no daemon rises, no socket is touched, and the values
+never ride the wire.
+
+- `necroproc secret create NAME` stores a value. On a terminal it is
+  typed twice and never echoed; from a pipe the piped bytes are the
+  value (read to EOF, one trailing newline trimmed). An existing name
+  asks before overwriting on a terminal; a piped overwrite needs
+  `--force`.
+- `necroproc secret delete NAME` removes it — a missing name warns
+  and exits clean.
+- `necroproc secret list` prints the stored names, one per line,
+  sorted.
+
+The keychain is the platform's own: the login Keychain on macOS, the
+freedesktop Secret Service on Linux (the dev rig runs one —
+`just keyring-unlock` wakes it; docs/development.md tells the story).
+
 ## The protocol
 
 Everything a client can say or hear is documented in

@@ -8,6 +8,7 @@ use snafu::Snafu;
 
 use crate::error::client::ClientError;
 use crate::error::config::ConfigError;
+use crate::error::secret::SecretError;
 
 /// Everything a CLI verb can raise against `main`'s dispatcher.
 #[derive(Debug, Snafu)]
@@ -22,6 +23,12 @@ pub enum Error {
     /// and no daemon the client could find is really listening on garbage.
     #[snafu(transparent)]
     Config { source: ConfigError },
+
+    /// The secret store refused or could not be reached — the
+    /// `secret` verbs' transport is the keychain, and its voice rides
+    /// through transparent (one error line, then exit).
+    #[snafu(transparent)]
+    Secret { source: SecretError },
 
     /// Writing the render failed (stdout closed under us, the terminal
     /// went away). A broken pipe is not an error — the consumer ended the

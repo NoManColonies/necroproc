@@ -26,6 +26,16 @@ futures-core = "0.3"
 # math and formatting; necroproc writes no date logic of its own
 # (it replaces any hand-rolled civil-from-days formatter).
 jiff = "0.2"
+# The `secret` verbs' prompt face (131): the value typed twice on a
+# terminal — `password` is the feature; the overwrite's `Confirm`
+# rides the base crate. default-features off drops the `editor`
+# machinery we never touch.
+dialoguer = { version = "0.12", default-features = false, features = ["password"] }
+# THE KEYCHAIN API (131) — the API alone, no store: `Entry`,
+# `search`, the error voice. The platform store rides the target
+# tables below and installs as the default at startup
+# (`secret::install_store`).
+keyring-core = "1.1.0"
 # BroadcastStream: the canonical broadcast→Stream adapter (tokio's Receiver
 # exposes no polling API to hand-roll one). `sync` gates it.
 tokio-stream = { version = "0.1", features = ["sync"] }
@@ -125,6 +135,24 @@ notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }
 # IO): `system` gates the process table — everything else (disks,
 # components, users) stays out of the tree.
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+
+# THE SECRET STORE'S TABLE (131): the platform store is each target's
+# own crate, installed as the default at startup
+# (`secret::install_store`). keyutils never rides — the rig's kernel
+# refuses `add_key`, and the ruling is the Secret Service. No Windows
+# store: necroproc is unix-only.
+[target.'cfg(target_os = "macos")'.dependencies]
+# The login keychain's generic passwords: `service` = necroproc, the
+# secret's name as the account — the module the crate's own README
+# points command-line tools at.
+apple-native-keyring-store = { version = "1.0.3", default-features = false, features = ["keychain"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The freedesktop Secret Service — the rig's keychain (dbus +
+# gnome-keyring in the image). `vendored` compiles libdbus into the
+# binary (no system package for the build); `crypto-rust` keeps the
+# session encryption in-Rust.
+dbus-secret-service-keyring-store = { version = "1.1.0", features = ["crypto-rust", "vendored"] }
 
 # The splash stage's virtual clock: the stage tests run under paused
 # tokio time — exact frames, exact instants, no wall-clock waiting.

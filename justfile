@@ -57,6 +57,25 @@ poltergeist *args:
     done
     exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
 
+# The rig keychain's remedy — the words the `Unavailable` voice
+# names: kill the keyring daemon (a daemon restarted without its bus
+# hands out nothing), then unlock a fresh one against the standing
+# session bus — the unlock is the bus's first secret-service client,
+# the order law the start script keeps. TWO execs, and the kill's
+# pattern is bracketed: `pkill -f` reads FULL command lines, so a
+# plain pattern matches the very shell carrying it (the unlock's own
+# text names the daemon) — the shell dies mid-recipe, exit 143, no
+# word spoken, and the unlock never runs (proven by the first `just
+# keyring-unlock`, 2026-12-18).
+keyring-unlock:
+    #!/bin/sh
+    set -e
+    . "$HOME/.nvm/nvm.sh" && nvm use >/dev/null
+    devcontainer exec --workspace-folder "$PWD" sh -c \
+        'pkill -f "[g]nome-keyring-daemon" || true'
+    exec devcontainer exec --workspace-folder "$PWD" sh -c \
+        'printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null'
+
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo tape
 # is the exception: the splash is the whole clip, so its WebM is cut

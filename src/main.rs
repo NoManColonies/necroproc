@@ -135,6 +135,13 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
+    /// The keychain's local verbs: create, delete, and list the
+    /// secrets the OS keychain holds under necroproc's service name —
+    /// daemon-less: no daemon rises, the values never ride the wire
+    Secret {
+        #[command(subcommand)]
+        command: SecretCommand,
+    },
     /// Emit the config JSON Schema (for the YAML LSP mapping)
     Schema,
     /// Shut the daemon down: release every pin, let the children exit,
@@ -198,6 +205,37 @@ enum ConfigCommand {
     /// Re-run the daemon's config scan on demand — the rescue when
     /// the last pending change was discarded by accident
     Rescan,
+}
+
+/// The `secret` verb family's subcommands. All three are LOCAL: the
+/// platform store installs at the verb's head, no daemon is probed,
+/// and no theme resolves (the faces speak plain English).
+#[derive(Debug, Subcommand)]
+enum SecretCommand {
+    /// Store a value in the OS keychain under NAME: a terminal types
+    /// it twice, a pipe IS the value (read to EOF, one trailing
+    /// newline trimmed). An existing name asks first at a terminal;
+    /// a piped overwrite needs --force
+    Create {
+        /// The secret's name (the keychain's account under our
+        /// service)
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Overwrite an existing secret without asking (a pipe
+        /// cannot answer)
+        #[arg(long)]
+        force: bool,
+    },
+    /// Remove NAME's value from the keychain — a missing name is a
+    /// warning, never a refusal
+    Delete {
+        /// The secret's name
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+    /// Print the stored names: one per line, sorted; empty prints
+    /// nothing
+    List,
 }
 
 /// CLI mirror of `util::logging::LogFormat` — keeps the bottom layer free of
@@ -276,6 +314,13 @@ fn main() -> ExitCode {
             ConfigCommand::Apply => client_verb(cli::config_apply(config)),
             ConfigCommand::Discard => client_verb(cli::config_discard(config)),
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
+        },
+        Some(Command::Secret { command }) => match command {
+            // No theme resolves here: the secret verbs speak plain
+            // English on the keychain's behalf.
+            SecretCommand::Create { name, force } => client_verb(cli::secret::create(name, force)),
+            SecretCommand::Delete { name } => client_verb(cli::secret::delete(name)),
+            SecretCommand::List => client_verb(cli::secret::list()),
         },
         Some(Command::Schema) => {
             match necroproc::config::write_schema() {
@@ -383,5 +428,52 @@ fn role_exit<E: std::fmt::Display>(
             anstream::eprintln!("{}", Styles::STYLED.error_line(&err));
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    /// The secret family's help texts, pinned where the family
+    /// lives: the abouts are the verbs' contract with a reader — the
+    /// doors (typed twice / piped), the warning-not-refusal, the
+    /// sorted list — with `--force` named as the piped overwrite's
+    /// answer.
+    #[test]
+    fn the_secret_family_speaks_its_help_texts() {
+        let mut cli = Cli::command();
+        let secret = cli
+            .find_subcommand_mut("secret")
+            .expect("the secret family is a root verb");
+        let about = secret.get_about().expect("the family's about").to_string();
+        assert!(about.contains("daemon-less"), "{about}");
+
+        let create = secret
+            .find_subcommand_mut("create")
+            .expect("create is a family verb");
+        let about = create.get_about().expect("create's about").to_string();
+        assert!(about.contains("types it twice"), "{about}");
+        assert!(about.contains("--force"), "{about}");
+        assert!(
+            create
+                .get_arguments()
+                .any(|argument| argument.get_id() == "force"),
+            "the flag exists"
+        );
+
+        let delete = secret
+            .find_subcommand_mut("delete")
+            .expect("delete is a family verb");
+        let about = delete.get_about().expect("delete's about").to_string();
+        assert!(about.contains("warning, never a refusal"), "{about}");
+
+        let list = secret
+            .find_subcommand_mut("list")
+            .expect("list is a family verb");
+        let about = list.get_about().expect("list's about").to_string();
+        assert!(about.contains("sorted"), "{about}");
     }
 }

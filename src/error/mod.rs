@@ -5,6 +5,7 @@
 //! - `config` — YAML parse, validation (unique names, dep targets, cycles)
 //! - `spawn` — PTY open, env-file reads, `SpawnFailed`
 //! - `forest` — pin closure validation, gate/action refusals
+//! - `secret` — the keychain reads: unavailable, not found, refused, io
 //! - `daemon` — UDS bind, config load, shutdown
 //! - `client` — connect, HTTP/SSE protocol errors
 //! - `connect` — the shared connect story both surfaces ride
@@ -17,5 +18,6 @@ pub mod config;
 pub mod connect;
 pub mod daemon;
 pub mod forest;
+pub mod secret;
 pub mod spawn;
 pub mod tui;

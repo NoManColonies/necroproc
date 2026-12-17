@@ -5,8 +5,11 @@
 //! verify/apply/discard/rescan`, the daemon-bound four sharing the
 //! does-nothing posture (a one-probe connection, no summon: nothing
 //! to act on without a daemon, exit 0) while `verify` falls back to
-//! judging the file alone — thin rides over the rpc client. Every line
-//! is plain English; the only decoration is the
+//! judging the file alone — thin rides over the rpc client. The
+//! secret family (`secret.rs`) is daemon-less by ruling: the OS
+//! keychain behind three local faces — `create`, `delete`, `list` —
+//! the store installed at the verb's head, the value never riding
+//! the wire. Every line is plain English; the only decoration is the
 //! glyph palette (`glyphs.rs`: ASCII by default, `--nerd-font` opt-in)
 //! on state icons, pin markers, per-name verb lines, and the error
 //! prefix — headers and tallies stay glyph-less; the palette's
@@ -38,6 +41,7 @@ pub mod attach;
 pub mod describe;
 pub mod glyphs;
 pub mod progress;
+pub mod secret;
 pub mod status;
 pub mod style;
 pub mod throb;

@@ -89,6 +89,14 @@ fn prepare(
             .as_ref()
             .map(|server| crate::config::ServerLayer::from_server(server, &config_dir)),
     );
+    // THE SECRET STORE'S SEAT (131): the platform store becomes the
+    // keychain API's default at boot. A store that cannot install (a
+    // rig with no session bus, a locked keychain) is a warn, never a
+    // refusal — the boot proceeds, and the raise speaks the
+    // `Unavailable` voice when a secret is actually asked for.
+    if let Err(error) = crate::secret::install_store() {
+        tracing::warn!("the secret store did not install: {error}");
+    }
     let server = crate::config::resolve_server(
         resolved.server.as_ref(),
         &config_dir,

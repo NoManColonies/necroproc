@@ -18,6 +18,13 @@ use std::time::Instant;
 #[allow(dead_code)]
 pub(crate) mod decode;
 
+/// The keychain harness (131): one private session bus + one
+/// unlocked gnome-keyring per test — Linux-only in USE (the secret
+/// suite is the only caller), compiling everywhere, so the module
+/// rides the same unused allowance decode's carries.
+#[allow(dead_code)]
+pub(crate) mod keyring;
+
 /// The file-logged harness's one log home (see [`spawn_daemon`]): both
 /// streams land in a fixed side dir keyed by the test process's pid.
 /// The `NECROPROC_DAEMON_LOG_DIR` env knob moves the home when the rig
