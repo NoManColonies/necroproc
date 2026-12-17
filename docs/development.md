@@ -247,9 +247,10 @@ CLI uses. The hard-won rules:
 ## The bench target
 
 `tests/bench/` measures two things against their alternatives: the two
-output routes — CPU per byte and where (the old SSE face and the octet
-face on the same daemon, the same day) — and, in `engine.rs`, the two
-terminal engines on the same tapes (the engine bench, below). The
+output routes — CPU per byte and where, thread by thread (the old SSE
+face and the octet face on the same daemon, the same day) — and, in
+`engine.rs`, the two terminal engines on the same tapes (the engine
+bench, below). The
 routes' harness carries no product code: one world per run (a scratch
 config, a fresh daemon, one pinned `yes` flooding its PTY), the
 consumers are the product's own in-process paths (`Client::sse` +
@@ -261,7 +262,20 @@ parser's mouth. The scenarios: the floor (the flood with no
 subscriber), each route with history into the parser, and the new
 route live-only discarded. The world lock holds ONE daemon at a time —
 the children accounting is a process-global sum, and two parallel
-daemons would poison each other's deltas.
+daemons would poison each other's deltas. THE CHILDREN DELTA HOLDS
+THE FLOOD TOO: the daemon reaps `yes`, and a reaped child's clock folds
+into its parent's — so the floor's run reads one more clock,
+`/proc/<pid>/task/*/stat`, a thread at a time (Linux — the rig), at
+the raise, across the window and to the exit's door, and attributes
+the daemon's whole life: the raise, the window by thread name (the
+pump; the screen's owning thread, where the engine sits; the rest,
+each by its own name), the daemon's own reap, and the children's share
+beyond the daemon's threads — the flood itself. A share that is not
+the pump's is attributed in the ledger, never folded into "the parse".
+Every table is printed beside the sealed numbers of the run before it
+(`streams.rs` carries them; they move only at a seal), with the mean
+chunk the consumer's bytes arrived in — the transport's grain, without
+which a per-chunk cost reads as a per-byte one.
 
 - **The measuring tests are `#[ignore]`d** — the battery never pays
   for them. Run them deliberately:
@@ -273,7 +287,8 @@ daemons would poison each other's deltas.
   The release build is the point (the product's own codegen — a debug
   build would lie about every crate in the path) and it is slow (fat
   LTO): the target belongs to no gate. The harness's own pins (the
-  flood's shape, the rusage reader, the table's arithmetic) stay
+  flood's shape, the rusage and per-thread readers, the tapes' shapes,
+  the window's cells, the tables' arithmetic and the gate's) stay
   un-ignored and ride the battery; the ignored tests skipping there
   is the assertion.
 - **The profile's recipe** (where the CPU goes, as flamegraphs,
@@ -291,17 +306,29 @@ daemons would poison each other's deltas.
   process at a time, and give the target's stdout a real sink
   (`--target-stdout /dev/null`): the piping through the capturer
   throttles the flood.
-- **The engine bench** (`tests/bench/engine.rs`) sets the two terminal
-  engines against each other on the same bytes — parse alone, no
-  daemon: four tapes built in memory (the `yes` flood, a build log, a
-  full-screen repaint, a one-line spinner) fed in the pump's 16 KiB
-  chunks to a vt100 parser and a libghostty-vt terminal at the shared
-  geometry, one `RUSAGE_SELF` delta per whole-tape pass after a warm
-  quarter; the same run line prints its table. Only the engines' speeds
-  ride the ignored test — the tapes' shapes, the per-MiB arithmetic and
-  what each engine keeps as history (vt100 the old daemon's thousand
-  lines, the reference; libghostty-vt the daemon's byte budget, pruned
-  a page at a time) are un-ignored pins in the battery.
+- **The engine bench** (`tests/bench/engine.rs`, its pins in
+  `engine/tests.rs`; the tapes and their pins in `tapes.rs`) sets the
+  two terminal engines against each other
+  on the same bytes, no daemon: four tapes built in memory (the `yes`
+  flood, a build log, a full-screen repaint, a one-line spinner) fed in
+  the pump's 16 KiB chunks to a vt100 parser and a libghostty-vt
+  terminal at the shared geometry, one `RUSAGE_SELF` delta per
+  whole-tape pass after a warm quarter — each tape under both orders
+  of its shapes, the lesser floor kept, so the order of measurement is
+  never read as an engine's cost; the same run line prints its table.
+  TWO SHAPES: the parse alone (the daemon's cost — one owner
+  thread a process feeds the engine) and the parse with a window built
+  after every chunk (the client's — what a pane pays a frame: vt100
+  through the `Screen::cell` loop the pane uses, libghostty-vt through
+  its render state's iterators, both copied into one owned grid — the
+  bridge a client-side engine swap would build, in miniature). The
+  table carries the gate's arithmetic beside the numbers. Only the
+  engines' speeds ride the ignored test — the tapes' shapes, the
+  per-MiB arithmetic, the gate's criteria, what each engine keeps as
+  history (vt100 the old daemon's thousand lines, the reference;
+  libghostty-vt the daemon's byte budget, pruned a page at a time) and
+  the two engines' agreement on one window, cell for cell, are
+  un-ignored pins in the battery.
 
 ## Debugging idioms
 

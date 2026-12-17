@@ -1,26 +1,36 @@
-//! The engines, parse alone (127): the old daemon's vt100 screen
-//! against libghostty-vt on the same bytes — THE SWAP'S STOP POINT,
-//! and since the swap the record of what the daemon left and took.
-//! No daemon, no socket, no product code: one harness feeds four
-//! tapes, built in memory, to each engine and reads the CPU each one
-//! spent.
+//! The engines, measured (127): the old daemon's vt100 screen against
+//! libghostty-vt on the same bytes — THE SWAP'S STOP POINT, and since
+//! the swap the record of what the daemon left and took — in TWO
+//! SHAPES (128): the parse ALONE, the daemon's own cost (one owner
+//! thread a process feeds the engine, and nothing else reads it), and
+//! the parse with a WINDOW built after every chunk, the client's cost
+//! (what a pane pays a frame). No daemon, no socket, no product code:
+//! one harness feeds the four tapes (`tapes.rs`) to each engine and
+//! reads the CPU each one spent.
 //!
-//! THE TAPES ARE SHAPES, 4 MiB each: `yes` — `y\r\n` repeated, the
-//! PTY's ONLCR form of 125's flood, a scroll for every three bytes; a
-//! build log — 111-column compile lines that wrap at 80, every seventh
-//! followed by a green finished line; a full-screen repaint — cursor
-//! home, 24 rows in their own truecolor foregrounds, the last row's
-//! newline scrolling once and a reverse-video status row landing on the
-//! new bottom line; a one-line spinner — erase-line, carriage return, a
-//! cyan glyph, a counter, never a scroll. The first is the flood 125
-//! measured; the other three are what a watched process prints all day.
+//! THE WINDOW IS THE CLIENT'S SHAPE: after every 16 KiB chunk the
+//! pane's rows and columns are copied into an OWNED grid — vt100
+//! through the `Screen::cell` loop, the way `PaneScreen::new` reads it
+//! (`src/tui/term.rs`, copied bench-local: the module is
+//! crate-private), libghostty-vt through `RenderState::update` and its
+//! row and cell iterators — the bridge a client-side engine swap (129)
+//! would build, in miniature. ONE OWNED CELL serves both engines: the
+//! cluster's UTF-8 inline (no heap a cell — ratatui's own cell keeps a
+//! compact string the same way), the two colours and the five
+//! attributes the pane's renderer reads. The pins hold the two engines
+//! to one window, cell for cell.
 //!
 //! THE ACCOUNTING IS 125's: `libc::getrusage(RUSAGE_SELF)` deltas, and
 //! the feed is the pump's own — 16 KiB chunks. An engine warms on a
 //! quarter of its tape (its steady state: the scrollback is full), then
-//! takes three whole-tape passes, each its own delta; the table prints
-//! every pass and keeps the best — the engine's floor, the least the
-//! machine's noise adds.
+//! takes three whole-tape passes, each its own delta — in the shape it
+//! is measured in, window and all; the table prints every pass and
+//! keeps the best, the engine's floor, the least the machine's noise
+//! adds. EACH TAPE RUNS UNDER BOTH ORDERS of its shapes — the parse
+//! first with vt100 first inside a shape, then the window first with
+//! libghostty-vt first — and every cell keeps its lesser floor: the
+//! order of measurement can only add to a number, so the lesser is the
+//! engine's own, and an order's effect is never read as an engine's.
 //!
 //! THE HISTORY COLUMN IS A FINDING, NOT A DECORATION: the engines keep
 //! history by different laws. vt100 keeps exactly the configured
@@ -35,151 +45,281 @@
 //! `None` on the line setter is the engine's "unlimited". The column
 //! prints what that left beside vt100's thousand.
 //!
-//! THE READING IS THE USER's: the ignored test prints the table with
-//! the stop point's arithmetic beside it and asserts nothing about
-//! speed — a threshold in the battery would be a flaky test, and the
-//! ruling on these numbers is the ledger's.
+//! THE GATE IS THE USER's: the ignored test prints the table with the
+//! gate's arithmetic beside it — 128's criteria, fixed before this
+//! measure — and asserts nothing about speed; a threshold in the
+//! battery would be a flaky test, and the ruling on these numbers is
+//! the ledger's.
 
-use std::io::Write as _;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
+use libghostty_vt::RenderState;
 use libghostty_vt::Terminal;
-use libghostty_vt::sys::Level;
-use libghostty_vt::sys::Logger;
+use libghostty_vt::render::CellIterator;
+use libghostty_vt::render::RowIterator;
+use libghostty_vt::style::Style;
+use libghostty_vt::style::StyleColor;
+use libghostty_vt::style::Underline;
+use vt100::Cell as VtCell;
+use vt100::Color as VtColor;
 use vt100::Parser;
+use vt100::Screen as VtScreen;
 
 use crate::COLS;
 use crate::ROWS;
 use crate::SCROLLBACK;
 use crate::SCROLLBACK_CAPACITY;
 use crate::cpu_seconds;
+use crate::tapes::MIB;
+use crate::tapes::TAPE;
+use crate::tapes::Tape;
+use crate::tapes::records_per_mib;
 
 /// The feed's chunk — the pump's own (`CHUNK`, `src/supervisor/pump.rs`):
 /// each engine sees the bytes as the daemon hands its screen.
 const CHUNK: usize = 16 * 1024;
 
-/// One tape's length. Whole records only, so a tape runs past it by
-/// less than one record. Long enough that a pass dwarfs its own
-/// measurement; short enough that eight warm-ups and twenty-four
-/// passes stay a coffee.
-const TAPE: usize = 4 * 1024 * 1024;
-
 /// Whole-tape passes per measured engine; the table keeps the best.
 const PASSES: usize = 3;
 
-const MIB: usize = 1024 * 1024;
+// ---- THE SHAPES ----
 
-// ---- THE TAPES ----
-
-/// The four tapes. Each is a builder of one RECORD at a time — a line,
-/// a log record, a frame — so a tape is a whole number of them and
-/// never ends mid-sequence.
+/// The two shapes a tape runs in: the daemon's — the parse alone — and
+/// the client's — the parse, then a window after every chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tape {
-    /// `y\r\n`: a line per write, a scroll per line.
-    Yes,
-    /// A cargo-shaped log: long wrapped compile lines, a green
-    /// finished line every seventh record.
-    BuildLog,
-    /// A full-screen TUI frame.
-    Repaint,
-    /// A one-line spinner redraw.
-    Spinner,
+enum Shape {
+    Parse,
+    ParseAndWindow,
 }
 
-impl Tape {
-    /// The table's rows, in order.
-    const ALL: [Self; 4] = [Self::Yes, Self::BuildLog, Self::Repaint, Self::Spinner];
+impl Shape {
+    const ALL: [Self; 2] = [Self::Parse, Self::ParseAndWindow];
 
     fn label(self) -> &'static str {
         match self {
-            Self::Yes => "yes",
-            Self::BuildLog => "build-log",
-            Self::Repaint => "repaint",
-            Self::Spinner => "spinner",
+            Self::Parse => "parse",
+            Self::ParseAndWindow => "parse + window",
         }
     }
 
-    /// Append record `n` of the tape — the tape's whole shape, one
-    /// unit of it.
-    fn push_record(self, n: usize, out: &mut Vec<u8>) {
-        match self {
-            Self::Yes => out.extend_from_slice(b"y\r\n"),
-            Self::BuildLog => {
-                let _ = write!(
-                    out,
-                    "   Compiling crate-{n} v0.{n}.3 (/Users/someone/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/crate-{n}-0.{n}.3)\r\n"
-                );
-                if n.is_multiple_of(7) {
-                    let _ = write!(
-                        out,
-                        "\x1b[32m    Finished `dev` profile [unoptimized] target(s) in {}.{:02}s\x1b[0m\r\n",
-                        n % 90 + 1,
-                        n % 100
-                    );
-                }
-            }
-            Self::Repaint => {
-                out.extend_from_slice(b"\x1b[H");
-                for row in 0..ROWS.get() as usize {
-                    let _ = write!(out, "\x1b[38;2;{};80;{}m", 100 + row * 5, 200 - row * 6);
-                    let letter = b'a' + (row % 26) as u8;
-                    for col in 0..COLS.get() as usize {
-                        out.push(if col % 10 == 9 { b' ' } else { letter });
-                    }
-                    out.extend_from_slice(b"\x1b[0m\r\n");
-                }
-                out.extend_from_slice(b"\x1b[7m normal  /tmp/some/file.rs  +12 -3  \x1b[0m");
-            }
-            Self::Spinner => {
-                // The spinner's four frames — braille and a wheel of
-                // dharma, cited by code point: none is typed here.
-                const GLYPHS: [char; 4] = ['\u{280B}', '\u{2819}', '\u{2839}', '\u{2638}'];
-                let _ = write!(
-                    out,
-                    "\x1b[2K\r\x1b[36m{}\x1b[0m working {n:6} items",
-                    GLYPHS[n % GLYPHS.len()]
-                );
-            }
-        }
-    }
-
-    /// A plain record's bytes — record 1 (the build log's record 0
-    /// carries its finished line): the table's unit column.
-    fn unit_bytes(self) -> usize {
-        let mut record = Vec::new();
-        self.push_record(1, &mut record);
-        record.len()
-    }
-
-    /// The tape: records until the length is reached. Returns the
-    /// bytes and how many records they are.
-    fn build(self) -> (Vec<u8>, usize) {
-        let mut tape = Vec::with_capacity(TAPE + 256);
-        let mut records = 0;
-        while tape.len() < TAPE {
-            self.push_record(records, &mut tape);
-            records += 1;
-        }
-        (tape, records)
+    /// Whether a chunk closes with a window.
+    fn windows(self) -> bool {
+        self == Self::ParseAndWindow
     }
 }
 
-/// Records a MiB of tape — whole records; the table's shape column.
-fn records_per_mib(records: usize, bytes: usize) -> usize {
-    records * MIB / bytes
+// ---- THE WINDOW (the client's shape) ----
+
+/// The inline room for a cell's cluster, in bytes — ratatui's compact
+/// string's own: nothing a pane prints allocates.
+const INLINE: usize = 24;
+
+/// The five attributes the pane's renderer reads of a cell
+/// (`PaneCell::apply`, `src/tui/term.rs`) — an owned cell's bits.
+const BOLD: u8 = 1 << 0;
+const ITALIC: u8 = 1 << 1;
+const UNDERLINE: u8 = 1 << 2;
+const INVERSE: u8 = 1 << 3;
+const DIM: u8 = 1 << 4;
+
+/// A colour as the pane's renderer takes it: the terminal's default, a
+/// palette index, or a direct RGB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Paint {
+    Default,
+    Idx(u8),
+    Rgb(u8, u8, u8),
+}
+
+impl Paint {
+    fn of_vt100(color: VtColor) -> Self {
+        match color {
+            VtColor::Default => Self::Default,
+            VtColor::Idx(index) => Self::Idx(index),
+            VtColor::Rgb(r, g, b) => Self::Rgb(r, g, b),
+        }
+    }
+
+    fn of_ghostty(color: StyleColor) -> Self {
+        match color {
+            StyleColor::None => Self::Default,
+            StyleColor::Palette(index) => Self::Idx(index.0),
+            StyleColor::Rgb(rgb) => Self::Rgb(rgb.r, rgb.g, rgb.b),
+        }
+    }
+}
+
+/// An OWNED cell — what a bridge hands a frame: the cluster's UTF-8
+/// inline, the two colours and the attributes the renderer reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct OwnedCell {
+    text: [u8; INLINE],
+    len: u8,
+    fg: Paint,
+    bg: Paint,
+    attrs: u8,
+}
+
+impl OwnedCell {
+    /// A blank in the terminal's default colours.
+    const BLANK: Self = Self {
+        text: [0; INLINE],
+        len: 0,
+        fg: Paint::Default,
+        bg: Paint::Default,
+        attrs: 0,
+    };
+
+    /// A cell from its cluster and its style. A cluster past the inline
+    /// room keeps its head on a char boundary (the tapes' clusters are
+    /// three bytes at most).
+    fn new(text: &str, fg: Paint, bg: Paint, attrs: u8) -> Self {
+        let mut cut = text.len().min(INLINE);
+        while !text.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let mut cell = Self::BLANK;
+        cell.text[..cut].copy_from_slice(&text.as_bytes()[..cut]);
+        cell.len = u8::try_from(cut).expect("the inline room fits u8");
+        cell.fg = fg;
+        cell.bg = bg;
+        cell.attrs = attrs;
+        cell
+    }
+
+    /// vt100's cell, read the way `PaneCell::apply` reads it.
+    fn of_vt100(cell: &VtCell) -> Self {
+        let mut attrs = 0;
+        if cell.bold() {
+            attrs |= BOLD;
+        }
+        if cell.italic() {
+            attrs |= ITALIC;
+        }
+        if cell.underline() {
+            attrs |= UNDERLINE;
+        }
+        if cell.inverse() {
+            attrs |= INVERSE;
+        }
+        if cell.dim() {
+            attrs |= DIM;
+        }
+        Self::new(
+            cell.contents(),
+            Paint::of_vt100(cell.fgcolor()),
+            Paint::of_vt100(cell.bgcolor()),
+            attrs,
+        )
+    }
+
+    /// libghostty-vt's cell: the cluster the iteration handed back and
+    /// the style it answered for it.
+    fn of_ghostty(text: &str, style: &Style) -> Self {
+        let mut attrs = 0;
+        if style.bold {
+            attrs |= BOLD;
+        }
+        if style.italic {
+            attrs |= ITALIC;
+        }
+        if style.underline != Underline::None {
+            attrs |= UNDERLINE;
+        }
+        if style.inverse {
+            attrs |= INVERSE;
+        }
+        if style.faint {
+            attrs |= DIM;
+        }
+        Self::new(
+            text,
+            Paint::of_ghostty(style.fg_color),
+            Paint::of_ghostty(style.bg_color),
+            attrs,
+        )
+    }
+
+    fn text(&self) -> &str {
+        std::str::from_utf8(&self.text[..usize::from(self.len)])
+            .expect("a cluster cut on a char boundary is UTF-8")
+    }
+}
+
+/// The window's room: the screen's cells.
+fn cells() -> usize {
+    usize::from(ROWS.get()) * usize::from(COLS.get())
+}
+
+/// The pane's window, owned: the screen's `ROWS × COLS` cells,
+/// row-major, one buffer filled a frame at a time.
+struct Window {
+    cells: Vec<OwnedCell>,
+    /// How many cells the frame pushed — counted past the grid's room
+    /// too, so an over-long walk is seen, never silently dropped.
+    pushed: usize,
+}
+
+impl Window {
+    fn new() -> Self {
+        Self {
+            cells: vec![OwnedCell::BLANK; cells()],
+            pushed: 0,
+        }
+    }
+
+    /// A frame begins: the buffer is refilled from its first cell.
+    fn begin(&mut self) {
+        self.pushed = 0;
+    }
+
+    fn push(&mut self, cell: OwnedCell) {
+        if let Some(slot) = self.cells.get_mut(self.pushed) {
+            *slot = cell;
+        }
+        self.pushed += 1;
+    }
+
+    /// The cells the last frame pushed — the grid's room at most.
+    fn filled(&self) -> usize {
+        self.pushed.min(self.cells.len())
+    }
+
+    fn cell(&self, row: u16, col: u16) -> &OwnedCell {
+        &self.cells[usize::from(row) * usize::from(COLS.get()) + usize::from(col)]
+    }
+}
+
+/// The pane's first visible row — `window_start` (`src/tui/term.rs`),
+/// copied bench-local: the module is crate-private. A bench parser is
+/// never scrolled back, and its cursor rests on the last row once the
+/// tape has scrolled, so the window is the live screen; the law rides
+/// along whole, so the loop is the pane's own.
+fn window_start(screen: &VtScreen, height: u16) -> u16 {
+    if screen.scrollback() > 0 {
+        0
+    } else {
+        let (rows, _) = screen.size();
+        let (cursor_row, _) = screen.cursor_position();
+        cursor_row
+            .saturating_sub(height.saturating_sub(1))
+            .min(rows.get().saturating_sub(height))
+    }
 }
 
 // ---- THE ENGINES ----
 
 /// One engine's seat behind the bench: born at the shared shape, fed
-/// the tape's bytes, asked how many rows of history it kept. Both
-/// engines live and die on the bench's own thread — libghostty-vt's
-/// terminal is `!Send`, and vt100's parser asks for nothing.
+/// the tape's bytes, asked for its window and how many rows of history
+/// it kept. Both engines live and die on the bench's own thread —
+/// libghostty-vt's terminal is `!Send`, and vt100's parser asks for
+/// nothing.
 trait Engine {
     fn born() -> Self;
     fn feed(&mut self, chunk: &[u8]);
+    /// Copy the pane's window — the live screen — into owned cells.
+    fn window(&mut self, into: &mut Window);
     fn scrollback_rows(&self) -> usize;
 }
 
@@ -192,12 +332,42 @@ impl Engine for Parser {
         self.process(chunk);
     }
 
+    /// `PaneScreen::new`'s loop (`src/tui/term.rs`): every pane cell is
+    /// the child's cell at its row over the window's seat — copied
+    /// here, borrowed there.
+    fn window(&mut self, into: &mut Window) {
+        let screen = self.screen();
+        let offset = window_start(screen, ROWS.get());
+        for row in 0..ROWS.get() {
+            for col in 0..COLS.get() {
+                into.push(
+                    screen
+                        .cell(row + offset, col)
+                        .map_or(OwnedCell::BLANK, OwnedCell::of_vt100),
+                );
+            }
+        }
+    }
+
     fn scrollback_rows(&self) -> usize {
         self.screen().scrollback_len()
     }
 }
 
-impl Engine for Terminal<'static> {
+/// libghostty-vt's seat: the terminal and its reader — one render state
+/// and its two iterators, born once and reused a frame at a time, as
+/// the daemon's own reader is (`src/screen/dump.rs`).
+struct Ghostty {
+    terminal: Terminal<'static>,
+    render: RenderState<'static>,
+    rows: RowIterator<'static>,
+    cells: CellIterator<'static>,
+    /// One cluster, as the engine hands it back (its read REPLACES the
+    /// buffer).
+    cluster: String,
+}
+
+impl Engine for Ghostty {
     fn born() -> Self {
         // THE DAEMON'S LAW, as the swap seats it on every screen: the
         // byte cap, and never a line count — `None` on the line setter
@@ -213,23 +383,64 @@ impl Engine for Terminal<'static> {
                 usize::try_from(SCROLLBACK_CAPACITY).expect("the budget fits usize"),
             ))
             .expect("the engine takes its byte cap");
-        terminal
+        Self {
+            terminal,
+            render: RenderState::new().expect("the engine's render state allocates"),
+            rows: RowIterator::new().expect("the engine's row iterator allocates"),
+            cells: CellIterator::new().expect("the engine's cell iterator allocates"),
+            cluster: String::new(),
+        }
     }
 
     fn feed(&mut self, chunk: &[u8]) {
-        self.vt_write(chunk);
+        self.terminal.vt_write(chunk);
+    }
+
+    /// The bridge in miniature: one snapshot, its rows, each row's
+    /// cells — text and style copied out, nothing borrowed past the
+    /// frame.
+    fn window(&mut self, into: &mut Window) {
+        let snapshot = self
+            .render
+            .update(&self.terminal)
+            .expect("a render update on a live terminal allocates or cannot fail");
+        let mut rows = self
+            .rows
+            .update(&snapshot)
+            .expect("a row iteration over a fresh snapshot cannot fail");
+        while let Some(row) = rows.next() {
+            let mut cells = self
+                .cells
+                .update(row)
+                .expect("a cell iteration over a live row cannot fail");
+            while let Some(cell) = cells.next() {
+                let style = cell
+                    .style()
+                    .expect("a cell's style on a live terminal cannot fail");
+                cell.graphemes_utf8(&mut self.cluster)
+                    .expect("a cell's cluster on a live terminal cannot fail");
+                into.push(OwnedCell::of_ghostty(&self.cluster, &style));
+            }
+        }
     }
 
     fn scrollback_rows(&self) -> usize {
-        self.scrollback_rows()
+        self.terminal
+            .scrollback_rows()
             .expect("a row count on a live terminal cannot fail")
     }
 }
 
-/// The tape through one engine, the pump's way: 16 KiB at a time.
-fn feed<E: Engine>(engine: &mut E, tape: &[u8]) {
+/// The tape through one engine, the pump's way: 16 KiB at a time — and
+/// a window after every chunk when the shape is the client's.
+fn feed<E: Engine>(engine: &mut E, tape: &[u8], shape: Shape) {
+    let mut window = Window::new();
     for chunk in tape.chunks(CHUNK) {
         engine.feed(chunk);
+        if shape.windows() {
+            window.begin();
+            engine.window(&mut window);
+        }
     }
 }
 
@@ -241,8 +452,8 @@ struct LogTally;
 
 static LOG_LINES: AtomicUsize = AtomicUsize::new(0);
 
-impl Logger for LogTally {
-    fn log(&self, _level: Level, _scope: &str, _message: &str) {
+impl libghostty_vt::sys::Logger for LogTally {
+    fn log(&self, _level: libghostty_vt::sys::Level, _scope: &str, _message: &str) {
         LOG_LINES.fetch_add(1, Ordering::Relaxed);
     }
 }
@@ -254,8 +465,9 @@ fn ms_per_mib(cpu_s: f64, bytes: usize) -> f64 {
     cpu_s * 1000.0 * MIB as f64 / bytes as f64
 }
 
-/// One engine on one tape: every pass's CPU ms per MiB, and the
-/// history the engine kept when the tape ran out.
+/// One engine on one tape, in one shape: every pass's CPU ms per MiB,
+/// and the history the engine kept when the tape ran out.
+#[derive(Clone, Copy)]
 struct Sample {
     passes: [f64; PASSES],
     scrollback_rows: usize,
@@ -266,19 +478,29 @@ impl Sample {
     fn best(&self) -> f64 {
         self.passes.iter().copied().fold(f64::INFINITY, f64::min)
     }
+
+    /// The lesser floor of two samples — the order of measurement can
+    /// only add to a number, so the lesser is the engine's own.
+    fn better(self, other: Self) -> Self {
+        if self.best() <= other.best() {
+            self
+        } else {
+            other
+        }
+    }
 }
 
 /// The warm pass (a quarter of the tape — the engine's steady state),
 /// then [`PASSES`] whole-tape passes, each its own `RUSAGE_SELF`
-/// delta.
-fn measure<E: Engine>(tape: &[u8]) -> Sample {
+/// delta — the shape's work in every pass.
+fn measure<E: Engine>(tape: &[u8], shape: Shape) -> Sample {
     let mut engine = E::born();
-    feed(&mut engine, &tape[..tape.len() / 4]);
+    feed(&mut engine, &tape[..tape.len() / 4], shape);
 
     let mut passes = [0.0; PASSES];
     for pass in &mut passes {
         let before = cpu_seconds(libc::RUSAGE_SELF);
-        feed(&mut engine, tape);
+        feed(&mut engine, tape, shape);
         let cpu_s = cpu_seconds(libc::RUSAGE_SELF) - before;
         *pass = ms_per_mib(cpu_s, tape.len());
     }
@@ -288,55 +510,148 @@ fn measure<E: Engine>(tape: &[u8]) -> Sample {
     }
 }
 
+// ---- THE GATE ----
+
+/// One shape's four ratios — libghostty-vt's share of vt100's cost on
+/// the best pass: `yes` first, then the three real tapes.
+type Ratios = [f64; 4];
+
+/// THE GATE'S CRITERIA on one shape (128): libghostty-vt costs at most
+/// HALF of vt100's on `yes`, and NO MORE than vt100's on each of the
+/// three real tapes — the bounds themselves are met.
+fn shape_opens(ratios: &Ratios) -> bool {
+    ratios[0] <= 0.5 && ratios[1..].iter().all(|ratio| *ratio <= 1.0)
+}
+
 // ---- THE TABLE ----
 
-/// One tape's row: its shape, and both engines' samples.
-struct Row {
-    tape: Tape,
-    unit_bytes: usize,
-    records_per_mib: usize,
+/// Both engines on one tape, in one shape.
+struct Pair {
     vt100: Sample,
     ghostty: Sample,
 }
 
-/// The table: per tape, per engine, the passes and the best; the
-/// history kept; the engine's log tally; then the stop point's
+impl Pair {
+    /// libghostty-vt's share of vt100's cost on the best pass — the
+    /// gate's unit.
+    fn ratio(&self) -> f64 {
+        self.ghostty.best() / self.vt100.best()
+    }
+
+    /// The lesser floor per engine, of two orders' measurements.
+    fn better(self, other: Self) -> Self {
+        Self {
+            vt100: self.vt100.better(other.vt100),
+            ghostty: self.ghostty.better(other.ghostty),
+        }
+    }
+}
+
+/// Both engines in both shapes, in ONE order: `first`'s shape before
+/// the other's, and inside a shape the engines as `vt100_first` names.
+/// The answer is per shape, the parse first.
+fn measure_order(bytes: &[u8], first: Shape, vt100_first: bool) -> [Pair; 2] {
+    let second = if first.windows() {
+        Shape::Parse
+    } else {
+        Shape::ParseAndWindow
+    };
+    let pair = |shape: Shape| {
+        if vt100_first {
+            let vt100 = measure::<Parser>(bytes, shape);
+            Pair {
+                vt100,
+                ghostty: measure::<Ghostty>(bytes, shape),
+            }
+        } else {
+            let ghostty = measure::<Ghostty>(bytes, shape);
+            Pair {
+                vt100: measure::<Parser>(bytes, shape),
+                ghostty,
+            }
+        }
+    };
+    if first.windows() {
+        [pair(second), pair(first)]
+    } else {
+        [pair(first), pair(second)]
+    }
+}
+
+/// One tape's row: its shape, and both engines' samples in both shapes.
+struct Row {
+    tape: Tape,
+    unit_bytes: usize,
+    records_per_mib: usize,
+    parse: Pair,
+    window: Pair,
+}
+
+impl Row {
+    fn pair(&self, shape: Shape) -> &Pair {
+        if shape.windows() {
+            &self.window
+        } else {
+            &self.parse
+        }
+    }
+}
+
+/// The table: per tape, per shape, per engine, the passes and the
+/// best; the history kept; the engine's log tally; then the gate's
 /// arithmetic.
 fn print_table(rows: &[Row], tallied: bool) {
     println!(
         "\nThe engine table — CPU ms per MiB; {} MiB a tape in {} KiB chunks; \
-         {PASSES} whole-tape passes after a warm quarter; the best kept",
+         a window after every chunk in the client's shape; {PASSES} whole-tape \
+         passes after a warm quarter, in the shape measured; each tape under \
+         both orders of its shapes, the lesser floor kept",
         TAPE / MIB,
         CHUNK / 1024
     );
     println!(
-        "{:<10} {:>6} {:>12}   {:<13} {:<24} {:>7} {:>8}",
-        "tape", "unit B", "rec/MiB", "engine", "passes", "best", "history"
+        "{:<10} {:>6} {:>12} {:<15} {:<13} {:<24} {:>7} {:>8}",
+        "tape", "unit B", "rec/MiB", "shape", "engine", "passes", "best", "history"
     );
-    for row in rows {
-        for (engine, sample) in [("vt100", &row.vt100), ("libghostty-vt", &row.ghostty)] {
-            let passes = sample
-                .passes
-                .iter()
-                .map(|ms| format!("{ms:.2}"))
-                .collect::<Vec<_>>()
-                .join("  ");
+    let mut ratios: [Ratios; 2] = [[0.0; 4]; 2];
+    for (index, row) in rows.iter().enumerate() {
+        println!(
+            "{:<10} {:>6} {:>12}",
+            row.tape.label(),
+            row.unit_bytes,
+            row.records_per_mib
+        );
+        for shape in Shape::ALL {
+            let pair = row.pair(shape);
+            ratios[usize::from(shape.windows())][index] = pair.ratio();
+            for (engine, sample) in [("vt100", &pair.vt100), ("libghostty-vt", &pair.ghostty)] {
+                let passes = sample
+                    .passes
+                    .iter()
+                    .map(|ms| format!("{ms:.2}"))
+                    .collect::<Vec<_>>()
+                    .join("  ");
+                println!(
+                    "{:<10} {:>6} {:>12} {:<15} {:<13} {:<24} {:>7.2} {:>8}",
+                    "",
+                    "",
+                    "",
+                    shape.label(),
+                    engine,
+                    passes,
+                    sample.best(),
+                    sample.scrollback_rows
+                );
+            }
             println!(
-                "{:<10} {:>6} {:>12}   {:<13} {:<24} {:>7.2} {:>8}",
-                row.tape.label(),
-                row.unit_bytes,
-                row.records_per_mib,
-                engine,
-                passes,
-                sample.best(),
-                sample.scrollback_rows
+                "{:<10} {:>6} {:>12} {:<15} libghostty-vt / vt100 on the best pass: {:.2}",
+                "",
+                "",
+                "",
+                shape.label(),
+                pair.ratio()
             );
         }
-        let ratio = row.ghostty.best() / row.vt100.best();
-        println!(
-            "{:<10} libghostty-vt / vt100 on the best pass: {ratio:.2}",
-            ""
-        );
     }
     if tallied {
         println!(
@@ -347,21 +662,52 @@ fn print_table(rows: &[Row], tallied: bool) {
         println!("the engine's log lines across the table: not counted (no seat in this process)");
     }
 
-    let yes = &rows[0];
-    let ratio = yes.ghostty.best() / yes.vt100.best();
-    let verdict = if ratio <= 0.5 {
-        "at most half — MET"
-    } else {
-        "more than half — NOT MET"
-    };
     println!(
-        "THE STOP POINT — libghostty-vt at most half of vt100 on `{}` on the best pass: \
-         {ratio:.2} ({verdict}); the ruling is the user's",
-        yes.tape.label()
+        "\nTHE GATE — 128's criteria: libghostty-vt costs at most half of vt100's on `{}`, \
+         no more than vt100's on each real tape, in BOTH shapes",
+        rows[0].tape.label()
+    );
+    for shape in Shape::ALL {
+        let shape_ratios = &ratios[usize::from(shape.windows())];
+        for (index, (row, ratio)) in rows.iter().zip(shape_ratios).enumerate() {
+            let (bound, criterion) = if index == 0 {
+                (0.5, "at most half")
+            } else {
+                (1.0, "no more than vt100's")
+            };
+            println!(
+                "  {:<10} {:<15} {:>5.2}  {criterion} — {}",
+                row.tape.label(),
+                shape.label(),
+                ratio,
+                if *ratio <= bound { "met" } else { "NOT met" }
+            );
+        }
+        println!(
+            "  {:<10} {:<15} the shape {}",
+            "",
+            shape.label(),
+            if shape_opens(shape_ratios) {
+                "opens"
+            } else {
+                "does not open"
+            }
+        );
+    }
+    let opens = ratios.iter().all(shape_opens);
+    println!(
+        "THE GATE'S ARITHMETIC ON THIS TABLE: {} — the ruling is the user's",
+        if opens {
+            "every criterion met, in both shapes"
+        } else {
+            "a criterion is not met"
+        }
     );
 }
 
-/// THE MEASURING TEST: one row a tape, both engines, the table.
+/// THE MEASURING TEST: one row a tape, both engines, both shapes, the
+/// table — each tape under both orders (the module doc), every cell
+/// keeping its lesser floor.
 #[test]
 #[ignore = "run deliberately: `just cargo test --release --test bench the_engine_table -- --ignored --nocapture`"]
 fn the_engine_table() {
@@ -373,183 +719,18 @@ fn the_engine_table() {
     let mut rows = Vec::new();
     for tape in Tape::ALL {
         let (bytes, records) = tape.build();
+        let [parse_a, window_a] = measure_order(&bytes, Shape::Parse, true);
+        let [parse_b, window_b] = measure_order(&bytes, Shape::ParseAndWindow, false);
         rows.push(Row {
             tape,
             unit_bytes: tape.unit_bytes(),
             records_per_mib: records_per_mib(records, bytes.len()),
-            vt100: measure::<Parser>(&bytes),
-            ghostty: measure::<Terminal<'static>>(&bytes),
+            parse: parse_a.better(parse_b),
+            window: window_a.better(window_b),
         });
     }
     print_table(&rows, tallied);
 }
 
-// ---- THE TAPES' OWN PINS (un-ignored — the battery carries them;
-// the ignored test skips there, and the skip is the assertion) ----
-
-/// `yes`: three bytes a line — `y`, CR, LF, the PTY's ONLCR form — a
-/// whole number of lines to the tape's end.
-#[test]
-fn the_yes_tape_is_a_line_a_record() {
-    let mut record = Vec::new();
-    Tape::Yes.push_record(0, &mut record);
-    assert_eq!(record, b"y\r\n");
-
-    let (tape, lines) = Tape::Yes.build();
-    assert_eq!(lines, 1_398_102, "whole lines, the last crossing the mark");
-    assert_eq!(lines * 3, tape.len(), "every line is on the tape");
-    assert_eq!(records_per_mib(lines, tape.len()), 349_525);
-}
-
-/// The build log: record 0 is a 111-column compile line — past the 80
-/// it wraps at — closed by the green finished line; record 1 is the
-/// compile line alone.
-#[test]
-fn the_build_log_tape_wraps_at_the_screen_width() {
-    let mut record = Vec::new();
-    Tape::BuildLog.push_record(0, &mut record);
-    let record = String::from_utf8(record).expect("a record is UTF-8");
-    // `lines` splits on LF and hands each line back without its CR.
-    let mut lines = record.lines();
-    let compile = lines.next().expect("the compile line");
-    let finished = lines.next().expect("the finished line");
-
-    assert_eq!(compile.len(), 111);
-    assert!(
-        compile.len() > COLS.get() as usize,
-        "a compile line wraps: {} columns over {}",
-        compile.len(),
-        COLS.get()
-    );
-    assert!(
-        finished.starts_with("\x1b[32m    Finished"),
-        "the finished line is green"
-    );
-    assert!(lines.next().is_none(), "record 0 is two lines");
-
-    let mut record = Vec::new();
-    Tape::BuildLog.push_record(1, &mut record);
-    assert_eq!(
-        record.iter().filter(|byte| **byte == b'\n').count(),
-        1,
-        "a plain record is one line"
-    );
-
-    let (tape, records) = Tape::BuildLog.build();
-    assert_eq!(records_per_mib(records, tape.len()), 7_616);
-}
-
-/// The repaint: a frame is cursor home, every row in its own
-/// truecolor foreground with every column written, exactly one newline
-/// a row (the last one scrolls), and the reverse-video status row
-/// closing it with no newline.
-#[test]
-fn the_repaint_tape_is_a_full_screen_frame() {
-    let mut frame = Vec::new();
-    Tape::Repaint.push_record(0, &mut frame);
-
-    assert!(frame.starts_with(b"\x1b[H"), "the frame begins at home");
-    assert!(frame.ends_with(b"\x1b[0m"), "the status row resets");
-    assert!(!frame.ends_with(b"\n"), "the status row does not scroll");
-    assert_eq!(
-        frame.iter().filter(|byte| **byte == b'\n').count(),
-        ROWS.get() as usize,
-        "a newline a row, a scroll a frame"
-    );
-    assert_eq!(
-        frame.iter().filter(|byte| **byte == b'\x1b').count(),
-        ROWS.get() as usize * 2 + 3,
-        "a truecolor SGR and a reset a row, the home, the status row's pair"
-    );
-    assert_eq!(frame.len(), 2_536);
-
-    let (tape, frames) = Tape::Repaint.build();
-    assert_eq!(records_per_mib(frames, tape.len()), 413);
-}
-
-/// The spinner: a frame is erase-line, carriage return, a cyan glyph
-/// out of the four, a counter — and never a newline, so never a scroll.
-#[test]
-fn the_spinner_tape_never_scrolls() {
-    let mut frames = Vec::new();
-    for n in 0..4 {
-        Tape::Spinner.push_record(n, &mut frames);
-    }
-    assert!(!frames.contains(&b'\n'), "no newline in any frame");
-    assert!(
-        frames.starts_with(b"\x1b[2K\r\x1b[36m"),
-        "erased, homed on the line, cyan"
-    );
-
-    // The four glyphs, cited by code point.
-    let glyphs = ['\u{280B}', '\u{2819}', '\u{2839}', '\u{2638}'];
-    for (n, glyph) in glyphs.iter().enumerate() {
-        let mut frame = Vec::new();
-        Tape::Spinner.push_record(n, &mut frame);
-        let text = String::from_utf8(frame).expect("a frame is UTF-8");
-        assert!(text.contains(*glyph), "frame {n} carries its glyph");
-    }
-
-    let (tape, frames) = Tape::Spinner.build();
-    assert_eq!(records_per_mib(frames, tape.len()), 27_594);
-}
-
-/// THE HISTORY COLUMN's LAW: the flood leaves both engines with
-/// history — vt100 exactly its configured lines, libghostty-vt what
-/// its byte budget leaves: never nothing (the module doc; the exact
-/// count is the table's to print) — and the spinner's frames, which
-/// never scroll, leave neither a row. The flood is only a few screens
-/// past the old limit: in the battery's dev profile the engine is a
-/// Debug build, and a whole MiB of lines there costs the suite a
-/// minute.
-#[test]
-fn both_engines_keep_history_on_the_flood_and_none_on_the_spinner() {
-    fn history<E: Engine>(tape: &[u8]) -> usize {
-        let mut engine = E::born();
-        feed(&mut engine, tape);
-        engine.scrollback_rows()
-    }
-
-    let mut flood = Vec::new();
-    for n in 0..4 * SCROLLBACK {
-        Tape::Yes.push_record(n, &mut flood);
-    }
-    let mut spinner = Vec::new();
-    for n in 0..2_000 {
-        Tape::Spinner.push_record(n, &mut spinner);
-    }
-
-    assert_eq!(
-        history::<Parser>(&flood),
-        SCROLLBACK,
-        "vt100 keeps exactly the configured lines"
-    );
-    let kept = history::<Terminal<'static>>(&flood);
-    assert!(
-        kept > 0,
-        "libghostty-vt's byte budget keeps the flood's history: {kept} rows"
-    );
-    assert_eq!(
-        history::<Parser>(&spinner),
-        0,
-        "the spinner never scrolls a row into vt100's history"
-    );
-    assert_eq!(
-        history::<Terminal<'static>>(&spinner),
-        0,
-        "nor into libghostty-vt's"
-    );
-}
-
-/// THE TABLE'S ARITHMETIC: CPU ms per MiB divides by the tape's MiB —
-/// one second over 4 MiB is 250 — and records a MiB count whole
-/// records over the bytes they took.
-#[test]
-fn the_table_reports_cpu_ms_and_records_per_mib() {
-    assert_eq!(ms_per_mib(1.0, 4 * MIB), 250.0);
-    assert_eq!(ms_per_mib(0.0, TAPE), 0.0);
-    assert_eq!(ms_per_mib(0.25, 4 * MIB), 62.5);
-
-    assert_eq!(records_per_mib(1_398_102, 1_398_102 * 3), 349_525);
-    assert_eq!(records_per_mib(1_000, MIB), 1_000);
-}
+#[cfg(test)]
+mod tests;
