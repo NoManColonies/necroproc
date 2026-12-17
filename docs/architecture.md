@@ -996,7 +996,7 @@ summoned at least once writes its screen to the file — atomically
 (hidden tmp sibling + rename, so a crash mid-write leaves the previous
 snapshot intact), never-summoned processes write nothing, and the dump
 edge speaks its separator (`dumped to snapshot`) through the screen and
-the fan-out — pumped through the parser like any banner, so the file's
+the fan-out — pumped through the screen like any banner, so the file's
 stamp row sits in the flow with its own dim bytes, the viewport's
 emptiness trailing it. Both goodbye
 triggers (ctrl-c and `POST /shutdown`) walk the same once-guarded path,

@@ -45,13 +45,7 @@ fn the_splash_is_the_first_paint_and_yields_to_the_world() {
             .lock()
             .expect("the capture lock cannot be poisoned")
             .clone();
-        let mut parser = vt100::Parser::new(
-            24u16.try_into().expect("the probe rows fit"),
-            80u16.try_into().expect("the probe cols fit"),
-            0,
-        );
-        parser.process(&snapshot);
-        let screen = parser.screen().contents();
+        let screen = decode::text(&snapshot, 24, 80);
         if screen.contains(BANNER_ROW) {
             assert!(
                 !screen.contains("q quit"),
@@ -63,7 +57,7 @@ fn the_splash_is_the_first_paint_and_yields_to_the_world() {
             // (ticks 0..=4 are always quiet, and every tear releases
             // in 100ms). The ramp's integer arithmetic survived the
             // whole encode: widget to diff to SGR to this parser.
-            if fg_at(&captured, 24, 80, 12, 37) == vt100::Color::Rgb(0xb4, 0xa5, 0x87) {
+            if fg_at(&captured, 24, 80, 12, 37) == decode::Paint::Rgb(0xb4, 0xa5, 0x87) {
                 break;
             }
         }
@@ -119,16 +113,9 @@ fn the_word_tears_on_the_schedule_and_still_yields_to_the_world() {
             .lock()
             .expect("the capture lock cannot be poisoned")
             .clone();
-        let mut parser = vt100::Parser::new(
-            24u16.try_into().expect("the probe rows fit"),
-            80u16.try_into().expect("the probe cols fit"),
-            0,
-        );
-        parser.process(&snapshot);
-        let torn = parser
-            .screen()
+        let torn = decode::screen(&snapshot, 24, 80)
             .cell(11, 66)
-            .is_some_and(|cell| cell.contents() == "\u{259b}");
+            .is_some_and(|cell| cell.text() == "\u{259b}");
         if torn {
             break;
         }

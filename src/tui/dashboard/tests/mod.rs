@@ -453,7 +453,7 @@ fn the_columns_breathe_when_the_width_affords_it() {
 /// THE STRIPES: the body paints the panel's floor under everything —
 /// the header, the gaps, the below-last-row glass — and the data rows
 /// alternate the panel's stripe over it (even rows the stripe, odd
-/// the floor). Only the buffer sees color; the vt100 E2Es are
+/// the floor). Only the buffer sees color; the E2Es are
 /// text-only.
 #[test]
 fn the_table_rows_alternate_the_two_shades_over_the_base() {

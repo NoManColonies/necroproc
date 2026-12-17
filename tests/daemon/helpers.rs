@@ -204,7 +204,7 @@ pub(crate) fn wait_for_screen(socket: &Path, name: &str, rows: u16, cols: u16) -
 /// The visible text of one dump line: the escape sequences (SGR runs,
 /// cursor restores) stripped — what a human reads on that line.
 /// The row's text with any leading ANSI escape sequences stripped —
-/// the vt100 render carries SGR state (the previous row's dim reset)
+/// the dump's render carries SGR state (the previous row's dim reset)
 /// at row starts, and the column-0 assertions below care only about
 /// where the TEXT begins.
 pub(crate) fn flush_left(row: &str) -> &str {
@@ -866,19 +866,13 @@ pub(crate) fn spawn_cli_pty(home: &Path, args: &[&str], rows: u16, cols: u16) ->
 }
 
 /// The pty's screen as the terminal would show it: the raw capture
-/// decoded through a vt100 parser of the SAME geometry, so the
-/// assertion reads cells, not bytes.
+/// decoded whole through the shared decoder at the SAME geometry, so
+/// the assertion reads cells, not bytes.
 pub(crate) fn pty_text(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the rows fit"),
-        cols.try_into().expect("the cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser.screen().contents()
+    crate::common::decode::text(&guard[..], rows, cols)
 }
 
 /// Poll the rendered pty screen until every needle shows — the
@@ -922,7 +916,7 @@ pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) 
 
 /// Poll the RAW capture until every needle has been DRAWN — the bars'
 /// own bytes are the ground truth of what the terminal received. (The
-/// vt100 decode of a spinner's relative-move redraws drifts across the
+/// decode of a spinner's relative-move redraws drifts across the
 /// padded lines; the bytes never lie, and the conclusion's decoded
 /// screen — after the bars clear — decodes clean.)
 pub(crate) fn wait_pty_raw(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
@@ -943,8 +937,8 @@ pub(crate) fn wait_pty_raw(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
 
 /// A CLI verb under a REAL pty of explicit geometry — the
 /// cursor-addressing assertions need a terminal, not a pipe: bytes are
-/// read back raw and decoded through the same vt100 parser the
-/// daemon's screens speak, so assertions read RENDERED cells. A
+/// read back raw and decoded through the same engine the daemon's
+/// screens speak, so assertions read RENDERED cells. A
 /// pty master read can answer transiently (empty buffer, interrupt);
 /// those retry with a breath — only a true zero-byte read ends the
 /// thread.

@@ -1,7 +1,8 @@
-//! The screen decode family — the raw capture through the vt100
-//! parser (the full replay the monitor itself speaks), the needle
-//! polls over it, and the real caret's own read (the claimed cursor
-//! position and its hiding) — split beside the window machinery
+//! The screen decode family — the raw capture through the ONE decoder
+//! (`common::decode`: a terminal of the tree's own engine, fed the
+//! whole capture — the full replay the monitor itself speaks), the
+//! needle polls over it, and the real caret's own read (the claimed
+//! cursor position and its hiding) — split beside the window machinery
 //! (the house tests-file pattern; the file law).
 
 use std::sync::Arc;
@@ -9,47 +10,43 @@ use std::sync::Mutex;
 use std::time::Duration;
 use std::time::Instant;
 
+use crate::common::decode;
+use crate::common::decode::Paint;
 use crate::helpers::GATED_BUDGET;
 use crate::helpers::WAIT_BUDGET;
 
 /// The screen as the terminal would show it: the raw capture decoded
-/// through the same vt100 parser the monitor will use, ALL of it.
-/// ratatui's diff emits cursor jumps between words, so prose assertions
-/// must read the rendered cells, never the byte stream. There used to
-/// be a cut before the closing `?1049l` here, back when that byte run
-/// only ever meant `q` — the freeze (17) makes the alternate screen a
-/// switchable state (`c` out, any key back), so the decode shows
-/// whatever screen is CURRENT: the panes, the page, the panes again.
-/// A window that actually exited paints the empty main screen, and the
-/// only decode after an exit is a panic about a window that would not.
+/// whole through the decoder, ALL of it. ratatui's diff emits cursor
+/// jumps between words, so prose assertions must read the rendered
+/// cells, never the byte stream. There used to be a cut before the
+/// closing `?1049l` here, back when that byte run only ever meant `q`
+/// — the freeze (17) makes the alternate screen a switchable state
+/// (`c` out, any key back), so the decode shows whatever screen is
+/// CURRENT: the panes, the page, the panes again. A window that
+/// actually exited paints the empty main screen, and the only decode
+/// after an exit is a panic about a window that would not.
 pub(crate) fn screen_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
     screen_text_at(captured, 24, 80)
 }
 
 /// The decode at an EXPLICIT geometry — the resize test's need: a
 /// test that resized its master pty must decode at the NEW size, or a
-/// 100-col frame replays onto an 80-cell grid as garbage. Same parser,
+/// 100-col frame replays onto an 80-cell grid as garbage. Same decoder,
 /// same full-replay discipline, the grid the window actually stands on.
 pub(crate) fn screen_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16) -> String {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser.screen().contents()
+    decode::text(&guard[..], rows, cols)
 }
 
 /// The terminal's own cursor position at an explicit geometry — the
 /// real caret's read. The app claims the position during the search
 /// mode (the frame's last word after the diff), ratatui hiding the
-/// cursor every frame that claims none; vt100 tracks the position
-/// through the whole byte stream under the same full-replay
-/// discipline the text decodes run. Zero-based row and column, the
-/// parser's own axis.
+/// cursor every frame that claims none; the decoder tracks the position
+/// through the whole byte stream under the same full-replay discipline
+/// the text decodes run. Zero-based row and column, the viewport's own
+/// axis.
 pub(crate) fn cursor_at(
     captured: &Arc<Mutex<Vec<u8>>>,
     rows: u16,
@@ -58,14 +55,7 @@ pub(crate) fn cursor_at(
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    let (row, col) = parser.screen().cursor_position();
-    Some((row, col))
+    Some(decode::cursor(&guard[..], rows, cols))
 }
 
 /// Whether the terminal's own cursor is hidden at an explicit
@@ -75,41 +65,25 @@ pub(crate) fn cursor_hidden_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: 
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser.screen().hide_cursor()
+    decode::cursor_hidden(&guard[..], rows, cols)
 }
 
 /// The cell's foreground color at an explicit geometry — the style
 /// probes (the hover's cyan, the bold) read the same full replay the
-/// text decodes run: vt100's grid keeps what ratatui's diff painted,
-/// basic cyan arriving as index 6. Zero-based cell, the parser's own
-/// axis.
+/// text decodes run: the engine's grid keeps what ratatui's diff
+/// painted, basic cyan arriving as index 6. Zero-based cell, the
+/// viewport's own axis.
 pub(crate) fn fg_at(
     captured: &Arc<Mutex<Vec<u8>>>,
     rows: u16,
     cols: u16,
     row: u16,
     col: u16,
-) -> vt100::Color {
+) -> Paint {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        rows.try_into().expect("the probe rows fit"),
-        cols.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser
-        .screen()
-        .cell(row, col)
-        .expect("the probed cell sits inside the grid")
-        .fgcolor()
+    decode::fg(&guard[..], rows, cols, row, col)
 }
 
 /// The geometry-aware needle poll: [`wait_until`] at an explicit decode
@@ -189,13 +163,7 @@ pub(crate) fn screen_text_before_exit(captured: &Arc<Mutex<Vec<u8>>>) -> String 
         .windows(ALT_EXIT.len())
         .rposition(|window| window == ALT_EXIT)
         .unwrap_or(guard.len());
-    let mut parser = vt100::Parser::new(
-        24.try_into().expect("the probe rows fit"),
-        80.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..end]);
-    parser.screen().contents()
+    decode::text(&guard[..end], 24, 80)
 }
 
 /// Block until the rendered screen contains every needle, then some —

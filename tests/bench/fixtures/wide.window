@@ -1,0 +1,33 @@
+# vt100 0.18.1's reading of the `wide` tape's final window: 24 rows x 80 columns,
+# the whole tape (4 MiB) fed in 16 KiB chunks, a window after every chunk —
+# written down before the crate left the tree (130). The engine is held to this
+# writing (`engine/tests.rs`). A row a line: its columns as text, a bar, the styles
+# that sit on them — a run of cells in one style a piece, `c` naming its first and
+# last column. The history is not written: the two engines kept it by different
+# laws, and the table prints the engine's own.
+cursor 23 0
+offset 0
+ 0|终|-
+ 1|INFO 服务 api-38210 · 请求 GET /v1/items 200 ok · 耗时 410 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+ 2|终|-
+ 3|INFO 服务 api-38211 · 请求 GET /v1/items 200 ok · 耗时 411 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+ 4|终|-
+ 5|INFO 服务 api-38212 · 请求 GET /v1/items 200 ok · 耗时 412 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+ 6|终|-
+ 7|INFO 服务 api-38213 · 请求 GET /v1/items 200 ok · 耗时 413 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+ 8|终|-
+ 9|INFO 服务 api-38214 · 请求 GET /v1/items 200 ok · 耗时 414 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+10|终|-
+11|INFO 服务 api-38215 · 请求 GET /v1/items 200 ok · 耗时 415 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+12|终|-
+13|INFO 服务 api-38216 · 请求 GET /v1/items 200 ok · 耗时 416 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+14|终|-
+15|INFO 服务 api-38217 · 请求 GET /v1/items 200 ok · 耗时 417 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+16|终|-
+17|INFO 服务 api-38218 · 请求 GET /v1/items 200 ok · 耗时 418 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+18|终|-
+19|INFO 服务 api-38219 · 请求 GET /v1/items 200 ok · 耗时 419 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+20|终|-
+21|INFO 服务 api-38220 · 请求 GET /v1/items 200 ok · 耗时 420 ms · cót 总计，完成 a|c0-3 fg=Idx(6)
+22|终|-
+23||-

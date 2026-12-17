@@ -1,21 +1,5 @@
 use super::*;
 
-/// The old capture law over a vt100 screen — vt100 STAYS THE DECODER
-/// of the dump (127.6): the file replays into a bare parser, and this
-/// is that parser's own render, for the test's comparison alone (the
-/// daemon's dump is the screen module's now, rebuilt over its engine).
-fn vt100_capture(parser: &vt100::Parser) -> String {
-    let mut out = String::new();
-    parser
-        .screen()
-        .write_contents_formatted_basic(
-            &mut out,
-            vt100::capture::BasicFormattedCaptureRange::Full(&mut Default::default()),
-        )
-        .expect("a String writer never fails");
-    out.replace('\n', "\r\n")
-}
-
 /// One bare grimoire with ONE process whose instruction carries the
 /// given snapshot path — built directly (the prod path is
 /// `from_resolved`, whose config-dir resolution the E2Es pin) so the
@@ -207,7 +191,7 @@ fn the_stamp_repair_knows_both_capture_shapes() {
 
 /// THE ROUND TRIP — the format law proved at the unit level: what
 /// 8.1 dumped is what the restore rebuilds, byte-faithfully. Dump a
-/// known screen; a FRESH parser processing the file lands on the
+/// known screen; a FRESH screen replaying the file lands on the
 /// original grid AND cursor exactly; then a fresh grimoire's
 /// construction-tail restore seeds its screen, speaks the edge
 /// AFTER the content, and keeps the counters fresh (a restore brings
@@ -227,23 +211,21 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
     let a_dump = { meta.screen_dump(true) };
     let a_cursor = meta.screen_cursor();
 
-    // THE FAITHFUL REPLAY: a bare parser processing the file
-    // lands on the same WHOLE-SCREEN state — every original row
-    // present, in order, and the cursor seated where the dump left
-    // it. (A full-screen capture replays as NEW lines: the
-    // previous life scrolls into history and the viewport-only
-    // picture shifts — but the whole-screen truth, what every dump
-    // and pane shows, is what must rebuild. The replay's own
-    // scroll contributes ONE scrollback row to the capture; the
+    // THE FAITHFUL REPLAY: a FRESH screen of the daemon's own — the
+    // engine on its owning thread — replays the file and writes it
+    // back through OUR author: a round trip through one writer, which
+    // the old decoder never was. It lands on the same WHOLE-SCREEN
+    // state — every original row present, in order, and the cursor
+    // seated where the dump left it. (A full-screen dump replays as
+    // NEW lines: the previous life scrolls into history and the
+    // viewport-only picture shifts — but the whole-screen truth, what
+    // every dump and pane shows, is what must rebuild. The replay's
+    // own scroll contributes ONE scrollback row to the capture; the
     // visible-row sequence is the law.)
     let raw = std::fs::read(&snapshot).expect("the dump exists");
-    let mut bare = vt100::Parser::new(
-        std::num::NonZeroU16::new(24).unwrap(),
-        std::num::NonZeroU16::new(80).unwrap(),
-        100,
-    );
-    bare.process(&raw);
-    let bare_dump = vt100_capture(&bare);
+    let (_bare_grimoire, bare) = snapshot_grimoire(None);
+    bare.restore_screen(&raw);
+    let b_dump = { bare.screen_dump(true) };
     let rows_of = |dump: &str| -> Vec<String> {
         dump.split("\r\n")
             .filter_map(|row| {
@@ -274,12 +256,12 @@ fn the_restore_rebuilds_the_dumped_screen_byte_faithfully() {
             .collect()
     };
     assert_eq!(
-        rows_of(&bare_dump),
+        rows_of(&b_dump),
         rows_of(&a_dump),
-        "every original row lands in the fresh parser, in order: {bare_dump:?}"
+        "every original row lands in the fresh screen, in order: {b_dump:?}"
     );
     assert_eq!(
-        bare.screen().cursor_position(),
+        bare.screen_cursor(),
         a_cursor,
         "the cursor seats where the dump left it, so the next content continues below"
     );

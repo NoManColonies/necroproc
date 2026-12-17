@@ -1,0 +1,33 @@
+# vt100 0.18.1's reading of the `yes` tape's final window: 24 rows x 80 columns,
+# the whole tape (4 MiB) fed in 16 KiB chunks, a window after every chunk —
+# written down before the crate left the tree (130). The engine is held to this
+# writing (`engine/tests.rs`). A row a line: its columns as text, a bar, the styles
+# that sit on them — a run of cells in one style a piece, `c` naming its first and
+# last column. The history is not written: the two engines kept it by different
+# laws, and the table prints the engine's own.
+cursor 23 0
+offset 0
+ 0|y|-
+ 1|y|-
+ 2|y|-
+ 3|y|-
+ 4|y|-
+ 5|y|-
+ 6|y|-
+ 7|y|-
+ 8|y|-
+ 9|y|-
+10|y|-
+11|y|-
+12|y|-
+13|y|-
+14|y|-
+15|y|-
+16|y|-
+17|y|-
+18|y|-
+19|y|-
+20|y|-
+21|y|-
+22|y|-
+23||-

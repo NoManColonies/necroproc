@@ -690,21 +690,11 @@ fn a_crash_ripples_the_bare_tree() {
         captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
         row: u16,
         col: u16,
-    ) -> vt100::Color {
+    ) -> decode::Paint {
         let guard = captured
             .lock()
             .expect("the capture lock cannot be poisoned");
-        let mut parser = vt100::Parser::new(
-            24.try_into().expect("the probe rows fit"),
-            80.try_into().expect("the probe cols fit"),
-            0,
-        );
-        parser.process(&guard[..]);
-        parser
-            .screen()
-            .cell(row, col)
-            .expect("the probed cell sits inside the grid")
-            .bgcolor()
+        decode::bg(&guard[..], 24, 80, row, col)
     }
     let transcript = |captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>| {
         let guard = captured

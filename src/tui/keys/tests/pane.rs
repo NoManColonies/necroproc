@@ -13,8 +13,8 @@ use super::*;
 /// ONE row per press (the house's step — the wheel keeps its
 /// three-row tick), Down walks back toward the present, and `G` —
 /// the capital convention, lowercase `g` staying the category fetch
-/// — snaps the live tail home in one step. The clamp is vt100's own
-/// (the history's depth); a catalog-less pane moves nothing, and the
+/// — snaps the live tail home in one step. The clamp is the history's
+/// own depth; a catalog-less pane moves nothing, and the
 /// legs' synthesized clicks land on these same arms.
 #[test]
 fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
@@ -62,17 +62,13 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
     assert_eq!(seat(&monitor), 0, "j descends exactly as Down");
 
     // The clamp is the history's depth — nine climbs walk it whole,
-    // whatever the depth (the number is vt100's own row accounting).
+    // whatever the depth (the number is the owner's own row accounting).
     let depth = monitor.chosen_history();
     assert!(depth > 0, "the verses spilled into the history");
     for _ in 0..9 {
         press(KeyCode::Up, &mut state, &mut monitor);
     }
-    assert_eq!(
-        seat(&monitor),
-        depth,
-        "the history's depth is the clamp — vt100's own"
-    );
+    assert_eq!(seat(&monitor), depth, "the history's depth is the clamp");
 
     // The capital snaps the live tail in one step.
     assert!(matches!(

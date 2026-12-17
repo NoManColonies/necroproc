@@ -47,7 +47,7 @@
 //! and routed into `tracing` under [`LOG_TARGET`]. Its words describe
 //! a child's bytes, not the daemon's troubles: an engine error warns,
 //! everything beneath rides debug and below — the log stays as quiet
-//! as the vt100 daemon's.
+//! as the old daemon's was.
 
 mod dump;
 pub(crate) mod tail;

@@ -31,26 +31,20 @@ fn unix_ms() -> u128 {
 /// background colors, so the two compare cell for cell, style for
 /// style.
 fn received(bytes: &[u8], len: usize) -> String {
-    fn bg_byte(bg: vt100::Color) -> u8 {
+    fn bg_byte(bg: decode::Paint) -> u8 {
         match bg {
-            vt100::Color::Default => 1,
-            vt100::Color::Idx(i) => 32u8.wrapping_add(i % 32),
-            vt100::Color::Rgb(..) => 31,
+            decode::Paint::Default => 1,
+            decode::Paint::Idx(i) => 32u8.wrapping_add(i % 32),
+            decode::Paint::Rgb(..) => 31,
         }
     }
-    let mut parser = vt100::Parser::new(
-        std::num::NonZeroU16::new(ROWS).unwrap(),
-        std::num::NonZeroU16::new(COLS).unwrap(),
-        0,
-    );
-    parser.process(&bytes[..len]);
-    let screen = parser.screen();
+    let screen = decode::screen(&bytes[..len], ROWS, COLS);
     let mut hash: u64 = 0xcbf2_9f48_4222_325f;
     for row in 0..ROWS {
         for col in 0..COLS {
             let text = screen
                 .cell(row, col)
-                .map(|cell| cell.contents())
+                .map(|cell| cell.text())
                 .unwrap_or("")
                 .to_owned();
             for byte in text.as_bytes() {
@@ -59,7 +53,7 @@ fn received(bytes: &[u8], len: usize) -> String {
             }
             let bg = screen
                 .cell(row, col)
-                .map(|cell| bg_byte(cell.bgcolor()))
+                .map(|cell| bg_byte(cell.bg()))
                 .unwrap_or(0);
             hash ^= u64::from(bg);
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
@@ -69,10 +63,7 @@ fn received(bytes: &[u8], len: usize) -> String {
     for row in 0..ROWS {
         let mut line = String::new();
         for col in (COLS - 4)..COLS {
-            let glyph = screen
-                .cell(row, col)
-                .map(|cell| cell.contents())
-                .unwrap_or("?");
+            let glyph = screen.cell(row, col).map(|cell| cell.text()).unwrap_or("?");
             if glyph != " " {
                 line.push_str(glyph);
             } else {
@@ -115,19 +106,13 @@ fn probe_the_slide_flush_frames() {
     // where did the strip go at this glass?
     {
         let guard = captured.lock().unwrap();
-        let mut parser = vt100::Parser::new(
-            std::num::NonZeroU16::new(ROWS).unwrap(),
-            std::num::NonZeroU16::new(COLS).unwrap(),
-            0,
-        );
-        parser.process(&guard[..]);
+        let screen = decode::screen(&guard[..], ROWS, COLS);
         for row in 0..ROWS {
             let line: String = (0..60u16)
                 .map(|col| {
-                    parser
-                        .screen()
+                    screen
                         .cell(row, col)
-                        .map(|cell| cell.contents())
+                        .map(|cell| cell.text())
                         .unwrap_or("?")
                         .to_owned()
                 })
@@ -289,20 +274,14 @@ fn probe_the_slide_flush_frames() {
             // THE LANDING DIFF: every cell that changes between this
             // received frame and the one before — the pop, wherever it
             // lives, named row and column.
-            let mut parser = vt100::Parser::new(
-                std::num::NonZeroU16::new(ROWS).unwrap(),
-                std::num::NonZeroU16::new(COLS).unwrap(),
-                0,
-            );
-            parser.process(&bytes[..*len]);
-            let screen = parser.screen();
+            let screen = decode::screen(&bytes[..*len], ROWS, COLS);
             let text: Vec<Vec<char>> = (0..ROWS)
                 .map(|row| {
                     (0..COLS)
                         .map(|col| {
                             screen
                                 .cell(row, col)
-                                .and_then(|cell| cell.contents().chars().next())
+                                .and_then(|cell| cell.text().chars().next())
                                 .unwrap_or(' ')
                         })
                         .collect()

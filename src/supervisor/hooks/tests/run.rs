@@ -297,7 +297,7 @@ fn the_dying_abort_group_kills_and_yields_no_crash() {
 
 /// THE MANGLED-SEPARATOR BUG (user finding): the hook's pipes are
 /// plain pipes — no tty driver — so its stderr/stdout line feeds
-/// stay BARE, and a bare LF on a vt100 moves down KEEPING THE
+/// stay BARE, and a bare LF on a terminal moves down KEEPING THE
 /// COLUMN. The echo must do the tty's ONLCR work itself: every
 /// line commits to column 0, and the daemon's next separator never
 /// starts mid-row (where it would wrap mid-word).

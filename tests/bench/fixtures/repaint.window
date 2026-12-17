@@ -1,0 +1,33 @@
+# vt100 0.18.1's reading of the `repaint` tape's final window: 24 rows x 80 columns,
+# the whole tape (4 MiB) fed in 16 KiB chunks, a window after every chunk —
+# written down before the crate left the tree (130). The engine is held to this
+# writing (`engine/tests.rs`). A row a line: its columns as text, a bar, the styles
+# that sit on them — a run of cells in one style a piece, `c` naming its first and
+# last column. The history is not written: the two engines kept it by different
+# laws, and the table prints the engine's own.
+cursor 23 36
+offset 0
+ 0|bbbbbbbbb bbbbbbbbb bbbbbbbbb bbbbbbbbb bbbbbbbbb bbbbbbbbb bbbbbbbbb bbbbbbbbb |c0-79 fg=Rgb(105, 80, 194)
+ 1|ccccccccc ccccccccc ccccccccc ccccccccc ccccccccc ccccccccc ccccccccc ccccccccc |c0-79 fg=Rgb(110, 80, 188)
+ 2|ddddddddd ddddddddd ddddddddd ddddddddd ddddddddd ddddddddd ddddddddd ddddddddd |c0-79 fg=Rgb(115, 80, 182)
+ 3|eeeeeeeee eeeeeeeee eeeeeeeee eeeeeeeee eeeeeeeee eeeeeeeee eeeeeeeee eeeeeeeee |c0-79 fg=Rgb(120, 80, 176)
+ 4|fffffffff fffffffff fffffffff fffffffff fffffffff fffffffff fffffffff fffffffff |c0-79 fg=Rgb(125, 80, 170)
+ 5|ggggggggg ggggggggg ggggggggg ggggggggg ggggggggg ggggggggg ggggggggg ggggggggg |c0-79 fg=Rgb(130, 80, 164)
+ 6|hhhhhhhhh hhhhhhhhh hhhhhhhhh hhhhhhhhh hhhhhhhhh hhhhhhhhh hhhhhhhhh hhhhhhhhh |c0-79 fg=Rgb(135, 80, 158)
+ 7|iiiiiiiii iiiiiiiii iiiiiiiii iiiiiiiii iiiiiiiii iiiiiiiii iiiiiiiii iiiiiiiii |c0-79 fg=Rgb(140, 80, 152)
+ 8|jjjjjjjjj jjjjjjjjj jjjjjjjjj jjjjjjjjj jjjjjjjjj jjjjjjjjj jjjjjjjjj jjjjjjjjj |c0-79 fg=Rgb(145, 80, 146)
+ 9|kkkkkkkkk kkkkkkkkk kkkkkkkkk kkkkkkkkk kkkkkkkkk kkkkkkkkk kkkkkkkkk kkkkkkkkk |c0-79 fg=Rgb(150, 80, 140)
+10|lllllllll lllllllll lllllllll lllllllll lllllllll lllllllll lllllllll lllllllll |c0-79 fg=Rgb(155, 80, 134)
+11|mmmmmmmmm mmmmmmmmm mmmmmmmmm mmmmmmmmm mmmmmmmmm mmmmmmmmm mmmmmmmmm mmmmmmmmm |c0-79 fg=Rgb(160, 80, 128)
+12|nnnnnnnnn nnnnnnnnn nnnnnnnnn nnnnnnnnn nnnnnnnnn nnnnnnnnn nnnnnnnnn nnnnnnnnn |c0-79 fg=Rgb(165, 80, 122)
+13|ooooooooo ooooooooo ooooooooo ooooooooo ooooooooo ooooooooo ooooooooo ooooooooo |c0-79 fg=Rgb(170, 80, 116)
+14|ppppppppp ppppppppp ppppppppp ppppppppp ppppppppp ppppppppp ppppppppp ppppppppp |c0-79 fg=Rgb(175, 80, 110)
+15|qqqqqqqqq qqqqqqqqq qqqqqqqqq qqqqqqqqq qqqqqqqqq qqqqqqqqq qqqqqqqqq qqqqqqqqq |c0-79 fg=Rgb(180, 80, 104)
+16|rrrrrrrrr rrrrrrrrr rrrrrrrrr rrrrrrrrr rrrrrrrrr rrrrrrrrr rrrrrrrrr rrrrrrrrr |c0-79 fg=Rgb(185, 80, 98)
+17|sssssssss sssssssss sssssssss sssssssss sssssssss sssssssss sssssssss sssssssss |c0-79 fg=Rgb(190, 80, 92)
+18|ttttttttt ttttttttt ttttttttt ttttttttt ttttttttt ttttttttt ttttttttt ttttttttt |c0-79 fg=Rgb(195, 80, 86)
+19|uuuuuuuuu uuuuuuuuu uuuuuuuuu uuuuuuuuu uuuuuuuuu uuuuuuuuu uuuuuuuuu uuuuuuuuu |c0-79 fg=Rgb(200, 80, 80)
+20|vvvvvvvvv vvvvvvvvv vvvvvvvvv vvvvvvvvv vvvvvvvvv vvvvvvvvv vvvvvvvvv vvvvvvvvv |c0-79 fg=Rgb(205, 80, 74)
+21|wwwwwwwww wwwwwwwww wwwwwwwww wwwwwwwww wwwwwwwww wwwwwwwww wwwwwwwww wwwwwwwww |c0-79 fg=Rgb(210, 80, 68)
+22|xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx |c0-79 fg=Rgb(215, 80, 62)
+23| normal  /tmp/some/file.rs  +12 -3  |c0-35 inverse

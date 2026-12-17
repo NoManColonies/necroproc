@@ -262,9 +262,9 @@ fn a_process_flag_the_catalog_does_not_hold_fails_before_any_window() {
 /// with history, the window closes and RE-OPENS — the second session
 /// replays the whole stored screen as its snapshot, and the replay must
 /// be ROW-ALIGNED. The capture's bare-LF separators would stair every
-/// row right by its predecessor's width inside a vt100 parser (a
-/// processing terminal hides the bug behind ONLCR; the TUI's client
-/// parser has none), so the server's dump carries CRLF — and this test
+/// row right by its predecessor's width inside a terminal (a
+/// processing terminal hides the bug behind ONLCR; a decoder has
+/// none), so the server's dump carries CRLF — and this test
 /// reads the rendered cells: many pane rows must START with the child's
 /// line. Under the stair bug not one would.
 #[test]

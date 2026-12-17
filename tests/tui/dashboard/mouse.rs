@@ -612,12 +612,12 @@ fn the_title_hover_marks_the_rule_cyan() {
     // default before the pointer moves.
     assert_eq!(
         fg_at(&captured, 42, 80, tree_title_row, tree_title_col),
-        vt100::Color::Default,
+        crate::common::decode::Paint::Default,
         "the resting tree title carries no color"
     );
     assert_eq!(
         fg_at(&captured, 42, 80, table_rule_row, tree_title_col),
-        vt100::Color::Default,
+        crate::common::decode::Paint::Default,
         "the resting table title carries no color"
     );
 
@@ -625,8 +625,8 @@ fn the_title_hover_marks_the_rule_cyan() {
     move_at(&mut writer, tree_title_col + 1, tree_title_row + 1);
     let start = Instant::now();
     loop {
-        let marked =
-            fg_at(&captured, 42, 80, tree_title_row, tree_title_col) == vt100::Color::Idx(6);
+        let marked = fg_at(&captured, 42, 80, tree_title_row, tree_title_col)
+            == crate::common::decode::Paint::Idx(6);
         if marked {
             break;
         }
@@ -645,8 +645,9 @@ fn the_title_hover_marks_the_rule_cyan() {
     let start = Instant::now();
     loop {
         let marked = fg_at(&captured, 42, 80, table_rule_row, tree_title_col)
-            == vt100::Color::Idx(6)
-            && fg_at(&captured, 42, 80, tree_title_row, tree_title_col) == vt100::Color::Default;
+            == crate::common::decode::Paint::Idx(6)
+            && fg_at(&captured, 42, 80, tree_title_row, tree_title_col)
+                == crate::common::decode::Paint::Default;
         if marked {
             break;
         }

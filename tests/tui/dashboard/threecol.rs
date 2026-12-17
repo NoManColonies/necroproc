@@ -439,7 +439,7 @@ fn the_wide_faces_seats_hug_their_panel() {
     // THE PRESET CHOOSER: the click seats the row (the focus rides),
     // `space` raises the seated chooser — the same band law.
     writer.write_all(b"\x1b").expect("tap escape");
-    wait_until_gone(&captured, "╓ p05 ");
+    wait_screen_gone_at(&captured, ROWS, COLS, "╓ p05 ");
     click_at(&mut writer, 160, row);
     wait_columns(
         &captured,
@@ -471,9 +471,13 @@ fn the_wide_faces_seats_hug_their_panel() {
     );
 
     // The farewell: Esc closes the chooser, `q` quits, the reader
-    // joins, the daemon drops.
+    // joins, the daemon drops. The negative poll rides THIS window's
+    // geometry (the decoder discipline): a default-geometry read of a
+    // 200-column frame is garbage, and a wait on garbage returns at
+    // once — `q` typed on Esc's heels is then ONE key to the TUI
+    // (Alt+q), the chooser stays up, and the window never quits.
     writer.write_all(b"\x1b").expect("tap escape");
-    wait_until_gone(&captured, "presets · p05");
+    wait_screen_gone_at(&captured, ROWS, COLS, "presets · p05");
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread

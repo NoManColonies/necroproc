@@ -1,7 +1,6 @@
 //! The bench target (125, 127, 128): the two output routes measured — CPU
-//! per byte, and where, thread by thread — and the two terminal
-//! engines measured on the same tapes, in the daemon's shape and the
-//! client's. The measuring tests are `#[ignore]`d — the battery never
+//! per byte, and where, thread by thread — and the terminal engine
+//! measured on the tapes, in the daemon's shape and the client's. The measuring tests are `#[ignore]`d — the battery never
 //! pays for them:
 //!
 //! ```sh
@@ -22,17 +21,13 @@ mod engine;
 mod streams;
 mod tapes;
 
-/// The screen the daemon serves, the consumers parse and the engines
-/// keep — one shape, every bench reads it (the worlds' configs and
-/// the engines' geometry are the same truth).
+/// The screen the daemon serves, the consumers feed and the engine
+/// keeps — one shape, every bench reads it (the worlds' configs and
+/// the engine's geometry are the same truth).
 pub(crate) const ROWS: std::num::NonZeroU16 =
     std::num::NonZeroU16::new(24).expect("rows never zero");
 pub(crate) const COLS: std::num::NonZeroU16 =
     std::num::NonZeroU16::new(80).expect("cols never zero");
-/// The OLD daemon's law, vt100's: a thousand lines of scrollback. The
-/// reference engine keeps it — it is the line count the table's
-/// history column is read against.
-pub(crate) const SCROLLBACK: usize = 1000;
 /// THE DAEMON'S LAW since the swap (127.2): a byte budget a screen —
 /// the default. The engine's seat takes it and never a line count.
 pub(crate) const SCROLLBACK_CAPACITY: u64 = 2 * 1024 * 1024;

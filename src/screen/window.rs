@@ -21,12 +21,10 @@
 //! column — a cursor in pending wrap sits one past the last column,
 //! where a vt100 grid leaves it ([`super::dump::cursor`]).
 //!
-//! THE BENCH'S ADAPTER is the one writer outside the seat: the engine
-//! table fills a [`Window`] from vt100 through [`Window::put`] and
-//! [`Window::set_seat`], and holds the two engines to one window,
-//! cell for cell. [`Window::read`] is THE ONE WAY a window is read off
-//! the engine — the seat's owner and the bench's engine table both
-//! call it, so the seat facts are read by one arithmetic.
+//! [`Window::read`] is THE ONE WAY a window is read off the engine —
+//! the seat's owner and the bench's engine table both call it, so the
+//! seat facts are read by one arithmetic — and the engine's reader is
+//! the window's one writer: nothing outside this module sets a cell.
 
 use compact_str::CompactString;
 use libghostty_vt::RenderState;
@@ -91,8 +89,8 @@ impl Cell {
     }
 
     /// A cell from its cluster, its colours and its attribute bits —
-    /// the bench's vt100 adapter's door. A cluster past the inline
-    /// room spills to the heap whole; nothing is cut.
+    /// the tests write their expectations with it. A cluster past the
+    /// inline room spills to the heap whole; nothing is cut.
     pub fn new(text: &str, fg: Paint, bg: Paint, attrs: u8) -> Self {
         Self {
             text: CompactString::new(text),
@@ -275,9 +273,9 @@ impl Window {
         self.cells.get(index)
     }
 
-    /// Write one cell (the bench's vt100 adapter's door). A position
-    /// outside the grid is a bug and panics as one.
-    pub fn put(&mut self, row: u16, col: u16, cell: Cell) {
+    /// Write one cell — the reader's door, and this module's tests'.
+    /// A position outside the grid is a bug and panics as one.
+    pub(super) fn put(&mut self, row: u16, col: u16, cell: Cell) {
         let index = usize::from(row) * usize::from(self.cols) + usize::from(col);
         self.cells[index] = cell;
     }
@@ -315,7 +313,7 @@ impl Window {
     }
 
     /// The seat facts, as the owner reads them off the terminal.
-    pub fn set_seat(&mut self, cursor: (u16, u16), offset: usize, history: usize) {
+    pub(super) fn set_seat(&mut self, cursor: (u16, u16), offset: usize, history: usize) {
         self.cursor = cursor;
         self.offset = offset;
         self.history = history;

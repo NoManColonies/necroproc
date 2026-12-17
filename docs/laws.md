@@ -90,7 +90,7 @@ everywhere the daemon speaks geometry).
 ## The replay-fidelity rule
 
 A dump, an attach snapshot, and a TUI pane are all renders of the same
-parser at the world's current geometry. The stored screen is never re-flowed
+terminal at the world's current geometry. The stored screen is never re-flowed
 into a different shape than the child saw: what the operator reads is what
 the child wrote, byte for byte, wrapped at the geometry the child lived in.
 

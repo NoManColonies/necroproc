@@ -723,10 +723,10 @@ fn the_wheel_clamps_at_both_ends_of_the_history() {
 
 #[test]
 fn scrolling_stays_pinned_while_the_child_prints() {
-    // THE UX LAW the whole wheel rides on, straight from vt100's
-    // grid: while the user sits scrolled back, new output grows the
-    // scrollback OFFSET by the same count instead of dragging the
-    // view down — the window stays glued to the content it shows.
+    // THE UX LAW the whole wheel rides on, the seat's own (129): while
+    // the user sits scrolled back, new output grows the scrollback
+    // OFFSET by the same count instead of dragging the view down — the
+    // window stays glued to the content it shows.
     // (At offset 0 the view follows the tail, as a tail should.)
     let (terminals, id) = history(20);
     terminals.scroll(id, 5);

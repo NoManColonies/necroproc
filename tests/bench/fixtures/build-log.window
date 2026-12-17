@@ -1,0 +1,33 @@
+# vt100 0.18.1's reading of the `build-log` tape's final window: 24 rows x 80 columns,
+# the whole tape (4 MiB) fed in 16 KiB chunks, a window after every chunk —
+# written down before the crate left the tree (130). The engine is held to this
+# writing (`engine/tests.rs`). A row a line: its columns as text, a bar, the styles
+# that sit on them — a run of cells in one style a piece, `c` naming its first and
+# last column. The history is not written: the two engines kept it by different
+# laws, and the table prints the engine's own.
+cursor 23 0
+offset 0
+ 0|ates.io-1949cf8c6b5b557f/crate-30456-0.30456.3)|-
+ 1|   Compiling crate-30457 v0.30457.3 (/Users/someone/.cargo/registry/src/index.cr|-
+ 2|ates.io-1949cf8c6b5b557f/crate-30457-0.30457.3)|-
+ 3|    Finished `dev` profile [unoptimized] target(s) in 38.57s|c0-59 fg=Idx(2)
+ 4|   Compiling crate-30458 v0.30458.3 (/Users/someone/.cargo/registry/src/index.cr|-
+ 5|ates.io-1949cf8c6b5b557f/crate-30458-0.30458.3)|-
+ 6|   Compiling crate-30459 v0.30459.3 (/Users/someone/.cargo/registry/src/index.cr|-
+ 7|ates.io-1949cf8c6b5b557f/crate-30459-0.30459.3)|-
+ 8|   Compiling crate-30460 v0.30460.3 (/Users/someone/.cargo/registry/src/index.cr|-
+ 9|ates.io-1949cf8c6b5b557f/crate-30460-0.30460.3)|-
+10|   Compiling crate-30461 v0.30461.3 (/Users/someone/.cargo/registry/src/index.cr|-
+11|ates.io-1949cf8c6b5b557f/crate-30461-0.30461.3)|-
+12|   Compiling crate-30462 v0.30462.3 (/Users/someone/.cargo/registry/src/index.cr|-
+13|ates.io-1949cf8c6b5b557f/crate-30462-0.30462.3)|-
+14|   Compiling crate-30463 v0.30463.3 (/Users/someone/.cargo/registry/src/index.cr|-
+15|ates.io-1949cf8c6b5b557f/crate-30463-0.30463.3)|-
+16|   Compiling crate-30464 v0.30464.3 (/Users/someone/.cargo/registry/src/index.cr|-
+17|ates.io-1949cf8c6b5b557f/crate-30464-0.30464.3)|-
+18|    Finished `dev` profile [unoptimized] target(s) in 45.64s|c0-59 fg=Idx(2)
+19|   Compiling crate-30465 v0.30465.3 (/Users/someone/.cargo/registry/src/index.cr|-
+20|ates.io-1949cf8c6b5b557f/crate-30465-0.30465.3)|-
+21|   Compiling crate-30466 v0.30466.3 (/Users/someone/.cargo/registry/src/index.cr|-
+22|ates.io-1949cf8c6b5b557f/crate-30466-0.30466.3)|-
+23||-

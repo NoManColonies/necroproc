@@ -1,0 +1,88 @@
+[written]
+vt100 0.18.1's own answers, written down before the crate left the tree (130) —
+a file a feed: the bytes that went in, then what the old author wrote back at
+three shapes. The dump is its basic capture (bare LFs rewritten to CRLF, the
+relative cursor restore appended); the text is its contents(). The engine is
+held to every line of this writing, byte for byte (src/screen/tests/dump.rs).
+[feed]
+[31mred[0m plain
+[1;32mbold green[0m
+wrapped text that exceeds
+last[7m![0m
+[rows 4 x cols 10, history]
+[31mred[m plain
+[32;1mbold green
+[mwrapped text that exceeds
+last[7m![6G
+[rows 4 x cols 10, viewport]
+wrapped text that exceeds
+last[7m![6G
+[rows 4 x cols 10, text]
+wrapped text that exceeds
+last!
+[rows 24 x cols 80, history]
+[31mred[m plain
+[32;1mbold green
+[mwrapped text that exceeds
+last[7m!
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[20A[6G
+[rows 24 x cols 80, viewport]
+[31mred[m plain
+[32;1mbold green
+[mwrapped text that exceeds
+last[7m!
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[20A[6G
+[rows 24 x cols 80, text]
+red plain
+bold green
+wrapped text that exceeds
+last!
+[rows 3 x cols 7, history]
+[31mred[m plain
+[32;1mbold green
+[mwrapped text that exceeds
+last[7m![6G
+[rows 3 x cols 7, viewport]
+hat exceeds
+last[7m![6G
+[rows 3 x cols 7, text]
+hat exceeds
+last!

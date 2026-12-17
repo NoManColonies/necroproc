@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
 use parking_lot::Mutex;
 use parking_lot::RwLock;
 use tokio::io::AsyncReadExt;
@@ -22,6 +23,8 @@ use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::screen::terminals::Terminals;
+use crate::screen::window::Window;
 use crate::supervisor::Grimoire;
 use crate::wire::LifecycleEvent;
 use crate::wire::ProcessesSnapshot;
@@ -411,18 +414,18 @@ async fn the_output_dump_defaults_to_the_current_screen_and_history_prepends_the
 
 /// The replay-safety contract, proved the way the stair-step bug broke
 /// it: a
-/// screen full of history, dumped, fed into a FRESH vt100 parser —
-/// the TUI's resume path. The rows must land at column 0: the
-/// capture's bare-LF separators are rewritten to CRLF (a parser
-/// honors LF as linefeed WITHOUT carriage return, so every row
-/// after the first would stair right by its predecessor's width),
-/// and the fresh screen must equal the daemon's own. Every LF in
-/// the dump is CR-preceded — there are no bare LFs left.
+/// screen full of history, dumped, fed into a FRESH terminal on the
+/// client's seat (129) — the TUI's resume path. The rows must land at
+/// column 0: the dump's separators are CRLF (a terminal honors a bare
+/// LF as linefeed WITHOUT carriage return, so every row after the
+/// first would stair right by its predecessor's width), and the fresh
+/// screen must equal the daemon's own. Every LF in the dump is
+/// CR-preceded — there are no bare LFs left.
 ///
 /// The cursor contract (the tail --history fix): the restore is
 /// RELATIVE (CUU up to the child's row, then CHA), never an
 /// absolute CUP — an absolute row counts from the consumer's
-/// SCREEN TOP, which only matches an equal-geometry parser, so a
+/// SCREEN TOP, which only matches an equal-geometry terminal, so a
 /// taller terminal saw the cursor jump up into the printed block
 /// and live bytes replaced history. Proven three ways: the
 /// equal-geometry replay seats the daemon's exact cursor; a
@@ -430,7 +433,7 @@ async fn the_output_dump_defaults_to_the_current_screen_and_history_prepends_the
 /// same content position the daemon's scrollback implies; and no
 /// escape in the dump addresses a row;col pair at all.
 #[tokio::test]
-async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
+async fn the_dump_replays_into_a_fresh_terminal_row_aligned() {
     let (_grimoire, meta) = shared();
     // Enough lines to fill the viewport and spill into scrollback —
     // a resume's shape, not a fresh spawn's. 30 CRLF lines on a
@@ -475,20 +478,24 @@ async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
         "an absolute CUP survived the dump: {escapes:?}"
     );
 
-    // Equal geometry (the TUI): rows AND cursor match the daemon.
-    let mut client = vt100::Parser::new(
-        24.try_into().expect("the replay rows fit"),
-        80.try_into().expect("the replay cols fit"),
-        1000,
+    // Equal geometry (the TUI): rows AND cursor match the daemon. The
+    // text is the window's rows, read under the law the daemon's own
+    // reader reads its screen with; the cursor is the window's — the
+    // dump's own read (`screen::dump::cursor`).
+    let terminals = Terminals::spawn();
+    let client = terminals.birth(24, 80, crate::config::DEFAULT_SCROLLBACK_CAPACITY);
+    assert!(
+        terminals.feed(client, Bytes::copy_from_slice(dump.as_bytes())),
+        "the client takes the dump"
     );
-    client.process(dump.as_bytes());
+    let window = terminals.window(client, None).expect("the client's window");
     assert_eq!(
-        client.screen().contents(),
+        window_text(&window),
         original,
         "the replayed screen must equal the daemon's, row-aligned"
     );
     assert_eq!(
-        client.screen().cursor_position(),
+        window.cursor(),
         (cursor_row, cursor_col),
         "the replay must seat the daemon's exact cursor"
     );
@@ -498,17 +505,47 @@ async fn the_dump_replays_into_a_fresh_parser_row_aligned() {
     // absolute grid place — scrollback rows (7) + viewport row
     // (23) — and the relative restore must land exactly there. An
     // absolute CUP would have counted 24 from the top: (23, 0).
-    let mut taller = vt100::Parser::new(
-        40.try_into().expect("the tall rows fit"),
-        80.try_into().expect("the replay cols fit"),
-        1000,
+    let taller = terminals.birth(40, 80, crate::config::DEFAULT_SCROLLBACK_CAPACITY);
+    assert!(
+        terminals.feed(taller, Bytes::copy_from_slice(dump.as_bytes())),
+        "the tall consumer takes the dump"
     );
-    taller.process(dump.as_bytes());
+    let window = terminals
+        .window(taller, None)
+        .expect("the tall consumer's window");
     assert_eq!(
-        taller.screen().cursor_position(),
+        window.cursor(),
         (30, 0),
         "the relative restore lands the cursor where the content says, whatever the height"
     );
+}
+
+/// A window's visible text: each row in its columns, the blank rows
+/// behind the last cluster gone — the law the daemon's reader reads a
+/// screen with, over the cells a client frame is handed (no row of
+/// this screen wraps).
+fn window_text(window: &Window) -> String {
+    let mut out = String::new();
+    for row in 0..window.rows() {
+        let mut line = String::new();
+        let mut seated = 0u16;
+        for at in 0..window.cols() {
+            if let Some(cell) = window.cell(row, at).filter(|cell| cell.has_text()) {
+                while seated < at {
+                    line.push(' ');
+                    seated += 1;
+                }
+                line.push_str(cell.text());
+                seated += if cell.wide() { 2 } else { 1 };
+            }
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    while out.ends_with('\n') {
+        out.pop();
+    }
+    out
 }
 
 #[test]

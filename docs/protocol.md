@@ -311,7 +311,7 @@ anywhere on the wire. Held, the claim refuses (409): one holder at a time.
 The holder's window posts `POST /resize`; `rows`/`cols` are **child-sized**
 (the window minus the client's own chrome — the TUI subtracts its four
 chrome rows, a raw `tail` subtracts nothing), and `token` must echo the
-grant: the wrong or missing token refuses (409). On success every parser
+grant: the wrong or missing token refuses (409). On success every screen
 and every live PTY takes the new geometry and a `Resized` lifecycle event
 broadcasts it; when the holder's stream drops, `ResizeSeatFreed` broadcasts
 and the next claimant picks the seat up.
@@ -338,7 +338,7 @@ into the same items.
 
 **The recovery is the client's own**: a dropped body probes
 `GET /health`. Answered — the client says so with a reset to its
-consumer (a parser is replaced; a follower speaks the gap on stderr),
+consumer (a terminal is reset; a follower speaks the gap on stderr),
 waits its connect backoff, and re-subscribes with the same history
 flag. Unanswered — the stream ends, as it does when a re-subscribe is
 refused for a name that is gone (the `ApiError` 404), or after three
@@ -372,7 +372,7 @@ too — one law, both faces.
    dump's law, as `GET /processes/{name}/output` writes it),
    base64-encoded (standard alphabet, newline-free).
 2. `output` — every live byte from then on, base64-encoded, the same stream
-   the pump feeds the parser. Restart-immune: the new attempt's spawn
+   the pump feeds the screen. Restart-immune: the new attempt's spawn
    separator arrives as bytes, not as a re-snapshot.
 
 The old face's frames decode to the same bytes the tape carries: the
@@ -645,7 +645,7 @@ Bodies, all in the one vocabulary:
 - Snapshot: `dumped to snapshot` — the settle ritual's tail, spoken for
   each process whose screen the shutdown just wrote to its
   `snapshot_file` (a config `snapshot_file` that was summoned at least
-  once). The stamp rides the parser like any banner — it lands in the
+  once). The stamp rides the screen like any banner — it lands in the
   flow, the row right after the screen's last content — and the
   snapshot file's copy of the stamp row carries its own dim bytes
   (header and reset, never a continuation of the banner before it), so
@@ -677,7 +677,7 @@ attempt leaves (two daemon lines back-to-back is noise).
   `NECROPROC_ROWS`/`NECROPROC_COLS` layered over them), floor 24×80; the
   auto-summon re-exec passes the summoning client's terminal size down as
   `--default-parser-row`/`--default-parser-col` rungs.
-- The seat holder's POST is the world's truth: every parser and every live
+- The seat holder's POST is the world's truth: every screen and every live
   PTY (TIOCSWINSZ + SIGWINCH to the child's group) takes it; the child then
   speaks its own receipt in its own dialect (poltergeist prints
   `winsize RxC` — with an `x`), while the daemon's boundary line keeps

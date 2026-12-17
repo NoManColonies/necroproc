@@ -154,8 +154,9 @@ Housekeeping keeps the dependency tree honest along four laws:
 
 Direct requirement bumps are deliberate, never housekeeping: a `Cargo.toml`
 version move happens only when the tree wants the new API or the fix.
-The deliberate pins stay deliberate — `tokio 1.54.1`, `vt100 0.18.1` with
-tui-term's `default-features = false` seam, `libghostty-vt` at one pinned
+The deliberate pins stay deliberate — `tokio 1.54.1`, tui-term's
+`default-features = false` seam (its default feature would bring a second
+terminal engine into the graph), `libghostty-vt` at one pinned
 upstream revision (a `[patch.crates-io]` seat in `Cargo.toml`: the
 registry's releases still build an older engine, and the patch leaves
 when a tagged release carries this one), `snafu 0.9.2`,
@@ -163,7 +164,7 @@ when a tagged release carries this one), `snafu 0.9.2`,
 own law: a jemalloc bump smoke-runs the release binary (`just install`'s
 build), a tachyonfx bump re-runs the golden renders, a wire-trio bump
 (schema-generating serde/schemars/axum) fires the schema tripwire
-(`cargo test --test schema`), a vt100 bump re-checks the seam and the
+(`cargo test --test schema`), a tui-term bump re-checks the seam and the
 monitor pane's renders, and a libghostty-vt revision move or version
 bump re-runs the engine bench and the daemon battery. A patched
 dependency stands outside the age law by construction — a revision has
@@ -186,6 +187,12 @@ that seat, never by a `cargo update`.
 - **Unit tests live beside the code** (`#[cfg(test)] mod tests`), pin
   exact strings where the vocabulary is the contract (footer lines, banner
   bodies, wire round-trips), and stay pure unless the effect is the point.
+- **What a retired reference proved is written down first.** Before a
+  reference implementation leaves the tree, its answers to the feeds
+  the pins replay are captured into fixtures beside the pins — the
+  dump's byte law under `src/screen/tests/fixtures/`, each tape's final
+  window under `tests/bench/fixtures/` — and the product is held to
+  the writing, byte for byte or cell for cell.
 - **The file law**: no Rust file — `src/` or `tests/`, test modules
   included — runs past 1,000 lines; a file that crosses the line is split
   into its own module directory. `tests/files.rs` is the law's teeth
@@ -221,7 +228,12 @@ CLI uses. The hard-won rules:
 - **Decoder discipline.** A test that resizes its master PTY must decode at
   the new geometry — replaying old-geometry frames onto a fixed grid reads
   as garbage. The helpers (`screen_text_at`, `wait_screen_at`) carry the
-  geometry explicitly.
+  geometry explicitly. ONE decoder reads every capture —
+  `tests/common/decode.rs`, a terminal of the tree's own engine fed the
+  whole capture and read back as cells through the product's window —
+  and its law is pinned to what the harnesses' parser wrote before it
+  left the tree (`tests/decode.rs`); a bare LF while a wrap is pending
+  is the one reading that moved, and no capture meets it.
 - **Children register signals late.** A resize receipt can only print after
   the child installed its SIGWINCH handler — wait for a streamed line plus a
   beat before resizing.
@@ -249,8 +261,8 @@ CLI uses. The hard-won rules:
 `tests/bench/` measures two things against their alternatives: the two
 output routes — CPU per byte and where, thread by thread (the old SSE
 face and the octet face on the same daemon, the same day) — and, in
-`engine.rs`, the two terminal engines on the same tapes (the engine
-bench, below). The
+`engine.rs`, the terminal engine on the tapes, every cell watched
+against the last seal (the engine bench, below). The
 routes' harness carries no product code: one world per run (a scratch
 config, a fresh daemon, one pinned `yes` flooding its PTY), the
 consumers are the product's own in-process paths (`Client::sse` +
@@ -258,8 +270,8 @@ consumers are the product's own in-process paths (`Client::sse` +
 the same seat on the new face), and the accounting is `getrusage`
 deltas — `RUSAGE_CHILDREN` across the daemon's raise-and-reap,
 `RUSAGE_SELF` across the consumer's window, bytes counted at the
-parser's mouth. The scenarios: the floor (the flood with no
-subscriber), each route with history into the parser, and the new
+consumer's mouth. The scenarios: the floor (the flood with no
+subscriber), each route with history into the seat, and the new
 route live-only discarded. The world lock holds ONE daemon at a time —
 the children accounting is a process-global sum, and two parallel
 daemons would poison each other's deltas. THE CHILDREN DELTA HOLDS
@@ -307,31 +319,30 @@ which a per-chunk cost reads as a per-byte one.
   (`--target-stdout /dev/null`): the piping through the capturer
   throttles the flood.
 - **The engine bench** (`tests/bench/engine.rs`, its pins in
-  `engine/tests.rs`; the tapes and their pins in `tapes.rs`) sets the
-  two terminal engines against each other
-  on the same bytes, no daemon: five tapes built in memory (the `yes`
+  `engine/tests.rs`; the tapes and their pins in `tapes.rs`) measures
+  the terminal engine on the tapes,
+  no daemon: five tapes built in memory (the `yes`
   flood, a build log, a full-screen repaint, a one-line spinner, a CJK
   service log whose last wide glyph cannot fit the screen's last column)
-  fed in the pump's 16 KiB chunks to a vt100 parser and a libghostty-vt
+  fed in the pump's 16 KiB chunks to a libghostty-vt
   terminal at the shared geometry, one `RUSAGE_SELF` delta per
   whole-tape pass after a warm quarter — each tape under both orders
   of its shapes, the lesser floor kept, so the order of measurement is
-  never read as an engine's cost; the same run line prints its table.
+  never read as the engine's cost; the same run line prints its table.
   TWO SHAPES: the parse alone (the daemon's cost — one owner
   thread a process feeds the engine) and the parse with a window built
-  after every chunk (the client's — what a pane pays a frame: vt100
-  through the `Screen::cell` loop the pane uses, libghostty-vt the one
-  way every window is read off it, both copied into the product's own
-  window, `necroproc::screen::Window` — the bridge every client frame is
-  handed; vt100's side is filled through a bench-local adapter, the one
-  writer outside the seat). The table carries the gate's arithmetic
-  beside the numbers. Only the
-  engines' speeds ride the ignored test — the tapes' shapes, the
-  per-MiB arithmetic, the gate's criteria, what each engine keeps as
-  history (vt100 the old daemon's thousand lines, the reference;
-  libghostty-vt the daemon's byte budget, pruned a page at a time) and
-  the two engines' agreement on one window, cell for cell, are
-  un-ignored pins in the battery.
+  after every chunk (the client's — what a pane pays a frame: the one
+  way every window is read off the engine, into the product's own
+  window, `necroproc::screen::Window`). Every cell of the table prints
+  beside the range the last seal wrote for it — the regression watch;
+  it asserts nothing. Only the
+  engine's speed rides the ignored test — the tapes' shapes, the
+  per-MiB arithmetic, the watch's verdicts, what the engine keeps as
+  history (the daemon's byte budget, pruned a page at a time) and
+  the WRITTEN WINDOWS — each tape's final window as the reference
+  engine read it before it left the tree, set down under
+  `tests/bench/fixtures/`, the engine held to the writing cell for
+  cell — are un-ignored pins in the battery.
 
 ## Debugging idioms
 

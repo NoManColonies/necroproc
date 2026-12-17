@@ -11,6 +11,13 @@ use std::process::Command;
 use std::time::Duration;
 use std::time::Instant;
 
+/// The suites' ONE screen decoder (130) — a capture through the
+/// engine's own terminal, read back as cells: the TUI's reader, the
+/// CLI verbs' pty reader, the local probes, all on it. The bench never
+/// decodes a capture, so the module is allowed its unused items.
+#[allow(dead_code)]
+pub(crate) mod decode;
+
 /// The file-logged harness's one log home (see [`spawn_daemon`]): both
 /// streams land in a fixed side dir keyed by the test process's pid.
 /// The `NECROPROC_DAEMON_LOG_DIR` env knob moves the home when the rig

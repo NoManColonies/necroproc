@@ -1,0 +1,86 @@
+[written]
+vt100 0.18.1's own answers, written down before the crate left the tree (130) —
+a file a feed: the bytes that went in, then what the old author wrote back at
+three shapes. The dump is its basic capture (bare LFs rewritten to CRLF, the
+relative cursor restore appended); the text is its contents(). The engine is
+held to every line of this writing, byte for byte (src/screen/tests/dump.rs).
+[feed]
+hello
+world
+[rows 4 x cols 10, history]
+hello
+world
+
+[2A[6G
+[rows 4 x cols 10, viewport]
+hello
+world
+
+[2A[6G
+[rows 4 x cols 10, text]
+hello
+world
+[rows 24 x cols 80, history]
+hello
+world
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[22A[6G
+[rows 24 x cols 80, viewport]
+hello
+world
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[22A[6G
+[rows 24 x cols 80, text]
+hello
+world
+[rows 3 x cols 7, history]
+hello
+world
+[1A[6G
+[rows 3 x cols 7, viewport]
+hello
+world
+[1A[6G
+[rows 3 x cols 7, text]
+hello
+world

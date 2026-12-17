@@ -2,28 +2,22 @@
 //! — the birth tint on the transcript, a rung of the page→red ladder
 //! above it (the beat's own arm), the rows resting again — and a
 //! summon ripples cyan then green, the order never inverting. The
-//! file owns its bg probe (a vt100 cell's bgcolor; [`fg_at`]'s twin
-//! — helpers.rs sits at the law).
+//! file owns its bg probe (a cell's background colour; [`fg_at`]'s
+//! twin — helpers.rs sits at the law).
 
 use super::*;
 
-/// The bg probe: one vt100 cell's bgcolor at the tall decode —
+/// The bg probe: one cell's background colour at the tall decode —
 /// [`fg_at`]'s twin, owned here.
-fn bg_at(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>, row: u16, col: u16) -> vt100::Color {
+fn bg_at(
+    captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    row: u16,
+    col: u16,
+) -> crate::common::decode::Paint {
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
-    let mut parser = vt100::Parser::new(
-        42.try_into().expect("the probe rows fit"),
-        80.try_into().expect("the probe cols fit"),
-        0,
-    );
-    parser.process(&guard[..]);
-    parser
-        .screen()
-        .cell(row, col)
-        .expect("the probed cell sits inside the grid")
-        .bgcolor()
+    crate::common::decode::bg(&guard[..], 42, 80, row, col)
 }
 
 /// The raw transcript, decoded lossy — the SGR bytes are the pins

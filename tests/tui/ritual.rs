@@ -157,7 +157,7 @@ fn a_failed_ritual_fails_on_the_ordinary_terminal() {
 
     // The prose rode the same pty (stderr is the child's
     // terminal — a canvas, so the styled line keeps its codes and the
-    // vt100 decode reads the words back). Decode FIRST — the raw-capture
+    // decoder reads the words back). Decode FIRST — the raw-capture
     // guard below must never be held across `screen_text` (the capture
     // mutex is not reentrant; the q-path test documents the law).
     let decoded = screen_text(&captured);
