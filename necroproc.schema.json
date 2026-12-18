@@ -774,7 +774,7 @@
           "default": "screen"
         },
         "strip_env_prefixes": {
-          "description": "THIS hook's own cut (135) — the process-level list's law\nverbatim (literal prefixes, the longest of several matches,\nthe remainder never re-tested, a cut leaving nothing leaving\nthe name standing), ITS OWN LIST: the process's never reaches\na hook. The cut rides at the hook's build end, right behind\nits gate — the gate reading the ORIGINAL name — and before\nthe bequest diff: the hook is diffed against the env it was\nSENT under the CUT names, so a hook echoing its own cut env\nbequeaths nothing, while what a hook bequeaths is never cut\n(the walk's deltas stand). A hook's list edit is a config\nSYNC, never a restart.",
+          "description": "THIS hook's own cut (135) — the process-level list's law\nverbatim (literal prefixes, the longest of several matches,\nthe remainder never re-tested, a cut leaving nothing leaving\nthe name standing), ITS OWN LIST: the process's never reaches\na hook. THE CUT SITS BETWEEN THE FILES AND THE MAP (ruled):\nTHIS hook's own `env` map's names stand WHOLE whatever the\nlist says — its own FILE's names take the cut. The cut rides\nat the hook's build end, right behind\nits gate — the gate reading the ORIGINAL name — and before\nthe bequest diff: the hook is diffed against the env it was\nSENT under the CUT names, so a hook echoing its own cut env\nbequeaths nothing, while what a hook bequeaths is never cut\n(the walk's deltas stand). A hook's list edit is a config\nSYNC, never a restart.",
           "type": "array",
           "default": [],
           "items": {
@@ -869,7 +869,7 @@
           }
         },
         "strip_env_prefixes": {
-          "description": "THIS hook's own cut — the [`HookScript`] list's law verbatim,\nITS OWN LIST (the process's never reaches a hook); the cut\nrides at the hook's build end right behind its gate, the\ndeltas so far standing (the bequest is never cut).",
+          "description": "THIS hook's own cut — the [`HookScript`] list's law verbatim,\nITS OWN LIST (the process's never reaches a hook); the cut\nsits between the files and the map (ruled) — this hook's own\n`env` map riding past its own cut, its own file's names taking\nit — and rides at the hook's build end right behind its gate,\nthe deltas so far standing (the bequest is never cut).",
           "type": "array",
           "default": [],
           "items": {
@@ -1912,7 +1912,7 @@
           "default": null
         },
         "strip_env_prefixes": {
-          "description": "THIS preset's own cut — the process-level list's law verbatim\n(literal prefixes, the cut riding right behind the gate with\nthe gate reading the ORIGINAL name, the bequest and the\nsecrets riding past it, the longest of several matches, the\nremainder never re-tested, a cut leaving nothing leaving the\nname standing, the cut winning a colliding name silently, a\ndelivery fact never an expansion one), ITS OWN LIST beside the\nprocess's: THE UNION governs — a prefix either names is cut,\nan empty at both layers cutting nothing. Editing it is an\nexecution change for the attempt running THIS preset (in\nplace, the `config-apply` banner); another preset's raise\ncarries its own.",
+          "description": "THIS preset's own cut — the process-level list's law verbatim\n(literal prefixes, the cut riding right behind the gate with\nthe gate reading the ORIGINAL name, THE CUT SITTING BETWEEN\nTHE FILES AND THE MAP — the `env` maps' own names standing\nwhole, this preset's own included, a cut never landing on a\ndeclared or bequeathed name, the bequest and the secrets\nriding past, the longest of several matches, the remainder\nnever re-tested, a cut leaving nothing leaving the name\nstanding, the cut winning a born UNDECLARED name silently, a\ndelivery fact never an expansion one), ITS OWN LIST beside the\nprocess's: THE UNION governs — a prefix either names is cut,\nan empty at both layers cutting nothing. Editing it is an\nexecution change for the attempt running THIS preset (in\nplace, the `config-apply` banner); another preset's raise\ncarries its own.",
           "type": "array",
           "default": [],
           "items": {
@@ -2186,7 +2186,7 @@
           "default": null
         },
         "strip_env_prefixes": {
-          "description": "THE CUT (135): a list of literal prefixes a delivered name\nsheds — a name BEGINNING with a listed prefix is delivered as\nthe REMAINDER, cut once (several listed prefixes matching one\nname: the longest; the list's order never matters), the\nremainder never re-tested, a cut leaving nothing leaving the\nname standing. THE ORDER: the cut rides right behind the\n`env_filters` gate — the gate reads the ORIGINAL name — and\nbefore the bequest and the secrets, which ride past it (the\nbequeathed names stand, a secret's env name stands, a born\nname of some remainder is overwritten — the cut wins,\nsilently). Absent and `[]` are ONE fact — no cut. THE UNION\nwith the preset-level list governs (a prefix either names is\ncut). The cut is a DELIVERY fact, never an expansion one: the\nplan, every field's expansion and the watcher read the whole\nenv under the ORIGINAL names (`$APP_X` in `cmd` resolves as\nwritten). The list sees the PREFIXED names (an `env_files`\nentry's `prefix` renames at load; this cut decides at\ndelivery). Editing it is an execution change: the running\nattempt restarts in place.",
+          "description": "THE CUT (135): a list of literal prefixes a delivered name\nsheds — a name BEGINNING with a listed prefix is delivered as\nthe REMAINDER, cut once (several listed prefixes matching one\nname: the longest; the list's order never matters), the\nremainder never re-tested, a cut leaving nothing leaving the\nname standing. THE ORDER: the cut rides right behind the\n`env_filters` gate — the gate reads the ORIGINAL name — and\nTHE CUT SITS BETWEEN THE FILES AND THE MAP (ruled, like the\ngate): the `env` maps' own names — the process-level one and\nthe preset's own — STAND WHOLE whatever the list says (a\nlisted prefix is inert on them, and a cut never lands on\nthem: a pair cut toward a declared name is dropped, the\nmap's value standing), beside the bequest and the secrets\nwhich ride past it (the bequeathed names stand, a secret's\nenv name stands, a born UNDECLARED name of some remainder is\noverwritten — the cut wins, silently). Absent and `[]` are\nONE fact — no cut. THE UNION with the preset-level list\ngoverns (a prefix either names is cut). The cut is a DELIVERY\nfact, never an expansion one: the plan, every field's\nexpansion and the watcher read the whole env under the\nORIGINAL names (`$APP_X` in `cmd` resolves as written). The\nlist sees the PREFIXED names (an `env_files` entry's `prefix`\nrenames at load; this cut decides at delivery). Editing it is\nan execution change: the running attempt restarts in place.",
           "type": "array",
           "default": [],
           "items": {

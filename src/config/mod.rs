@@ -427,18 +427,23 @@ pub struct Process {
     /// remainder never re-tested, a cut leaving nothing leaving the
     /// name standing. THE ORDER: the cut rides right behind the
     /// `env_filters` gate — the gate reads the ORIGINAL name — and
-    /// before the bequest and the secrets, which ride past it (the
-    /// bequeathed names stand, a secret's env name stands, a born
-    /// name of some remainder is overwritten — the cut wins,
-    /// silently). Absent and `[]` are ONE fact — no cut. THE UNION
-    /// with the preset-level list governs (a prefix either names is
-    /// cut). The cut is a DELIVERY fact, never an expansion one: the
-    /// plan, every field's expansion and the watcher read the whole
-    /// env under the ORIGINAL names (`$APP_X` in `cmd` resolves as
-    /// written). The list sees the PREFIXED names (an `env_files`
-    /// entry's `prefix` renames at load; this cut decides at
-    /// delivery). Editing it is an execution change: the running
-    /// attempt restarts in place.
+    /// THE CUT SITS BETWEEN THE FILES AND THE MAP (ruled, like the
+    /// gate): the `env` maps' own names — the process-level one and
+    /// the preset's own — STAND WHOLE whatever the list says (a
+    /// listed prefix is inert on them, and a cut never lands on
+    /// them: a pair cut toward a declared name is dropped, the
+    /// map's value standing), beside the bequest and the secrets
+    /// which ride past it (the bequeathed names stand, a secret's
+    /// env name stands, a born UNDECLARED name of some remainder is
+    /// overwritten — the cut wins, silently). Absent and `[]` are
+    /// ONE fact — no cut. THE UNION with the preset-level list
+    /// governs (a prefix either names is cut). The cut is a DELIVERY
+    /// fact, never an expansion one: the plan, every field's
+    /// expansion and the watcher read the whole env under the
+    /// ORIGINAL names (`$APP_X` in `cmd` resolves as written). The
+    /// list sees the PREFIXED names (an `env_files` entry's `prefix`
+    /// renames at load; this cut decides at delivery). Editing it is
+    /// an execution change: the running attempt restarts in place.
     #[serde(default)]
     pub strip_env_prefixes: Vec<String>,
     /// File paths whose settled changes RESTART this process's running
@@ -685,10 +690,13 @@ pub struct Preset {
     pub env_filters: Option<EnvFilters>,
     /// THIS preset's own cut — the process-level list's law verbatim
     /// (literal prefixes, the cut riding right behind the gate with
-    /// the gate reading the ORIGINAL name, the bequest and the
-    /// secrets riding past it, the longest of several matches, the
-    /// remainder never re-tested, a cut leaving nothing leaving the
-    /// name standing, the cut winning a colliding name silently, a
+    /// the gate reading the ORIGINAL name, THE CUT SITTING BETWEEN
+    /// THE FILES AND THE MAP — the `env` maps' own names standing
+    /// whole, this preset's own included, a cut never landing on a
+    /// declared or bequeathed name, the bequest and the secrets
+    /// riding past, the longest of several matches, the remainder
+    /// never re-tested, a cut leaving nothing leaving the name
+    /// standing, the cut winning a born UNDECLARED name silently, a
     /// delivery fact never an expansion one), ITS OWN LIST beside the
     /// process's: THE UNION governs — a prefix either names is cut,
     /// an empty at both layers cutting nothing. Editing it is an

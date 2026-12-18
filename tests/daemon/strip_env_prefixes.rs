@@ -1,10 +1,12 @@
 //! The cut, end to end (135): a stripped process delivers the
-//! remainders (the prefixed file round-tripping to its own names),
-//! the gate reads the name before the cut, a cut over a born name
-//! wins, a bequeathed prefixed name and a secret's env name stand, a
-//! hook's own list cuts its env alone, and an apply editing the list
-//! restarts in place under the `config-apply` banner (another
-//! preset's and a hook's are silent).
+//! remainders from its FILES while the declared `env` map stands
+//! whole (the cut sits between the files and the map — ruled), the
+//! gate reads the name before the cut, a cut over a born file name
+//! wins and never lands on a declared name, a bequeathed prefixed
+//! name and a secret's env name stand, a hook's own list cuts its
+//! own file's names alone (its own map riding past), and an apply
+//! editing the list restarts in place under the `config-apply`
+//! banner (another preset's and a hook's are silent).
 
 use crate::common::keyring;
 use std::io::Write;
@@ -25,10 +27,10 @@ fn printer() -> String {
     )
 }
 
-/// A STRIPPED PROCESS DELIVERS THE REMAINDERS: the map's and the
-/// prefixed file's `APP_` names arrive cut, the unlisted name stands
-/// whole (the prefixed names round-trip — 133 renames at load, this
-/// cut decides at delivery).
+/// A STRIPPED PROCESS DELIVERS THE REMAINDERS FROM ITS FILES: the
+/// prefixed file's `APP_FOO` arrives cut while the declared `env`
+/// map's `APP_ONE` stands WHOLE — the cut sits between the files and
+/// the map — and the unlisted name stands whole.
 #[test]
 fn a_stripped_process_delivers_the_remainders() {
     let dir = temp_e2e_dir("necro135-stripped-");
@@ -52,25 +54,32 @@ fn a_stripped_process_delivers_the_remainders() {
     let _ = post_json(&socket, "/pin", r#"{"names":["stripped"]}"#);
     wait_for_process(&socket, "stripped", |p| p["state"] == "alive");
 
-    // THE REMAINDERS STAND: the map's and the file's names arrive
-    // cut. THE PRESENCE JUDGES SPEAK NO LEADING NEWLINE (a name may
-    // be the block's first line, the separator's reset code gluing
-    // to it), AND THE WAIT MARKER IS THE LAST-SORTING JUDGED LINE:
-    // a block's lines arrive in key order, so waiting on the last
-    // one the judge reads puts every judge's line on the glass.
+    // THE MAP'S OWN NAME STANDS WHOLE (ruled: the cut sits between
+    // the files and the map — it does not affect the same-level env
+    // map): the declared `APP_ONE` arrives under its own name, the
+    // list inert on it; the FILE's prefixed name arrives cut. THE
+    // PRESENCE JUDGES SPEAK NO LEADING NEWLINE (a name may be the
+    // block's first line, the separator's reset code gluing to it),
+    // AND THE WAIT MARKER IS THE LAST-SORTING JUDGED LINE: a block's
+    // lines arrive in key order, so waiting on the last one the
+    // judge reads puts every judge's line on the glass.
     let dump = wait_for_dump(&socket, "stripped", "OTHER=kept");
     assert!(
-        dump.contains("ONE=first") && dump.contains("FOO=file-loaded"),
-        "the listed family arrived cut: {dump}"
+        dump.contains("APP_ONE=first"),
+        "the declared map name stood whole: {dump}"
+    );
+    assert!(
+        dump.contains("FOO=file-loaded"),
+        "the file's prefixed name arrived cut: {dump}"
     );
     assert!(
         dump.contains("OTHER=kept"),
         "the unlisted name stood whole: {dump}"
     );
-    // THE ORIGINALS ARE GONE.
+    // THE MAP'S NAME WAS NEVER CUT, the file's original gone.
     assert!(
-        !dump.contains("\nAPP_ONE=") && !dump.contains("\nAPP_FOO="),
-        "the originals never delivered: {dump}"
+        !dump.contains("\nONE=first") && !dump.contains("\nAPP_FOO="),
+        "the cut never touched the map, the file's original gone: {dump}"
     );
 
     let _ = post_json(&socket, "/shutdown", "");
@@ -80,22 +89,26 @@ fn a_stripped_process_delivers_the_remainders() {
 }
 
 /// THE GATE READS THE NAME BEFORE THE CUT: the pattern matches the
-/// ORIGINAL — the admitted family delivered un-prefixed. THE MAP
-/// RIDES PAST THE GATE (134's amendment): a declared `env` name the
-/// pattern excludes arrives whole (the cut never touching it), a
-/// FILE-borne stray falls at the gate.
+/// FILE-borne ORIGINAL — the admitted name delivered un-prefixed.
+/// THE MAP RIDES PAST BOTH (ruled): a declared `env` name the
+/// pattern excludes arrives whole (the gate's bypass) and uncut (the
+/// cut sitting between the files and the map), a FILE-borne stray
+/// falls at the gate.
 #[test]
 fn the_gate_reads_the_name_before_the_cut() {
     let dir = temp_e2e_dir("necro135-gate-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let body = printer();
-    std::fs::write(dir.join("gate.env"), "FILE_STRAY=file-dropped\n")
-        .expect("write the temp env file");
+    std::fs::write(
+        dir.join("gate.env"),
+        "APP_ONE=file-gated\nFILE_STRAY=file-dropped\n",
+    )
+    .expect("write the temp env file");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated\n    cmd: {}\n    cwd: .\n    env:\n      APP_ONE: first\n      MAP_STRAY: map-kept\n    env_files:\n      - ./gate.env\n    env_filters: [APP_.*]\n    strip_env_prefixes: [APP_]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated\n    cmd: {}\n    cwd: .\n    env:\n      MAP_KEPT: map-kept\n    env_files:\n      - ./gate.env\n    env_filters: [APP_.*]\n    strip_env_prefixes: [APP_]\n",
             socket.display(),
             body
         ),
@@ -108,21 +121,21 @@ fn the_gate_reads_the_name_before_the_cut() {
     let _ = post_json(&socket, "/pin", r#"{"names":["gated"]}"#);
     wait_for_process(&socket, "gated", |p| p["state"] == "alive");
 
-    // THE ADMITTED FAMILY ARRIVES CUT: the gate spoke the original
-    // name, the cut rode behind it.
-    let dump = wait_for_dump(&socket, "gated", "ONE=first");
+    // THE ADMITTED FILE NAME ARRIVES CUT: the gate spoke the
+    // ORIGINAL (admitting `APP_ONE`), the cut rode behind it.
+    let dump = wait_for_dump(&socket, "gated", "ONE=file-gated");
     assert!(
-        dump.contains("ONE=first"),
-        "the admitted family delivered un-prefixed: {dump}"
+        dump.contains("ONE=file-gated"),
+        "the admitted name delivered un-prefixed: {dump}"
     );
-    // THE MAP'S STRAY RODE PAST THE GATE, UNCUT: the declared name
+    // THE MAP'S NAME RODE PAST THE GATE, UNCUT: the declared name
     // bypasses the list, and no prefix of the cut's names it.
     assert!(
-        dump.contains("MAP_STRAY=map-kept"),
-        "the declared map name rode past the gate whole: {dump}"
+        dump.contains("MAP_KEPT=map-kept"),
+        "the declared map name rode past both, whole: {dump}"
     );
-    // THE FILE-BORNE STRAY FELL AT THE GATE, the original family
-    // name never delivering.
+    // THE FILE-BORNE STRAY FELL AT THE GATE, the file's original
+    // name cut away.
     assert!(
         !dump.contains("\nFILE_STRAY="),
         "the file-borne stray fell at the gate: {dump}"
@@ -138,18 +151,22 @@ fn the_gate_reads_the_name_before_the_cut() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE CUT WINS A BORN NAME, silently: a cut pair lands over a born
-/// name of its remainder, whatever the declaration order.
+/// THE CUT WINS A BORN FILE NAME, silently: both names FILE-borne —
+/// the cut pair lands over the born name of its remainder, whatever
+/// the file's line order. (A DECLARED name is exempt — the next
+/// needle.)
 #[test]
 fn a_cut_over_a_born_name_wins() {
     let dir = temp_e2e_dir("necro135-wins-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let body = printer();
+    std::fs::write(dir.join("gate.env"), "APP_ONE=file-cut\nONE=born-file\n")
+        .expect("write the temp env file");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: winner\n    cmd: {}\n    cwd: .\n    env:\n      APP_ONE: cut\n      ONE: born\n    strip_env_prefixes: [APP_]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: winner\n    cmd: {}\n    cwd: .\n    env_files:\n      - ./gate.env\n    strip_env_prefixes: [APP_]\n",
             socket.display(),
             body
         ),
@@ -162,14 +179,67 @@ fn a_cut_over_a_born_name_wins() {
     let _ = post_json(&socket, "/pin", r#"{"names":["winner"]}"#);
     wait_for_process(&socket, "winner", |p| p["state"] == "alive");
 
-    let dump = wait_for_dump(&socket, "winner", "ONE=cut");
+    let dump = wait_for_dump(&socket, "winner", "ONE=file-cut");
     assert!(
-        dump.contains("ONE=cut"),
+        dump.contains("ONE=file-cut"),
         "the cut's value won the shared remainder: {dump}"
     );
     assert!(
-        !dump.contains("\nONE=born"),
+        !dump.contains("\nONE=born-file"),
         "the born name's value never delivered: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE CUT NEVER LANDS ON A DECLARED NAME (ruled: it does not affect
+/// the same-level env map): the file's `APP_ONE` cutting toward the
+/// map's `ONE` — the map's value stands, the cut pair dropped —
+/// while the file's unclaimed name takes its cut.
+#[test]
+fn a_cut_never_lands_on_a_declared_name() {
+    let dir = temp_e2e_dir("necro135-declared-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let body = printer();
+    std::fs::write(dir.join("gate.env"), "APP_ONE=file-cut\nAPP_TWO=file-two\n")
+        .expect("write the temp env file");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: declared\n    cmd: {}\n    cwd: .\n    env:\n      ONE: map-held\n    env_files:\n      - ./gate.env\n    strip_env_prefixes: [APP_]\n",
+            socket.display(),
+            body
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["declared"]}"#);
+    wait_for_process(&socket, "declared", |p| p["state"] == "alive");
+
+    // THE CUT FIRES ON THE FILES: the unclaimed `APP_TWO` arrives
+    // `TWO` — the marker the LAST-SORTING JUDGED LINE (the block's
+    // lines arrive in key order).
+    let dump = wait_for_dump(&socket, "declared", "TWO=file-two");
+    assert!(
+        dump.contains("TWO=file-two"),
+        "the cut fired on the file's unclaimed name: {dump}"
+    );
+    // THE MAP'S VALUE STANDS: `ONE` carries the map's words, the
+    // cut pair dropped.
+    assert!(
+        dump.contains("ONE=map-held"),
+        "the map's value stood — the cut never landed: {dump}"
+    );
+    assert!(
+        !dump.contains("\nONE=file-cut") && !dump.contains("\nAPP_ONE="),
+        "the declared name was never affected: {dump}"
     );
 
     let _ = post_json(&socket, "/shutdown", "");
@@ -221,19 +291,22 @@ fn a_bequeathed_prefixed_name_stands() {
 }
 
 /// A HOOK'S LIST IS ITS OWN: the hook's cut rebuilds the hook's env
-/// alone — the hook reads its own map's name CUT while the process's
-/// names stand, and the process (no list of its own) delivers its
-/// env whole.
+/// alone — ITS OWN MAP RIDES PAST ITS OWN CUT (ruled: the cut sits
+/// between the files and the map), the hook's own FILE's names take
+/// the cut, and the process (no list of its own) delivers its env
+/// whole.
 #[test]
 fn a_hooks_own_list_cuts_its_env_alone() {
     let dir = temp_e2e_dir("necro135-hook-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let config = dir.join("necroproc.yaml");
+    std::fs::write(dir.join("hook.env"), "HOOK_FILE=hook-file\n")
+        .expect("write the temp hook env file");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      HOOK_MARK: found\n      STRAY: stray\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook_sees=${{MARK:-none}} stray=${{STRAY:-none}}\"]\n        cwd: .\n        env:\n          HOOK_MARK: hook-map\n        strip_env_prefixes: [HOOK_]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      HOOK_MARK: found\n      STRAY: stray\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook_sees=${{MARK:-none}} file=${{FILE:-none}}\"]\n        cwd: .\n        env:\n          HOOK_MARK: hook-map\n        env_files:\n          - ./hook.env\n        strip_env_prefixes: [HOOK_]\n",
             socket.display()
         ),
     )
@@ -245,19 +318,20 @@ fn a_hooks_own_list_cuts_its_env_alone() {
     let _ = post_json(&socket, "/pin", r#"{"names":["hooked"]}"#);
     wait_for_process(&socket, "hooked", |p| p["state"] == "alive");
 
-    // THE HOOK'S LINE: its own map's name arrived CUT (the hook read
-    // `MARK`), the process's stray name standing — the hook's list
-    // governs its env alone. THE PROCESS'S OWN BLOCK IS THE WAIT
-    // MARKER, AND ITS LAST-SORTING JUDGED LINE THE NEEDLE: the
-    // hook's line lands before the child's env prints, and a block's
-    // lines arrive in key order — waiting on the last one the judge
-    // reads makes every judge's line already on the glass (speaking
-    // no leading newline: the block's first env line glues to the
-    // separator's reset code).
+    // THE HOOK'S LINE: ITS OWN MAP'S NAME STOOD WHOLE (the hook read
+    // `HOOK_MARK` — the cut inert on its own map), its own FILE's
+    // name arrived CUT (`FILE`) — the hook's list governs its env
+    // alone. THE PROCESS'S OWN BLOCK IS THE WAIT MARKER, AND ITS
+    // LAST-SORTING JUDGED LINE THE NEEDLE: the hook's line lands
+    // before the child's env prints, and a block's lines arrive in
+    // key order — waiting on the last one the judge reads makes
+    // every judge's line already on the glass (speaking no leading
+    // newline: the block's first env line glues to the separator's
+    // reset code).
     let dump = wait_for_dump(&socket, "hooked", "STRAY=stray");
     assert!(
-        dump.contains("hook_sees=hook-map stray=stray"),
-        "the hook read its own name cut and the process's whole: {dump}"
+        dump.contains("hook_sees=none file=hook-file"),
+        "the hook's own map stood whole, its own file cut: {dump}"
     );
     // THE PROCESS'S ENV IS UNTOUCHED: the hook's list never reached
     // it.
@@ -266,7 +340,7 @@ fn a_hooks_own_list_cuts_its_env_alone() {
         "the process's env delivered whole: {dump}"
     );
     assert!(
-        !dump.contains("\nMARK=hook-map"),
+        !dump.contains("\nMARK=hook-map") && !dump.contains("\nFILE=hook-file"),
         "the hook's cut never reached the child's env: {dump}"
     );
 

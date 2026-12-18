@@ -144,7 +144,11 @@ pub struct EnvLayers {
     /// process-level list. THE ORDER: the cut rides right behind the
     /// gate — the gate reads the ORIGINAL name — and before the
     /// bequest and the secrets, which ride past it uncut (the
-    /// bequeathed names stand). A delivery-gate fact only — the plan,
+    /// bequeathed names stand) — AND THE `env` MAPS' OWN NAMES STAND
+    /// WHOLE (ruled: the cut sits between the files and the map, the
+    /// gate's own seat — it never touches this struct's `process_env`
+    /// and `preset_env`, and a cut pair cut toward one of their names
+    /// is dropped). A delivery-gate fact only — the plan,
     /// every field's expansion and the watcher read the whole env
     /// under the ORIGINAL names.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -319,7 +323,10 @@ pub struct HookScript {
     /// verbatim (literal prefixes, the longest of several matches,
     /// the remainder never re-tested, a cut leaving nothing leaving
     /// the name standing), ITS OWN LIST: the process's never reaches
-    /// a hook. The cut rides at the hook's build end, right behind
+    /// a hook. THE CUT SITS BETWEEN THE FILES AND THE MAP (ruled):
+    /// THIS hook's own `env` map's names stand WHOLE whatever the
+    /// list says — its own FILE's names take the cut. The cut rides
+    /// at the hook's build end, right behind
     /// its gate — the gate reading the ORIGINAL name — and before
     /// the bequest diff: the hook is diffed against the env it was
     /// SENT under the CUT names, so a hook echoing its own cut env
@@ -533,8 +540,10 @@ pub struct LifecycleHook {
     pub env_filters: Option<crate::config::EnvFilters>,
     /// THIS hook's own cut — the [`HookScript`] list's law verbatim,
     /// ITS OWN LIST (the process's never reaches a hook); the cut
-    /// rides at the hook's build end right behind its gate, the
-    /// deltas so far standing (the bequest is never cut).
+    /// sits between the files and the map (ruled) — this hook's own
+    /// `env` map riding past its own cut, its own file's names taking
+    /// it — and rides at the hook's build end right behind its gate,
+    /// the deltas so far standing (the bequest is never cut).
     #[serde(default)]
     pub strip_env_prefixes: Vec<String>,
 }

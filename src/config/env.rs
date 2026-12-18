@@ -434,18 +434,23 @@ pub fn cut_env_prefix<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
 }
 
 /// THE CUT AT DELIVERY (135): the map rebuilt — a name the STANDING
-/// set holds (the bequeathed at the raise's seat, the deltas so far
-/// at a hook's) is delivered as is, the bequest never cut (ruled);
-/// every other name takes [`cut_env_prefix`] against the process and
-/// preset lists as ONE set (a prefix either names is cut; an empty
-/// set at both is NO CUT — the map byte-for-byte). THE REBUILD IS
-/// TWO PASSES: the uncut pairs land first, the cut pairs over them —
-/// THE CUT WINS a born name of its remainder, silently (ruled),
-/// whatever the key order; within the cut pass the pairs land in key
-/// order, so of two cut names landing on one remainder the LATER
-/// wins. A DELIVERY fact, never an expansion one — the plan, every
-/// field's expansion and the watcher read the whole env under the
-/// ORIGINAL names.
+/// set holds (the bequeathed AND the `env` maps' own names at the
+/// raise's seat — the cut sits between the files and the map, the
+/// gate's own seat, ruled; the deltas so far AND a hook's own map's
+/// names at a hook's) is delivered as is, the bequest and the map
+/// never cut; every other name takes [`cut_env_prefix`] against the
+/// process and preset lists as ONE set (a prefix either names is
+/// cut; an empty set at both is NO CUT — the map byte-for-byte).
+/// THE REBUILD IS TWO PASSES: the uncut pairs land first, the cut
+/// pairs over them — THE CUT WINS a born name of its remainder,
+/// silently (ruled), whatever the key order; within the cut pass
+/// the pairs land in key order, so of two cut names landing on one
+/// remainder the LATER wins. And A CUT NEVER LANDS ON A STANDING
+/// NAME: a pair whose remainder is bequeathed or declared is
+/// DROPPED — the map's (and the bequest's) own value stands, the
+/// cut not affecting them (ruled). A DELIVERY fact, never an
+/// expansion one — the plan, every field's expansion and the
+/// watcher read the whole env under the ORIGINAL names.
 pub fn strip_delivered_env(
     env: &mut BTreeMap<String, String>,
     standing: &[String],
@@ -479,6 +484,12 @@ pub fn strip_delivered_env(
         }
     }
     for (name, value) in cut_pairs {
+        // A CUT NEVER LANDS ON A STANDING NAME (ruled: the cut does
+        // not affect the same-level env map, the bequest or the
+        // secrets) — its remainder is theirs, the pair dropped.
+        if standing.contains(&name) {
+            continue;
+        }
         env.insert(name, value);
     }
 }

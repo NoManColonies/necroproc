@@ -225,8 +225,10 @@ plus the split key:
   `strip_env_prefixes` (THIS hook's own cut — the process-level law
   verbatim, ITS OWN LIST: the process's never reaches a hook; the
   cut rides at the build's end right behind the gate, the deltas so
-  far standing — the bequest is never cut — and the diff reads the
-  env SENT under the cut names),
+  far AND the hook's own `env` map's names standing — the hook's own
+  map riding past its own cut (the cut sits between the files and
+  the map, its own FILE's names taking it), the bequest never cut —
+  and the diff reads the env SENT under the cut names),
   `env_files` (the list loads in order, its layers shaping the hook's
   execution only; each entry a path or a `{path, optional, prefix}` table —
   `optional: true` excuses a file that does not exist, nothing else;
@@ -311,9 +313,13 @@ plus the split key:
     name beginning with a listed prefix delivers as the REMAINDER,
     cut once (several matching prefixes: the longest), the remainder
     never re-tested, a cut leaving nothing leaving the name
-    standing; ABSENT AND `[]` ARE ONE FACT — no cut; the bequeathed
-    names STAND uncut, and a cut WINS a born name of its remainder,
-    silently; the process-level list unions with the preset's own;
+    standing; ABSENT AND `[]` ARE ONE FACT — no cut; the cut SITS
+    BETWEEN THE FILES AND THE MAP — the `env` maps' own names STAND
+    WHOLE whatever the list says, a cut never landing on a declared
+    or bequeathed name (its pair dropped, the standing value
+    standing); the bequeathed names STAND uncut, and a cut WINS a
+    born UNDECLARED name of its remainder, silently; the
+    process-level list unions with the preset's own;
     the gate above read the ORIGINAL name) -> THE SECRETS' STROKE (the declared
     `secrets` read fresh from the keychain — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
@@ -333,7 +339,8 @@ plus the split key:
     the preset's `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE
     (the union of the process-level list and THIS preset's own, the
     shorthand's law) -> THE CUT (the union of the process-level list
-    and THIS preset's own, the shorthand's law) -> THE SECRETS' STROKE
+    and THIS preset's own, the shorthand's law — the `env` maps' own
+    names standing whole, the map never cut) -> THE SECRETS' STROKE
     (THIS preset's list, the shorthand's law — isolated at the
     preset's site; the process-level shorthand list never merges
     into it).
@@ -353,7 +360,10 @@ plus the split key:
     `NECROPROC_*` unless it names them, its `args` still having
     expanded against the whole agg) and THIS hook's own
     `strip_env_prefixes` rename the retained env (ITS OWN LIST — the
-    deltas so far standing, the bequest never cut; the gate read the
+    deltas so far AND the hook's own `env` map's names standing, the
+    hook's own map riding past its own cut (the cut sits between the
+    files and the map — its own FILE's names taking it, the bequest
+    never cut); the gate read the
     ORIGINAL name) — the hook is diffed against the
     env it was SENT under the cut names, so only names its list
     allowed can be
@@ -448,9 +458,15 @@ plus the split key:
   the remainder never re-tested, a cut leaving nothing leaving the
   name standing. ABSENT AND `[]` ARE ONE FACT — no cut. THE ORDER:
   the cut rides right behind the `env_filters` gate — the gate reads
-  the ORIGINAL name — and before the bequest and the secrets (the
-  bequeathed names STAND uncut, a secret's env name stands, and a
-  cut WINS a born name of its remainder, silently). The cut is a
+  the ORIGINAL name — and THE CUT SITS BETWEEN THE FILES AND THE
+  MAP: the `env` maps' own names (the process-level one and the
+  preset's own — a hook's own map at its seat) STAND WHOLE whatever
+  the list says, a listed prefix inert on them and a cut never
+  landing on them (a pair cut toward a declared or bequeathed name
+  is DROPPED, the standing value standing), beside the bequest and
+  the secrets which ride past it (the bequeathed names stand, a
+  secret's env name stands, and a born UNDECLARED name of some
+  remainder is overwritten — the cut wins, silently). The cut is a
   DELIVERY fact, never an expansion one: the plan, every field's
   expansion and the watcher read the whole env under the ORIGINAL
   names — `$APP_X` in `cmd` resolves as written. The list sees the

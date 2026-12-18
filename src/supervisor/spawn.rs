@@ -305,15 +305,31 @@ fn raise_inner(
     filter_delivered_env(&mut env, &instruction.env, &bequeathed);
     // THE CUT (135): right behind the gate — the ruled order is the
     // final env map, THE LIST, THE CUT, the bequest and the secrets
-    // riding past. The bequeathed names stand (the bequest is never
-    // cut); every other name sheds the longest listed prefix, ONCE,
-    // the remainder never re-tested; a cut leaving nothing leaves the
-    // name standing; the gate read the ORIGINAL name, the cut wins a
-    // colliding name silently, and the secrets below land AFTER the
-    // cut — a secret's env name stands.
+    // riding past. THE CUT SITS BETWEEN THE FILES AND THE MAP
+    // (ruled, the gate's own seat): the STANDING set is the
+    // bequeathed names AND the `env` maps' own names — the process
+    // level's and the preset's own alike, the keys raw as the config
+    // wrote them — and the cut never lands on a standing name (a
+    // pair cut toward one is dropped, the map's and the bequest's
+    // own values standing). Every other name — the inherited env,
+    // the server layer, every FILE, `PWD`, `DAEMON_PWD`, the `TERM`
+    // default — sheds the longest listed prefix, ONCE, the remainder
+    // never re-tested; a cut leaving nothing leaves the name
+    // standing; the gate read the ORIGINAL name, the cut wins a
+    // born UNDECLARED name silently, and the secrets below land
+    // AFTER the cut — a secret's env name stands.
+    let mut standing = bequeathed;
+    standing.extend(
+        instruction
+            .env
+            .process_env
+            .iter()
+            .chain(instruction.env.preset_env.iter())
+            .map(|(key, _)| key.clone()),
+    );
     crate::config::strip_delivered_env(
         &mut env,
-        &bequeathed,
+        &standing,
         &instruction.env.process_strip_env_prefixes,
         &instruction.env.preset_strip_env_prefixes,
     );

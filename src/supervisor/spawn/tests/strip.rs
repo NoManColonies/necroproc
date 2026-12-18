@@ -99,9 +99,10 @@ fn a_name_that_is_the_prefix_stands() {
     assert_eq!(map, env(&[("APP_ONE", "1")]), "the empty entry cut nothing");
 }
 
-/// THE CUT WINS, SILENTLY: a cut pair lands over a born name of its
-/// remainder, and of two cut names landing on one remainder the
-/// LATER in key order wins.
+/// THE CUT WINS, SILENTLY — over a born UNDECLARED name: a cut pair
+/// lands over a born name of its remainder, whatever the key order;
+/// of two cut names landing on one remainder the LATER in key order
+/// wins. (A DECLARED name is exempt — the next pin.)
 #[test]
 fn the_cut_wins_a_born_name_and_an_earlier_cut() {
     let mut map = env(&[("APP_ONE", "cut"), ("ONE", "born")]);
@@ -215,6 +216,50 @@ fn the_two_lists_are_one_set() {
         map,
         env(&[("ONE", "b"), ("C_ONE", "c")]),
         "both lists cut — the later key winning the shared remainder"
+    );
+}
+
+/// THE DECLARED ENV MAPS RIDE PAST THE CUT (ruled: the cut sits
+/// between the files and the map — it does not affect the same-level
+/// env map): a name the `env` maps declare stands WHOLE whatever the
+/// lists say — the longest listed prefix inert on it — and a cut
+/// pair landing on a declared remainder is DROPPED, the map's own
+/// value standing.
+#[test]
+fn the_declared_env_maps_ride_past_the_cut() {
+    // THE DECLARED NAME STANDS WHOLE: the map's `HOOK_MARK` under a
+    // list naming `HOOK_` — no cut; the file-borne `HOOK_FILE`
+    // takes its cut.
+    let mut map = env(&[("HOOK_MARK", "map-held"), ("HOOK_FILE", "file")]);
+    let standing = [String::from("HOOK_MARK")];
+    crate::config::strip_delivered_env(&mut map, &standing, &[String::from("HOOK_")], &[]);
+    assert_eq!(
+        map,
+        env(&[("HOOK_MARK", "map-held"), ("FILE", "file")]),
+        "the declared name stood whole, the file's name cut"
+    );
+
+    // THE CUT NEVER LANDS ON A DECLARED REMAINDER: the file's
+    // `APP_ONE` cutting toward the declared `ONE` — the map's value
+    // stands, the cut pair dropped.
+    let mut map = env(&[("APP_ONE", "file-cut"), ("ONE", "map-held")]);
+    let standing = [String::from("ONE")];
+    crate::config::strip_delivered_env(&mut map, &standing, &[String::from("APP_")], &[]);
+    assert_eq!(
+        map,
+        env(&[("ONE", "map-held")]),
+        "the map's value stood — the cut never touched it"
+    );
+
+    // THE BEQUEST'S STANDING TWIN: a cut landing on a bequeathed
+    // remainder is dropped the same way.
+    let mut map = env(&[("APP_GIFT", "file-cut"), ("GIFT", "bequeathed")]);
+    let standing = [String::from("GIFT")];
+    crate::config::strip_delivered_env(&mut map, &standing, &[String::from("APP_")], &[]);
+    assert_eq!(
+        map,
+        env(&[("GIFT", "bequeathed")]),
+        "the bequest's value stood — the cut pair dropped"
     );
 }
 

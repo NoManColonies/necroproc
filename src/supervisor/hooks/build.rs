@@ -61,7 +61,9 @@ pub(super) trait HookFields {
     fn env_filters(&self) -> Option<&crate::config::EnvFilters>;
     /// The hook's own cut (135) — the literal prefixes, ITS OWN
     /// LIST; the build cuts at its end right behind the gate, the
-    /// deltas so far standing (the bequest is never cut).
+    /// deltas so far AND the hook's own `env` map's names standing
+    /// (the cut sits between the files and the map — the hook's own
+    /// map riding past its own cut, the bequest never cut).
     fn strip_env_prefixes(&self) -> &[String];
 }
 
@@ -268,14 +270,19 @@ pub(super) fn build_hook<H: HookFields>(
     }
 
     // THE CUT (135), THE HOOK'S OWN: right behind the gate — the
-    // deltas so far stand (the bequest is never cut — ruled), every
-    // other name sheds the longest listed prefix from THIS hook's own
-    // list, once; the gate read the ORIGINAL name. The cut lands
-    // BEFORE `BuiltHook`, so the bequest diff reads the env SENT
-    // under the cut names — a hook echoing its own cut env bequeaths
-    // nothing, while what a hook bequeaths is never cut (the walk's
-    // deltas stand). The hook's secrets land after (never cut).
-    let standing: Vec<String> = deltas.keys().cloned().collect();
+    // STANDING set is the deltas so far AND the hook's OWN `env`
+    // map's names (THE CUT SITS BETWEEN THE FILES AND THE MAP,
+    // ruled — the hook's own map riding past its own cut while the
+    // process's maps, riding the base, stay under it), and the cut
+    // never lands on a standing name. Every other name sheds the
+    // longest listed prefix from THIS hook's own list, once; the
+    // gate read the ORIGINAL name. The cut lands BEFORE `BuiltHook`,
+    // so the bequest diff reads the env SENT under the cut names —
+    // a hook echoing its own cut env bequeaths nothing, while what
+    // a hook bequeaths is never cut (the walk's deltas stand). The
+    // hook's secrets land after (never cut).
+    let mut standing: Vec<String> = deltas.keys().cloned().collect();
+    standing.extend(hook.env().iter().map(|(key, _)| key.clone()));
     crate::config::strip_delivered_env(&mut env, &standing, hook.strip_env_prefixes(), &[]);
 
     Ok(BuiltHook {

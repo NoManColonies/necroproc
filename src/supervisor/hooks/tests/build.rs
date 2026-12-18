@@ -645,13 +645,20 @@ fn the_gate_never_touches_the_hook_s_own_expansions() {
 
 /// THE HOOK'S OWN CUT (135): the hook's `strip_env_prefixes` rebuild
 /// the hook's delivered env at the build's end, right behind its
-/// gate — every name beginning with a listed prefix arrives as the
-/// REMAINDER, once; unlisted names stand (`TERM`, `PWD`, the context
-/// vars among them); absent is yesterday's map byte-for-byte.
+/// gate — THE CUT SITS BETWEEN THE FILES AND THE MAP (ruled): the
+/// hook's OWN `env` map's names stand WHOLE whatever the list says,
+/// while the hook's own FILE's names take the cut; unlisted names
+/// stand (`TERM`, `PWD`, the context vars among them); absent is
+/// yesterday's map byte-for-byte.
 #[test]
 fn the_hook_s_own_list_cuts_its_env_at_the_build_s_end() {
+    let dir = std::env::temp_dir().join(format!("necro135-hookstrip-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(dir.join("hook.env"), "HOOK_FILE=file-loaded\n")
+        .expect("write the temp hook env file");
     let mut hook = make_hook("/bin/echo", &[]);
     hook.env = crate::config::EnvMap::from([("HOOK_MARK", "found")]);
+    hook.env_files = vec![crate::config::EnvFile::Path(dir.join("hook.env"))];
     hook.strip_env_prefixes = vec![String::from("HOOK_")];
     let base = daemon(&[("STRAY", "dropped"), ("OTHER_BASE", "kept")]);
     let mut deltas = BTreeMap::new();
@@ -671,17 +678,23 @@ fn the_hook_s_own_list_cuts_its_env_at_the_build_s_end() {
     )
     .expect("the hook builds");
 
-    // THE LISTED FAMILY CUT: the hook's own map's `HOOK_MARK`
-    // arrives `MARK` — the cut rides behind the gate, the map's gift
-    // already standing.
+    // THE HOOK'S OWN MAP RIDES PAST ITS OWN CUT (ruled): the map's
+    // `HOOK_MARK` arrives WHOLE — the list inert on it.
     assert_eq!(
-        built.env.get("MARK").map(String::as_str),
+        built.env.get("HOOK_MARK").map(String::as_str),
         Some("found"),
-        "the listed name arrived cut: {built:?}"
+        "the hook's own map rode past its own cut: {built:?}"
+    );
+    // THE HOOK'S OWN FILE IS UNDER THE CUT: `HOOK_FILE` arrives
+    // `FILE`.
+    assert_eq!(
+        built.env.get("FILE").map(String::as_str),
+        Some("file-loaded"),
+        "the file's listed name arrived cut: {built:?}"
     );
     assert!(
-        !built.env.contains_key("HOOK_MARK"),
-        "the original is gone: {built:?}"
+        !built.env.contains_key("HOOK_FILE"),
+        "the file's original is gone: {built:?}"
     );
     // THE DELTAS SO FAR STAND (ruled: the bequest is never cut): the
     // delta an earlier hook bequeathed arrives whole whatever this
@@ -708,8 +721,11 @@ fn the_hook_s_own_list_cuts_its_env_at_the_build_s_end() {
         "the unlisted context var stands"
     );
 
-    // ABSENT IS YESTERDAY'S MAP: the same hook without the list.
-    let bare = make_hook("/bin/echo", &[]);
+    // ABSENT IS YESTERDAY'S MAP: the same hook with the same own
+    // layers, the list gone.
+    let mut bare = make_hook("/bin/echo", &[]);
+    bare.env = crate::config::EnvMap::from([("HOOK_MARK", "found")]);
+    bare.env_files = vec![crate::config::EnvFile::Path(dir.join("hook.env"))];
     bare_env_assertions(
         &build_hook(
             &HookFacts {
@@ -725,6 +741,7 @@ fn the_hook_s_own_list_cuts_its_env_at_the_build_s_end() {
         )
         .expect("the hook builds"),
     );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
 /// The bare hook's map keeps every original name — the no-list law's
@@ -733,7 +750,9 @@ fn bare_env_assertions(built: &BuiltHook) {
     assert!(
         built.env.contains_key("HOOK_DELTA")
             && built.env.contains_key("OTHER_BASE")
-            && built.env.contains_key("PWD"),
+            && built.env.contains_key("PWD")
+            && built.env.contains_key("HOOK_FILE")
+            && built.env.contains_key("HOOK_MARK"),
         "no list, no cut: {built:?}"
     );
 }
