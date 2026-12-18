@@ -138,6 +138,23 @@ pub struct EnvLayers {
     /// `env_files` law).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preset_env_filters: Option<crate::config::EnvFilters>,
+    /// THE CUT (135) at process level — the config's
+    /// `strip_env_prefixes` list, literal prefixes, nothing compiled.
+    /// Rides BOTH shapes: every preset's instruction carries the
+    /// process-level list. THE ORDER: the cut rides right behind the
+    /// gate — the gate reads the ORIGINAL name — and before the
+    /// bequest and the secrets, which ride past it uncut (the
+    /// bequeathed names stand). A delivery-gate fact only — the plan,
+    /// every field's expansion and the watcher read the whole env
+    /// under the ORIGINAL names.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub process_strip_env_prefixes: Vec<String>,
+    /// The cut at preset level — THIS preset's own list; the union
+    /// with the process-level list governs (a prefix either names is
+    /// cut). The implicit `default`'s slot is empty (the `env_files`
+    /// law).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub preset_strip_env_prefixes: Vec<String>,
 }
 
 /// A secret reference: the keychain name to load and the env var to
@@ -298,6 +315,19 @@ pub struct HookScript {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::config::schema_env_filters")]
     pub env_filters: Option<crate::config::EnvFilters>,
+    /// THIS hook's own cut (135) — the process-level list's law
+    /// verbatim (literal prefixes, the longest of several matches,
+    /// the remainder never re-tested, a cut leaving nothing leaving
+    /// the name standing), ITS OWN LIST: the process's never reaches
+    /// a hook. The cut rides at the hook's build end, right behind
+    /// its gate — the gate reading the ORIGINAL name — and before
+    /// the bequest diff: the hook is diffed against the env it was
+    /// SENT under the CUT names, so a hook echoing its own cut env
+    /// bequeaths nothing, while what a hook bequeaths is never cut
+    /// (the walk's deltas stand). A hook's list edit is a config
+    /// SYNC, never a restart.
+    #[serde(default)]
+    pub strip_env_prefixes: Vec<String>,
 }
 
 /// The hook script's raw YAML face: every key optional-flagged so the
@@ -333,6 +363,8 @@ struct HookScriptRaw {
     secrets: Vec<SecretRef>,
     #[serde(default)]
     env_filters: Option<crate::config::EnvFilters>,
+    #[serde(default)]
+    strip_env_prefixes: Vec<String>,
 }
 
 impl<'de> Deserialize<'de> for HookScript {
@@ -379,6 +411,7 @@ impl<'de> Deserialize<'de> for HookScript {
             failure_mode: raw.failure_mode,
             secrets: raw.secrets,
             env_filters: raw.env_filters,
+            strip_env_prefixes: raw.strip_env_prefixes,
         })
     }
 }
@@ -498,6 +531,12 @@ pub struct LifecycleHook {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::config::schema_env_filters")]
     pub env_filters: Option<crate::config::EnvFilters>,
+    /// THIS hook's own cut — the [`HookScript`] list's law verbatim,
+    /// ITS OWN LIST (the process's never reaches a hook); the cut
+    /// rides at the hook's build end right behind its gate, the
+    /// deltas so far standing (the bequest is never cut).
+    #[serde(default)]
+    pub strip_env_prefixes: Vec<String>,
 }
 
 /// The RAW watchs layers an instruction carries — file paths AS

@@ -27,6 +27,7 @@ use crate::error::spawn::SpawnError;
 mod env_files;
 mod filters;
 mod law;
+mod strip;
 
 const NAME: &str = "testling";
 
@@ -54,6 +55,8 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
             preset_env: Default::default(),
             process_env_filters: None,
             preset_env_filters: None,
+            process_strip_env_prefixes: Vec::new(),
+            preset_strip_env_prefixes: Vec::new(),
         },
         depends_on: Vec::new(),
         deferred: false,

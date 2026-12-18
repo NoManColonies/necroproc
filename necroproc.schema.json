@@ -773,6 +773,14 @@
           "$ref": "#/$defs/StdoutPipe",
           "default": "screen"
         },
+        "strip_env_prefixes": {
+          "description": "THIS hook's own cut (135) — the process-level list's law\nverbatim (literal prefixes, the longest of several matches,\nthe remainder never re-tested, a cut leaving nothing leaving\nthe name standing), ITS OWN LIST: the process's never reaches\na hook. The cut rides at the hook's build end, right behind\nits gate — the gate reading the ORIGINAL name — and before\nthe bequest diff: the hook is diffed against the env it was\nSENT under the CUT names, so a hook echoing its own cut env\nbequeaths nothing, while what a hook bequeaths is never cut\n(the walk's deltas stand). A hook's list edit is a config\nSYNC, never a restart.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "timeout": {
           "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: pre-spawn crashes\nthe raise as `pre_spawn_failed`; postmortem warns and continues.\nAbsent: the hook is unbounded — for pre-spawn, the kill of a\ndying process is the manual escape hatch (a postmortem walk is\nnever aborted mid-hook; its `timeout` is the only bound).",
           "anyOf": [
@@ -858,6 +866,14 @@
           "default": [],
           "items": {
             "$ref": "#/$defs/SecretRef"
+          }
+        },
+        "strip_env_prefixes": {
+          "description": "THIS hook's own cut — the [`HookScript`] list's law verbatim,\nITS OWN LIST (the process's never reaches a hook); the cut\nrides at the hook's build end right behind its gate, the\ndeltas so far standing (the bequest is never cut).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
           }
         },
         "timeout": {
@@ -1895,6 +1911,14 @@
           ],
           "default": null
         },
+        "strip_env_prefixes": {
+          "description": "THIS preset's own cut — the process-level list's law verbatim\n(literal prefixes, the cut riding right behind the gate with\nthe gate reading the ORIGINAL name, the bequest and the\nsecrets riding past it, the longest of several matches, the\nremainder never re-tested, a cut leaving nothing leaving the\nname standing, the cut winning a colliding name silently, a\ndelivery fact never an expansion one), ITS OWN LIST beside the\nprocess's: THE UNION governs — a prefix either names is cut,\nan empty at both layers cutting nothing. Editing it is an\nexecution change for the attempt running THIS preset (in\nplace, the `config-apply` banner); another preset's raise\ncarries its own.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "summary": {
           "description": "THIS preset's one-line summary — the describe surface's short\nanswer for this variant. Prose rides verbatim: the config\nauthor's words, no escaping, no length law. Absent: the variant\nspeaks through its launcher alone.",
           "type": [
@@ -2160,6 +2184,14 @@
             }
           ],
           "default": null
+        },
+        "strip_env_prefixes": {
+          "description": "THE CUT (135): a list of literal prefixes a delivered name\nsheds — a name BEGINNING with a listed prefix is delivered as\nthe REMAINDER, cut once (several listed prefixes matching one\nname: the longest; the list's order never matters), the\nremainder never re-tested, a cut leaving nothing leaving the\nname standing. THE ORDER: the cut rides right behind the\n`env_filters` gate — the gate reads the ORIGINAL name — and\nbefore the bequest and the secrets, which ride past it (the\nbequeathed names stand, a secret's env name stands, a born\nname of some remainder is overwritten — the cut wins,\nsilently). Absent and `[]` are ONE fact — no cut. THE UNION\nwith the preset-level list governs (a prefix either names is\ncut). The cut is a DELIVERY fact, never an expansion one: the\nplan, every field's expansion and the watcher read the whole\nenv under the ORIGINAL names (`$APP_X` in `cmd` resolves as\nwritten). The list sees the PREFIXED names (an `env_files`\nentry's `prefix` renames at load; this cut decides at\ndelivery). Editing it is an execution change: the running\nattempt restarts in place.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "summary": {
           "description": "The process's one-line summary — the describe surface's short\nanswer to \"what is this?\". Prose rides verbatim: the config\nauthor's words, no escaping, no length law. THE IMPLICIT-DEFAULT\nSHORTHAND: without explicit `presets` this IS the implicit\n`default` preset's summary; beside explicit `presets` the field\nis the same shorthand conflict every preset-owned field speaks.",

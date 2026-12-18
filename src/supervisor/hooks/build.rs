@@ -38,7 +38,7 @@ use crate::supervisor::spawn::load_env_layer;
 
 /// The launcher fields every hook struct shares — the build law's one
 /// input set (`cmd`, `args`, `cwd`, `env_files`, `env`, `timeout`,
-/// `env_filters`).
+/// `env_filters`, `strip_env_prefixes`).
 /// [`HookScript`] speaks it with the stdout voices on top;
 /// [`LifecycleHook`] speaks it bare (the book-end walks — plain
 /// scripts only). The build reads exactly these, so one generic body
@@ -59,6 +59,10 @@ pub(super) trait HookFields {
     /// never reaching here, the hook's own `env` map riding past it
     /// (the gate sits between the files and the map).
     fn env_filters(&self) -> Option<&crate::config::EnvFilters>;
+    /// The hook's own cut (135) — the literal prefixes, ITS OWN
+    /// LIST; the build cuts at its end right behind the gate, the
+    /// deltas so far standing (the bequest is never cut).
+    fn strip_env_prefixes(&self) -> &[String];
 }
 
 impl HookFields for HookScript {
@@ -86,6 +90,9 @@ impl HookFields for HookScript {
     fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
         self.env_filters.as_ref()
     }
+    fn strip_env_prefixes(&self) -> &[String] {
+        &self.strip_env_prefixes
+    }
 }
 
 impl HookFields for LifecycleHook {
@@ -112,6 +119,9 @@ impl HookFields for LifecycleHook {
     }
     fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
         self.env_filters.as_ref()
+    }
+    fn strip_env_prefixes(&self) -> &[String] {
+        &self.strip_env_prefixes
     }
 }
 
@@ -256,6 +266,17 @@ pub(super) fn build_hook<H: HookFields>(
         let declared: Vec<&String> = hook.env().iter().map(|(key, _)| key).collect();
         env.retain(|name, _| filters.admits(name) || declared.contains(&name));
     }
+
+    // THE CUT (135), THE HOOK'S OWN: right behind the gate — the
+    // deltas so far stand (the bequest is never cut — ruled), every
+    // other name sheds the longest listed prefix from THIS hook's own
+    // list, once; the gate read the ORIGINAL name. The cut lands
+    // BEFORE `BuiltHook`, so the bequest diff reads the env SENT
+    // under the cut names — a hook echoing its own cut env bequeaths
+    // nothing, while what a hook bequeaths is never cut (the walk's
+    // deltas stand). The hook's secrets land after (never cut).
+    let standing: Vec<String> = deltas.keys().cloned().collect();
+    crate::config::strip_delivered_env(&mut env, &standing, hook.strip_env_prefixes(), &[]);
 
     Ok(BuiltHook {
         cmd: expand_field("cmd", hook.cmd(), &agg)?,

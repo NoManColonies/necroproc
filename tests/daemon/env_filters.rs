@@ -58,9 +58,12 @@ fn the_maps_ride_past_the_list_and_the_files_do_not() {
 
     // THE MAP STANDS WHOLE: the named family delivered — and the
     // excluded map name with it, the map riding past the gate. THE
-    // PRESENCE JUDGES SPEAK NO LEADING NEWLINE: a name may be the
-    // block's first line, the separator's reset code gluing to it.
-    let dump = wait_for_dump(&socket, "filtered", "KEEP_ONE=first");
+    // PRESENCE JUDGES SPEAK NO LEADING NEWLINE (a name may be the
+    // block's first line, the separator's reset code gluing to it),
+    // AND THE WAIT MARKER IS THE LAST-SORTING JUDGED LINE: a block's
+    // lines arrive in key order, so waiting on the last one the
+    // judge reads puts every judge's line on the glass.
+    let dump = wait_for_dump(&socket, "filtered", "MAP_STRAY=map-kept");
     assert!(
         dump.contains("MAP_STRAY=map-kept"),
         "the declared map rides past the list: {dump}"
@@ -159,18 +162,20 @@ fn a_hooks_own_list_filters_its_env_alone() {
     // THE HOOK'S LINE: its named name arrived, the process's stray
     // did not, and ITS OWN map's gift arrived whatever the list said
     // — the hook's list governed its env alone, its own map riding
-    // past it. THE PROCESS'S OWN BLOCK IS THE WAIT MARKER: the
-    // hook's line lands before the child's env prints, so the judge
-    // waits on the child's env — speaking no leading newline (the
-    // block's first env line glues to the separator's reset code).
-    let dump = wait_for_dump(&socket, "hooked", "HOOK_MARK=found");
+    // past it. THE PROCESS'S OWN BLOCK IS THE WAIT MARKER, AND ITS
+    // LAST-SORTING JUDGED LINE THE NEEDLE: the hook's line lands
+    // before the child's env prints, and a block's lines arrive in
+    // key order — waiting on the last one the judge reads makes
+    // every judge's line already on the glass (a chunk boundary
+    // between them is then impossible).
+    let dump = wait_for_dump(&socket, "hooked", "STRAY=stray");
     assert!(
         dump.contains("hook_sees=found stray=none own=hook-map"),
         "the hook read its named name and its own map alone: {dump}"
     );
     // THE PROCESS READS BOTH: the hook's gate never reached it.
     assert!(
-        dump.contains("STRAY=stray"),
+        dump.contains("HOOK_MARK=found"),
         "the process's env is unfiltered: {dump}"
     );
 
@@ -205,8 +210,10 @@ fn a_bequeathed_name_the_list_excludes_arrives() {
     wait_for_process(&socket, "bequeathed", |p| p["state"] == "alive");
 
     // THE GIFT ARRIVES: the excluded name stands — the bequest rode
-    // past the gate. The unnamed layer name did not.
-    let dump = wait_for_dump(&socket, "bequeathed", "GIFT=bequeathed");
+    // past the gate. The unnamed layer name did not. THE WAIT
+    // MARKER IS THE LAST-SORTING JUDGED LINE (the block's lines
+    // arrive in key order — every judge's line then on the glass).
+    let dump = wait_for_dump(&socket, "bequeathed", "KEEP_ONE=first");
     assert!(
         dump.contains("KEEP_ONE=first"),
         "the named name stands beside the gift: {dump}"

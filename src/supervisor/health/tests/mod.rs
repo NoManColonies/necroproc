@@ -41,6 +41,8 @@ fn metadata() -> Arc<ProcessMetadata> {
                 preset_env: Default::default(),
                 process_env_filters: None,
                 preset_env_filters: None,
+                process_strip_env_prefixes: Vec::new(),
+                preset_strip_env_prefixes: Vec::new(),
             },
             watchs: crate::entity::WatchLayers::default(),
             depends_on: Vec::new(),

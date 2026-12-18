@@ -30,6 +30,7 @@ mod catalog;
 mod cyclic;
 mod deferred;
 mod pin;
+mod raise_tokens;
 mod restart;
 mod seats;
 mod snapshot;

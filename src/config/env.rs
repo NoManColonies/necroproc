@@ -409,6 +409,79 @@ pub fn schema_env_filters(_gen: &mut SchemaGenerator) -> Schema {
     }))
     .expect("the env filters leaf is a literal schema")
 }
+
+/// THE CUT (135) — one name's rename at delivery: the LONGEST listed
+/// prefix the name BEGINS with comes off, once (ruled: several listed
+/// prefixes matching one name — the longest; the list's order never
+/// matters and no entry is shadowed). The remainder is NEVER
+/// re-tested — a remainder that still begins with a listed prefix
+/// stands cut once. A cut leaving NOTHING (the name is the prefix)
+/// leaves the name standing (ruled); an empty entry matches every
+/// name and removes nothing — a no-op by construction. A LITERAL
+/// cut: the std's own `str` work, no regex, nothing compiles.
+pub fn cut_env_prefix<'a>(name: &'a str, prefixes: &[&str]) -> &'a str {
+    let mut best = 0usize;
+    for prefix in prefixes {
+        if prefix.len() > best && name.starts_with(prefix) {
+            best = prefix.len();
+        }
+    }
+    if best == 0 || best >= name.len() {
+        name
+    } else {
+        &name[best..]
+    }
+}
+
+/// THE CUT AT DELIVERY (135): the map rebuilt — a name the STANDING
+/// set holds (the bequeathed at the raise's seat, the deltas so far
+/// at a hook's) is delivered as is, the bequest never cut (ruled);
+/// every other name takes [`cut_env_prefix`] against the process and
+/// preset lists as ONE set (a prefix either names is cut; an empty
+/// set at both is NO CUT — the map byte-for-byte). THE REBUILD IS
+/// TWO PASSES: the uncut pairs land first, the cut pairs over them —
+/// THE CUT WINS a born name of its remainder, silently (ruled),
+/// whatever the key order; within the cut pass the pairs land in key
+/// order, so of two cut names landing on one remainder the LATER
+/// wins. A DELIVERY fact, never an expansion one — the plan, every
+/// field's expansion and the watcher read the whole env under the
+/// ORIGINAL names.
+pub fn strip_delivered_env(
+    env: &mut BTreeMap<String, String>,
+    standing: &[String],
+    process: &[String],
+    preset: &[String],
+) {
+    if process.is_empty() && preset.is_empty() {
+        return;
+    }
+    let prefixes: Vec<&str> = process
+        .iter()
+        .chain(preset.iter())
+        .map(String::as_str)
+        .collect();
+    let taken = std::mem::take(env);
+    // THE REBUILD: the uncut pairs land first, the cut pairs over
+    // them — THE CUT WINS a born name of its remainder, whatever the
+    // key order; within the cut pass the pairs land in key order, so
+    // of two cut names landing on one remainder the LATER wins.
+    let mut cut_pairs = Vec::new();
+    for (name, value) in taken {
+        if standing.contains(&name) {
+            env.insert(name, value);
+            continue;
+        }
+        let cut = cut_env_prefix(&name, &prefixes);
+        if cut.len() == name.len() {
+            env.insert(name, value);
+        } else {
+            cut_pairs.push((cut.to_string(), value));
+        }
+    }
+    for (name, value) in cut_pairs {
+        env.insert(name, value);
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParsedEnvLayers {
     /// The process `env_files` list, parsed and merged in order

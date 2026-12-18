@@ -145,9 +145,9 @@ plus the split key:
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_files`, `env_filters`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
+  `args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and
-  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_filters`/
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_filters`/`strip_env_prefixes`/
   `watchs`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
   The top-level `env_files` is EVERY process's (122, rule 4 fallen):
   beside explicit `presets` the list rides each preset's instruction —
@@ -158,7 +158,8 @@ plus the split key:
   top-level `env_filters` rides the same law (the env layers'
   exemption): legal beside explicit `presets`, every preset's
   instruction carries it — THE UNION with the preset's own list
-  governs.
+  governs. The top-level `strip_env_prefixes` rides the same law —
+  THE UNION with the preset's own list governs there too.
   A `cwd` (the process's, or a preset's own) may ride the tilde —
   written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
   `cwd` at all) it expands against the home directory, with `$HOME`
@@ -221,6 +222,11 @@ plus the split key:
   files and the map), the process's maps riding its base staying
   under the list; the gate rides at the build's end, so the hook is
   diffed against the env it was SENT),
+  `strip_env_prefixes` (THIS hook's own cut — the process-level law
+  verbatim, ITS OWN LIST: the process's never reaches a hook; the
+  cut rides at the build's end right behind the gate, the deltas so
+  far standing — the bequest is never cut — and the diff reads the
+  env SENT under the cut names),
   `env_files` (the list loads in order, its layers shaping the hook's
   execution only; each entry a path or a `{path, optional, prefix}` table —
   `optional: true` excuses a file that does not exist, nothing else;
@@ -300,7 +306,15 @@ plus the split key:
     names STAND whatever the list says, AND SO DO THE `env` MAPS'
     OWN NAMES — the gate sits between the files and the maps, the
     declared maps riding past it; a process-level list
-    unions with the preset's own) -> THE SECRETS' STROKE (the declared
+    unions with the preset's own) -> THE CUT (the declared
+    `strip_env_prefixes` rename the map's names ON THE WAY OUT — a
+    name beginning with a listed prefix delivers as the REMAINDER,
+    cut once (several matching prefixes: the longest), the remainder
+    never re-tested, a cut leaving nothing leaving the name
+    standing; ABSENT AND `[]` ARE ONE FACT — no cut; the bequeathed
+    names STAND uncut, and a cut WINS a born name of its remainder,
+    silently; the process-level list unions with the preset's own;
+    the gate above read the ORIGINAL name) -> THE SECRETS' STROKE (the declared
     `secrets` read fresh from the keychain — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
     duplicate silently, is never an expansion base (a field naming its
@@ -318,7 +332,8 @@ plus the split key:
     load, as always) -> the preset's `env` map ->
     the preset's `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE
     (the union of the process-level list and THIS preset's own, the
-    shorthand's law) -> THE SECRETS' STROKE
+    shorthand's law) -> THE CUT (the union of the process-level list
+    and THIS preset's own, the shorthand's law) -> THE SECRETS' STROKE
     (THIS preset's list, the shorthand's law — isolated at the
     preset's site; the process-level shorthand list never merges
     into it).
@@ -336,9 +351,14 @@ plus the split key:
     the list — the process's maps riding its base stay under it; a
     hook under a list loses
     `NECROPROC_*` unless it names them, its `args` still having
-    expanded against the whole agg) — the hook is diffed against the
-    env it was SENT, so only names its list allowed can be
-    bequeathed; a
+    expanded against the whole agg) and THIS hook's own
+    `strip_env_prefixes` rename the retained env (ITS OWN LIST — the
+    deltas so far standing, the bequest never cut; the gate read the
+    ORIGINAL name) — the hook is diffed against the
+    env it was SENT under the cut names, so only names its list
+    allowed can be
+    bequeathed, and a hook echoing its own cut env bequeaths
+    nothing; a
     birth-walk hook's own `secrets` join at ITS spawn — the last
     pairs the hook is given, read fresh from the keychain (a read
     failure is the hook's spawn-failure shape, the secret named).
@@ -421,6 +441,23 @@ plus the split key:
   delivery). Editing a process-level or a running preset's list is
   an execution change — the attempt restarts in place; a hook's own
   list is a config sync.
+  `strip_env_prefixes` is THE CUT: a list of literal prefixes a
+  delivered name sheds — a name BEGINNING with a listed prefix is
+  delivered as the REMAINDER, cut once (several listed prefixes
+  matching one name: the longest; the list's order never matters),
+  the remainder never re-tested, a cut leaving nothing leaving the
+  name standing. ABSENT AND `[]` ARE ONE FACT — no cut. THE ORDER:
+  the cut rides right behind the `env_filters` gate — the gate reads
+  the ORIGINAL name — and before the bequest and the secrets (the
+  bequeathed names STAND uncut, a secret's env name stands, and a
+  cut WINS a born name of its remainder, silently). The cut is a
+  DELIVERY fact, never an expansion one: the plan, every field's
+  expansion and the watcher read the whole env under the ORIGINAL
+  names — `$APP_X` in `cmd` resolves as written. The list sees the
+  PREFIXED names (the `env_files` `prefix` renames at load; the cut
+  decides at delivery). Editing a process-level or a running
+  preset's list is an execution change — the attempt restarts in
+  place; a hook's own list is a config sync.
 - `categories` — the file's own category registry, a list of names in
   declaration order: the grouping vocabulary its processes may join
   (bulk actions select by it). Each process may also carry a
@@ -485,7 +522,7 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_files`, `env_filters`, `secrets`) in the running preset restarts it
+`args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `secrets`) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace

@@ -436,3 +436,30 @@ fn two_compiles_of_one_pattern_are_one_list_and_clone_carries_the_set() {
     let other: EnvFilters = yaml_serde::from_str("[APP_.*]").expect("parses");
     assert_ne!(a, other, "the written patterns are the equality");
 }
+
+/// THE CUT'S OWN PINS (135) — the pure rename at delivery:
+/// `cut_env_prefix` over one name.
+
+#[test]
+fn the_longest_listed_prefix_comes_off_once() {
+    // THE LONGEST of several matching the beginning — the list's
+    // order never matters, no entry shadowed.
+    assert_eq!(cut_env_prefix("APP_ONE", &["A", "APP_"]), "ONE");
+    assert_eq!(cut_env_prefix("APP_ONE", &["APP_", "A"]), "ONE");
+    // THE REMAINDER IS NEVER RE-TESTED: `ABAB` cut once by `AB`
+    // arrives `AB`, whatever the remainder still begins with.
+    assert_eq!(cut_env_prefix("ABAB", &["AB", "B"]), "AB");
+    // AN UNLISTED NAME STANDS.
+    assert_eq!(cut_env_prefix("OTHER", &["APP_"]), "OTHER");
+}
+
+#[test]
+fn a_cut_leaving_nothing_leaves_the_name_standing() {
+    // The name IS the prefix — the empty remainder is no rename.
+    assert_eq!(cut_env_prefix("APP_", &["APP_"]), "APP_");
+    // AN EMPTY ENTRY matches every name and removes nothing.
+    assert_eq!(cut_env_prefix("APP_ONE", &[""]), "APP_ONE");
+    assert_eq!(cut_env_prefix("APP_ONE", &["", "APP_"]), "ONE");
+    // AN EMPTY LIST AT ALL cuts nothing.
+    assert_eq!(cut_env_prefix("APP_ONE", &[]), "APP_ONE");
+}

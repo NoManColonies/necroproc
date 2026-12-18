@@ -196,11 +196,14 @@ fn a_pre_spawn_hook_sees_its_own_secret_and_never_the_processs() {
     let _ = post_json(&socket, "/pin", r#"{"names":["isolated"]}"#);
     wait_for_process(&socket, "isolated", |p| p["state"] == "alive");
 
-    let dump = wait_for_dump(&socket, "isolated", "hook_sees=hush-hook");
+    let dump = wait_for_dump(&socket, "isolated", "PROC_SECRET=loud-proc");
     // THE HOOK'S LINE, exact: its own value arrived, and where the
     // process's env var stands the hook sees the LITERAL — the
     // process's env layer is the hook's base (the standing env law),
-    // the SECRET's value is what never reaches it.
+    // the SECRET's value is what never reaches it. THE CHILD'S OWN
+    // LINE IS THE WAIT MARKER: the hook's line lands before the
+    // child's env block prints, so waiting on the block's line makes
+    // every judge's line already on the glass.
     assert!(
         dump.contains("hook_sees=hush-hook proc_sees=fallback"),
         "the hook's line speaks the isolation: {dump}"

@@ -22,6 +22,8 @@ fn layers(
         preset_env: Default::default(),
         process_env_filters: process,
         preset_env_filters: preset,
+        process_strip_env_prefixes: Vec::new(),
+        preset_strip_env_prefixes: Vec::new(),
     }
 }
 

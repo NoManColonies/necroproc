@@ -2,9 +2,10 @@
 //! comments on the DTOs become schema descriptions in the emitted JSON
 //! Schema, so they are written for config authors, not for this codebase.
 //! Submodules: `env` (process env resolution — the layers, the
-//! `env_filters` gate), `expand` (the inline `$VAR` resolver),
-//! `normalize` (validation + mapping → `entity::ProcessInstruction`),
-//! and `schema` (the emitted JSON Schema).
+//! `env_filters` gate, the `strip_env_prefixes` cut), `expand` (the
+//! inline `$VAR` resolver), `normalize` (validation + mapping →
+//! `entity::ProcessInstruction`), and `schema` (the emitted JSON
+//! Schema).
 
 mod compose;
 mod deprecate;
@@ -25,12 +26,14 @@ pub use env::EnvFileError;
 pub use env::EnvFilters;
 pub use env::EnvMap;
 pub use env::ParsedEnvLayers;
+pub use env::cut_env_prefix;
 pub(crate) use env::decode_value;
 pub use env::parse_env_file;
 pub use env::read_env_file;
 pub use env::resolve_env;
 pub use env::schema_env_filters;
 pub use env::schema_env_map;
+pub use env::strip_delivered_env;
 pub use expand::MissingVar;
 pub use expand::expand;
 pub use normalize::ResolvedConfig;
@@ -417,6 +420,27 @@ pub struct Process {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::config::schema_env_filters")]
     pub env_filters: Option<EnvFilters>,
+    /// THE CUT (135): a list of literal prefixes a delivered name
+    /// sheds — a name BEGINNING with a listed prefix is delivered as
+    /// the REMAINDER, cut once (several listed prefixes matching one
+    /// name: the longest; the list's order never matters), the
+    /// remainder never re-tested, a cut leaving nothing leaving the
+    /// name standing. THE ORDER: the cut rides right behind the
+    /// `env_filters` gate — the gate reads the ORIGINAL name — and
+    /// before the bequest and the secrets, which ride past it (the
+    /// bequeathed names stand, a secret's env name stands, a born
+    /// name of some remainder is overwritten — the cut wins,
+    /// silently). Absent and `[]` are ONE fact — no cut. THE UNION
+    /// with the preset-level list governs (a prefix either names is
+    /// cut). The cut is a DELIVERY fact, never an expansion one: the
+    /// plan, every field's expansion and the watcher read the whole
+    /// env under the ORIGINAL names (`$APP_X` in `cmd` resolves as
+    /// written). The list sees the PREFIXED names (an `env_files`
+    /// entry's `prefix` renames at load; this cut decides at
+    /// delivery). Editing it is an execution change: the running
+    /// attempt restarts in place.
+    #[serde(default)]
+    pub strip_env_prefixes: Vec<String>,
     /// File paths whose settled changes RESTART this process's running
     /// attempt in place — the dev loop's declaration ("watch my app's
     /// config; the app restarts when it changes"). A path that IS A
@@ -659,6 +683,20 @@ pub struct Preset {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::config::schema_env_filters")]
     pub env_filters: Option<EnvFilters>,
+    /// THIS preset's own cut — the process-level list's law verbatim
+    /// (literal prefixes, the cut riding right behind the gate with
+    /// the gate reading the ORIGINAL name, the bequest and the
+    /// secrets riding past it, the longest of several matches, the
+    /// remainder never re-tested, a cut leaving nothing leaving the
+    /// name standing, the cut winning a colliding name silently, a
+    /// delivery fact never an expansion one), ITS OWN LIST beside the
+    /// process's: THE UNION governs — a prefix either names is cut,
+    /// an empty at both layers cutting nothing. Editing it is an
+    /// execution change for the attempt running THIS preset (in
+    /// place, the `config-apply` banner); another preset's raise
+    /// carries its own.
+    #[serde(default)]
+    pub strip_env_prefixes: Vec<String>,
     /// THIS preset's watchs paths — they join the process-level
     /// `watchs` while THIS preset holds the selection (a preset swap
     /// re-targets the watcher; an unselected preset's list watches

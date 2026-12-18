@@ -817,32 +817,159 @@ processes:
     );
 }
 
-/// CONCURRENT BIRTH-CLAIM RETRACTION: two racing `request_raise` callers
-/// seat independent tokens; the first caller losing `claim_spawn` and
-/// calling `retract_raise` must never strip the winner's token before
-/// `take_raise_request`.
+/// THE APPLY'S CUT LAW (135): a `strip_env_prefixes` edit is an
+/// execution change — the running preset's own (or the process-level
+/// list, riding every preset's instruction) restarts the attempt in
+/// place; ANOTHER preset's edit is silent (its raise carries it); a
+/// strip-only swap between two bodies EXECUTES differently; absent
+/// and `[]` are ONE fact — the derived equality keeps the diff
+/// silent between them.
+#[tokio::test]
+async fn a_strip_edit_restarts_the_running_attempt_alone() {
+    let body_of = |yaml: &str, preset: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new(preset)))
+            .expect("the body")
+            .clone()
+    };
+    let stripped = |list: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        strip_env_prefixes: [{list}]
+      - name: prod
+        cmd: /usr/bin/true
+        strip_env_prefixes: [OTHER_]
+"
+        )
+    };
+    // The EDITED-ELSEWHERE shape: `dev`'s list identical, `prod`'s
+    // renamed — the silent arm's incoming config.
+    let stripped2 = |list: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        strip_env_prefixes: [{list}]
+      - name: prod
+        cmd: /usr/bin/true
+        strip_env_prefixes: [RENAMED_]
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&stripped("APP_")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    // THE RUNNING PRESET: `dev` holds the selection.
+    let from = body_of(&stripped("APP_"), "dev");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+
+    // THE RUNNING PRESET'S EDIT: the cut's list renamed — the diff
+    // restarts in place.
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&stripped("ONE_")),
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "the running preset's cut edit is an execution change"
+    );
+
+    // ANOTHER PRESET'S EDIT: `prod`'s list renamed while `dev` runs —
+    // the diff is silent (the swap carries it at prod's raise).
+    let grimoire = Arc::new(grimoire_from_yaml(&stripped("APP_")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    let from = body_of(&stripped("APP_"), "dev");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&stripped2("APP_")),
+        Duration::from_secs(1),
+    );
+    assert!(
+        diff.restarted.is_empty(),
+        "another preset's cut edit is silent: {:?}",
+        diff.restarted
+    );
+
+    // THE PIN'S CLOSURE: a strip-only swap between two bodies
+    // EXECUTES differently.
+    let to = body_of(&stripped("ONE_"), "dev");
+    assert!(
+        super::super::restart::bodies_differ(&from, &to),
+        "a strip-only swap is an execution change"
+    );
+
+    // ABSENT AND `[]` ARE ONE FACT: a body without the field and a
+    // body with the empty list are equal — the diff silent between
+    // them.
+    let bare = "
+processes:
+  - name: app
+    cmd: /usr/bin/true
+";
+    let emptied = "
+processes:
+  - name: app
+    cmd: /usr/bin/true
+    strip_env_prefixes: []
+";
+    let bare_body = body_of(bare, "default");
+    let empty_body = body_of(emptied, "default");
+    assert!(
+        !super::super::restart::bodies_differ(&bare_body, &empty_body),
+        "absent and `[]` are one fact — the diff silent"
+    );
+}
+
+/// THE PROCESS-LEVEL CUT RIDES EVERY PRESET: editing the
+/// process-level `strip_env_prefixes` (legal beside explicit presets
+/// — the env layers' exemption) is an execution change for the
+/// running preset, whatever it is.
 #[test]
-fn concurrent_request_raise_retraction_never_strips_a_rivals_token() {
-    let grimoire = grimoire_from_yaml(TWO_PROCESSES);
-    let name = ProcessName::new("postgres");
+fn a_process_level_strip_edit_restarts_the_running_preset() {
+    let stripped = |list: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    strip_env_prefixes: [{list}]
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+      - name: prod
+        cmd: /usr/bin/true
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&stripped("APP_")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    let from = resolved_from_yaml(&stripped("APP_"))
+        .processes
+        .get(&ProcessName::new("app"))
+        .and_then(|node| node.presets.get(&PresetName::new("prod")))
+        .expect("the body")
+        .clone();
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
 
-    let t1 = grimoire.request_raise(&name);
-    let t2 = grimoire.request_raise(&name);
-    // First claimant loses `claim_spawn` and retracts its own token.
-    grimoire.retract_raise(&name, &t1);
-    // Second claimant won — the drive MUST still see a seated license.
-    assert!(
-        grimoire.take_raise_request(&name),
-        "winner's birth token survives rival's retraction"
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&stripped("ONE_")),
+        Duration::from_secs(1),
     );
-    assert!(
-        !grimoire.take_raise_request(&name),
-        "take_raise_request consumes the slot once"
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "the process-level cut rides every preset — its edit restarts"
     );
-
-    // Retracting the sole claimant clears the slot cleanly.
-    let t3 = grimoire.request_raise(&name);
-    grimoire.retract_raise(&name, &t3);
-    assert!(!grimoire.take_raise_request(&name));
-    drop(t2);
 }

@@ -271,6 +271,8 @@ mod tests {
                 preset_env: Default::default(),
                 process_env_filters: None,
                 preset_env_filters: None,
+                process_strip_env_prefixes: Vec::new(),
+                preset_strip_env_prefixes: Vec::new(),
             },
             depends_on: depends_on
                 .iter()

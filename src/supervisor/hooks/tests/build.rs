@@ -642,3 +642,178 @@ fn the_gate_never_touches_the_hook_s_own_expansions() {
         "the delivered env is still gated: {built:?}"
     );
 }
+
+/// THE HOOK'S OWN CUT (135): the hook's `strip_env_prefixes` rebuild
+/// the hook's delivered env at the build's end, right behind its
+/// gate — every name beginning with a listed prefix arrives as the
+/// REMAINDER, once; unlisted names stand (`TERM`, `PWD`, the context
+/// vars among them); absent is yesterday's map byte-for-byte.
+#[test]
+fn the_hook_s_own_list_cuts_its_env_at_the_build_s_end() {
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.env = crate::config::EnvMap::from([("HOOK_MARK", "found")]);
+    hook.strip_env_prefixes = vec![String::from("HOOK_")];
+    let base = daemon(&[("STRAY", "dropped"), ("OTHER_BASE", "kept")]);
+    let mut deltas = BTreeMap::new();
+    deltas.insert("HOOK_DELTA".to_string(), "kept".to_string());
+
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &deltas,
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+
+    // THE LISTED FAMILY CUT: the hook's own map's `HOOK_MARK`
+    // arrives `MARK` — the cut rides behind the gate, the map's gift
+    // already standing.
+    assert_eq!(
+        built.env.get("MARK").map(String::as_str),
+        Some("found"),
+        "the listed name arrived cut: {built:?}"
+    );
+    assert!(
+        !built.env.contains_key("HOOK_MARK"),
+        "the original is gone: {built:?}"
+    );
+    // THE DELTAS SO FAR STAND (ruled: the bequest is never cut): the
+    // delta an earlier hook bequeathed arrives whole whatever this
+    // list says.
+    assert_eq!(
+        built.env.get("HOOK_DELTA").map(String::as_str),
+        Some("kept"),
+        "the bequeathed delta stood uncut: {built:?}"
+    );
+    // THE UNLISTED STAND: the base's names, the context vars, `PWD`.
+    assert_eq!(
+        built.env.get("OTHER_BASE").map(String::as_str),
+        Some("kept"),
+        "the unlisted base name stands"
+    );
+    assert_eq!(
+        built.env.get("PWD").map(String::as_str),
+        Some("/proc/cwd"),
+        "the unlisted `PWD` stands"
+    );
+    assert_eq!(
+        built.env.get("NECROPROC_PROCESS").map(String::as_str),
+        Some("hooked"),
+        "the unlisted context var stands"
+    );
+
+    // ABSENT IS YESTERDAY'S MAP: the same hook without the list.
+    let bare = make_hook("/bin/echo", &[]);
+    bare_env_assertions(
+        &build_hook(
+            &HookFacts {
+                name: &ProcessName::new("hooked"),
+                attempt: 1,
+                death_reason: None,
+            },
+            &bare,
+            &base,
+            &deltas,
+            Path::new("/tmp"),
+            Some(Path::new("/proc/cwd")),
+        )
+        .expect("the hook builds"),
+    );
+}
+
+/// The bare hook's map keeps every original name — the no-list law's
+/// assertions, shared by the strip pin above.
+fn bare_env_assertions(built: &BuiltHook) {
+    assert!(
+        built.env.contains_key("HOOK_DELTA")
+            && built.env.contains_key("OTHER_BASE")
+            && built.env.contains_key("PWD"),
+        "no list, no cut: {built:?}"
+    );
+}
+
+/// THE DELTAS SO FAR STAND AT THE HOOK'S CUT (ruled: the bequest is
+/// never cut): a delta an earlier hook bequeathed arrives whole
+/// whatever this hook's list says — the base's listed name beside it
+/// takes its cut.
+#[test]
+fn the_deltas_so_far_stand_at_the_hook_s_cut() {
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.strip_env_prefixes = vec![String::from("APP_")];
+    let base = daemon(&[("APP_BASE", "layered")]);
+    let mut deltas = BTreeMap::new();
+    deltas.insert("APP_DELTA".to_string(), "bequeathed".to_string());
+
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &deltas,
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+
+    assert_eq!(
+        built.env.get("APP_DELTA").map(String::as_str),
+        Some("bequeathed"),
+        "the bequeathed name stood uncut: {built:?}"
+    );
+    assert_eq!(
+        built.env.get("BASE").map(String::as_str),
+        Some("layered"),
+        "the base's listed name cut: {built:?}"
+    );
+    assert!(
+        !built.env.contains_key("APP_BASE"),
+        "the base's original is gone: {built:?}"
+    );
+}
+
+/// THE CUT NEVER TOUCHES THE HOOK'S OWN EXPANSIONS: a delivery fact,
+/// never an expansion one — a hook whose `args` reference a name its
+/// own list cuts still receives the expanded string, and the
+/// delivered env carries the remainder.
+#[test]
+fn the_cut_never_touches_the_hook_s_own_expansions() {
+    let mut hook = make_hook("/bin/echo", &["value=$APP_ONE"]);
+    hook.strip_env_prefixes = vec![String::from("APP_")];
+    let base = daemon(&[("APP_ONE", "from-base")]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &BTreeMap::new(),
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+    assert_eq!(
+        built.args,
+        vec![String::from("value=from-base")],
+        "the expansion read the ORIGINAL name — the cut never touched it"
+    );
+    assert_eq!(
+        built.env.get("ONE").map(String::as_str),
+        Some("from-base"),
+        "the delivered env carries the remainder: {built:?}"
+    );
+    assert!(
+        !built.env.contains_key("APP_ONE"),
+        "the original is gone: {built:?}"
+    );
+}

@@ -555,7 +555,7 @@ class gets its runtime action:
   when the arc moves.
 - **Kept**: the view syncs (the new config's vocabulary), then the
   classification runs — an execution change (`cmd`, `cwd`, `args`,
-  `env`, `env_files`, `env_filters`, `secrets`) in the selected-and-running preset RESTARTS
+  `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `secrets`) in the selected-and-running preset RESTARTS
   IN-PLACE (`spawn #N (config-apply)`, no death banner, no
   `LastDeath`; the screen persists, the tail stays, the pin survives);
   a vanished running preset re-derives BY ROLE (the pin default for a

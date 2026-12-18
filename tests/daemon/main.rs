@@ -57,6 +57,7 @@ mod shutdown;
 mod snapshots;
 mod stats;
 mod streams;
+mod strip_env_prefixes;
 mod summon;
 mod swarm;
 mod tree;

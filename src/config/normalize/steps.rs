@@ -163,6 +163,12 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // implicit preset's own slot is empty (the `env_files`
             // law).
             env_filters: None,
+            // The cut's shorthand rides the gate's law: the
+            // process-level list stays PROCESS-level (the
+            // instruction's `EnvLayers.process_strip_env_prefixes`
+            // slot alone) — the implicit preset's own slot is empty
+            // (the `env_files` law).
+            strip_env_prefixes: Vec::new(),
             depends_on: process.depends_on.clone(),
             deferred: process.deferred.unwrap_or(false),
             stop_timeout: process.stop_timeout,
@@ -376,6 +382,8 @@ fn build_instruction(
             preset_env: preset.env.clone(),
             process_env_filters: process.env_filters.clone(),
             preset_env_filters: preset.env_filters.clone(),
+            process_strip_env_prefixes: process.strip_env_prefixes.clone(),
+            preset_strip_env_prefixes: preset.strip_env_prefixes.clone(),
         },
         // The watchs layers ride AS WRITTEN (the config's vocabulary) —
         // no load-time existence check (watching is robustness, not
