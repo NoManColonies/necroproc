@@ -26,7 +26,7 @@ futures-core = "0.3"
 # math and formatting; necroproc writes no date logic of its own
 # (it replaces any hand-rolled civil-from-days formatter).
 jiff = "0.2"
-# The `secret` verbs' prompt face (131): the value typed twice on a
+# The `secret` verbs' prompt face (131): the value typed once on a
 # terminal — `password` is the feature; the overwrite's `Confirm`
 # rides the base crate. default-features off drops the `editor`
 # machinery we never touch.
@@ -36,6 +36,10 @@ dialoguer = { version = "0.12", default-features = false, features = ["password"
 # tables below and installs as the default at startup
 # (`secret::install_store`).
 keyring-core = "1.1.0"
+# The value's one buffer (131): `secret create`'s read — prompted or
+# piped — is a `Zeroizing` String, wiped at the verb's end on every
+# path. alloc alone: `Zeroizing` is the whole API we touch.
+zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
 # BroadcastStream: the canonical broadcast→Stream adapter (tokio's Receiver
 # exposes no polling API to hand-roll one). `sync` gates it.
 tokio-stream = { version = "0.1", features = ["sync"] }

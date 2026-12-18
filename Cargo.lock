@@ -1705,6 +1705,7 @@ dependencies = [
  "unicode-truncate",
  "unicode-width",
  "yaml_serde",
+ "zeroize",
 ]
 
 [[package]]

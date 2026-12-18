@@ -445,9 +445,10 @@ daemon-less: no daemon rises, no socket is touched, and the values
 never ride the wire.
 
 - `necroproc secret create NAME` stores a value. On a terminal it is
-  typed twice and never echoed; from a pipe the piped bytes are the
-  value (read to EOF, one trailing newline trimmed). An existing name
-  asks before overwriting on a terminal; a piped overwrite needs
+  typed once and never echoed, and the buffer that held it is wiped
+  when the command ends; from a pipe the piped bytes are the value
+  (read to EOF, one trailing newline trimmed). An existing name asks
+  before overwriting on a terminal; a piped overwrite needs
   `--force`.
 - `necroproc secret delete NAME` removes it — a missing name warns
   and exits clean.

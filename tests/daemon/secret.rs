@@ -71,7 +71,8 @@ fn the_pipe_path_creates_lists_and_deletes() {
     let help = run_secret(&overrides, &["secret", "create", "--help"], None);
     assert!(help.status.success(), "{}", stderr_of(&help));
     let stdout = stdout_of(&help);
-    assert!(stdout.contains("types it twice"), "{stdout}");
+    assert!(stdout.contains("types it once"), "{stdout}");
+    assert!(stdout.contains("wiped"), "{stdout}");
     assert!(stdout.contains("--force"), "{stdout}");
 
     let created = run_secret(

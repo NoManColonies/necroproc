@@ -2,14 +2,19 @@
 //! `create`, `delete`, `list`. DAEMON-LESS by ruling: no daemon
 //! rises, no socket is probed, no route exists — the store installs
 //! at the verb's head and the value never touches the wire. The
-//! value's two doors: stdin a terminal types it twice (dialoguer's
+//! value's two doors: stdin a terminal types it once (dialoguer's
 //! `Password`, the empty refused by the prompt itself); stdin a pipe
 //! IS the value (read to EOF, one trailing newline trimmed, the
 //! empty refused). dialoguer refuses a non-terminal itself
 //! (`NotConnected`) — the path is chosen on stdin's own TTY-ness,
-//! never assumed. The faces speak plain English, one line each,
-//! riding the emit law (a broken pipe is a quiet end); no theme
-//! resolves.
+//! never assumed. THE VALUE'S ONE BUFFER: both doors hand back a
+//! [`Zeroizing`] String — read in place, trimmed in place, never
+//! copied — and its drop wipes the bytes (spare capacity included)
+//! on every path, the created one and every refusal. The buffers of
+//! ours are the wipe's whole reach: the store keeps its own copy and
+//! the keychain keeps the value — that is a keychain's law, not
+//! ours. The faces speak plain English, one line each, riding the
+//! emit law (a broken pipe is a quiet end); no theme resolves.
 
 use std::io::IsTerminal;
 use std::io::Read;
@@ -18,6 +23,7 @@ use std::io::stdin;
 use dialoguer::Confirm;
 use dialoguer::Password;
 use snafu::prelude::*;
+use zeroize::Zeroizing;
 
 use super::emit;
 use crate::cli::style::Styles;
@@ -70,7 +76,7 @@ pub async fn create(name: String, force: bool) -> Result<(), Error> {
     } else {
         piped_value()?
     };
-    secret::set(&name, &value)?;
+    secret::set(&name, value.as_str())?;
     let mut out = anstream::stdout();
     emit(&mut out, format!("secret {name} created\n").as_bytes())
 }
@@ -120,13 +126,14 @@ fn check_name(name: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// The terminal door: the value typed twice, the mismatch named by
-/// the prompt, the empty refused by it.
-fn prompt_value(name: &str) -> Result<String, Error> {
+/// The terminal door: the value typed once, hidden — the empty
+/// refused by the prompt itself. The buffer comes back wrapped: the
+/// wipe is its drop.
+fn prompt_value(name: &str) -> Result<Zeroizing<String>, Error> {
     Password::new()
         .with_prompt(format!("a value for secret {name}"))
-        .with_confirmation("repeat it", "the two values differ")
         .interact()
+        .map(Zeroizing::new)
         .map_err(|error| {
             VerdictSnafu {
                 message: format!("could not read the secret: {error}"),
@@ -135,19 +142,23 @@ fn prompt_value(name: &str) -> Result<String, Error> {
         })
 }
 
-/// The pipe door: stdin to EOF, one trailing newline trimmed, the
-/// empty refused.
-fn piped_value() -> Result<String, Error> {
-    let mut raw = String::new();
+/// The pipe door: stdin to EOF, one trailing newline trimmed — IN
+/// PLACE, the trim's length cut off the buffer itself (a copy would
+/// leave the raw bytes behind, unwiped) — the empty refused. The
+/// buffer is wrapped BEFORE the read: even a failed read's partial
+/// bytes live inside the wipe.
+fn piped_value() -> Result<Zeroizing<String>, Error> {
+    let mut raw = Zeroizing::new(String::new());
     stdin().read_to_string(&mut raw).context(IoSnafu)?;
-    let value = trim_trailing_newline(&raw);
-    if value.is_empty() {
+    let trimmed = trim_trailing_newline(&raw).len();
+    raw.truncate(trimmed);
+    if raw.is_empty() {
         return Err(VerdictSnafu {
             message: "the piped secret is empty".to_owned(),
         }
         .build());
     }
-    Ok(value.to_owned())
+    Ok(raw)
 }
 
 /// The pipe's trim: exactly ONE trailing newline comes off — a

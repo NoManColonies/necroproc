@@ -213,7 +213,8 @@ enum ConfigCommand {
 #[derive(Debug, Subcommand)]
 enum SecretCommand {
     /// Store a value in the OS keychain under NAME: a terminal types
-    /// it twice, a pipe IS the value (read to EOF, one trailing
+    /// it once, hidden (the buffer that held it is wiped when the
+    /// command ends); a pipe IS the value (read to EOF, one trailing
     /// newline trimmed). An existing name asks first at a terminal;
     /// a piped overwrite needs --force
     Create {
@@ -439,9 +440,9 @@ mod tests {
 
     /// The secret family's help texts, pinned where the family
     /// lives: the abouts are the verbs' contract with a reader — the
-    /// doors (typed twice / piped), the warning-not-refusal, the
-    /// sorted list — with `--force` named as the piped overwrite's
-    /// answer.
+    /// doors (typed once / piped), the wipe-at-the-end, the
+    /// warning-not-refusal, the sorted list — with `--force` named
+    /// as the piped overwrite's answer.
     #[test]
     fn the_secret_family_speaks_its_help_texts() {
         let mut cli = Cli::command();
@@ -455,7 +456,8 @@ mod tests {
             .find_subcommand_mut("create")
             .expect("create is a family verb");
         let about = create.get_about().expect("create's about").to_string();
-        assert!(about.contains("types it twice"), "{about}");
+        assert!(about.contains("types it once"), "{about}");
+        assert!(about.contains("wiped"), "{about}");
         assert!(about.contains("--force"), "{about}");
         assert!(
             create
