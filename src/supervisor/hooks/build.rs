@@ -56,7 +56,8 @@ pub(super) trait HookFields {
     fn secrets(&self) -> &[crate::entity::SecretRef];
     /// The hook's own delivery gate (134) — compiled as the config
     /// read; the build retains against it at its end, the process's
-    /// never reaching here.
+    /// never reaching here, the hook's own `env` map riding past it
+    /// (the gate sits between the files and the map).
     fn env_filters(&self) -> Option<&crate::config::EnvFilters>;
 }
 
@@ -241,15 +242,19 @@ pub(super) fn build_hook<H: HookFields>(
     // the base, the deltas so far, the hook's own layers, the
     // context vars, the `PWD` last word — against THIS hook's
     // compiled set alone (the process's never reaches a hook;
-    // absent is everything, exactly yesterday's map). NO EXEMPT
-    // CLASS: a hook under a list loses `NECROPROC_*` unless it names
-    // them — its `args` still expanded against the whole agg above
-    // (the gate is a delivery fact, never an expansion one). The
-    // retain lands BEFORE `BuiltHook`, so the hook is diffed against
-    // the env it was SENT: only names this list allowed can be
-    // bequeathed.
+    // absent is everything, exactly yesterday's map). THE GATE SITS
+    // BETWEEN THE FILES AND THE MAP (ruled): the hook's OWN `env`
+    // map's names ride past its list — the process's maps (riding
+    // the base) stay under the list, as do the deltas so far, the
+    // context vars and `PWD`. A hook under a list still loses
+    // `NECROPROC_*` unless it names them — its `args` still expanded
+    // against the whole agg above (the gate is a delivery fact,
+    // never an expansion one). The retain lands BEFORE `BuiltHook`,
+    // so the hook is diffed against the env it was SENT: only names
+    // this list allowed — or its map declared — can be bequeathed.
     if let Some(filters) = hook.env_filters() {
-        env.retain(|name, _| filters.admits(name));
+        let declared: Vec<&String> = hook.env().iter().map(|(key, _)| key).collect();
+        env.retain(|name, _| filters.admits(name) || declared.contains(&name));
     }
 
     Ok(BuiltHook {

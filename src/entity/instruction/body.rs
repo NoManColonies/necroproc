@@ -123,9 +123,13 @@ pub struct EnvLayers {
     /// `env_filters` list, its patterns ALREADY COMPILED (the compile
     /// rides the DTO: done as the config read; nothing compiles at a
     /// delivery). Rides BOTH shapes: every preset's instruction
-    /// carries the process-level list. A delivery-gate fact only —
-    /// the plan, every field's expansion and the watcher read the
-    /// whole env.
+    /// carries the process-level list. THE GATE SITS BETWEEN THE
+    /// FILES AND THE MAPS (ruled): the `env` maps' own names — this
+    /// struct's `process_env` and `preset_env` — stand beside the
+    /// bequeathed names, never filtered; the inherited env, the
+    /// server layer and every FILE are under the list. A
+    /// delivery-gate fact only — the plan, every field's expansion
+    /// and the watcher read the whole env.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub process_env_filters: Option<crate::config::EnvFilters>,
     /// The gate at preset level — THIS preset's own list; the union
@@ -281,9 +285,13 @@ pub struct HookScript {
     /// THIS hook's own delivery gate — the process-level list's law
     /// verbatim (absent is everything, `[]` is nothing, the patterns
     /// compile as the config reads), ITS OWN LIST: the process's
-    /// never reaches a hook. The gate rides at the hook's build end —
+    /// never reaches a hook. THE GATE SITS BETWEEN THE FILES AND THE
+    /// MAP (ruled): the hook's own `env` map's names ride past its
+    /// list — the process's maps (riding the hook's base) stay under
+    /// it. The gate rides at the hook's build end —
     /// the hook is diffed against the env it was SENT, so only names
-    /// this list allowed can be bequeathed. A hook under a list loses
+    /// this list allowed (or its map declared) can be bequeathed. A
+    /// hook under a list loses
     /// `NECROPROC_*` unless it names them (its `args` still expand
     /// against them — the gate is a delivery fact, never an expansion
     /// one). A hook's list edit is a config SYNC, never a restart.
@@ -482,8 +490,10 @@ pub struct LifecycleHook {
     #[serde(default)]
     pub secrets: Vec<SecretRef>,
     /// THIS hook's own delivery gate — the [`HookScript`] list's law
-    /// verbatim, ITS OWN LIST (the process's never reaches a hook);
-    /// the gate rides at the hook's build end, so the walk sees the
+    /// verbatim, ITS OWN LIST (the process's never reaches a hook;
+    /// the hook's own `env` map rides past it — the gate sits between
+    /// the files and the map); the gate rides at the hook's build
+    /// end, so the walk sees the
     /// env this list allowed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "crate::config::schema_env_filters")]

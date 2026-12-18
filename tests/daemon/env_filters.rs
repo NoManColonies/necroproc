@@ -1,9 +1,11 @@
-//! The delivery gate, end to end (134): the filtered process carries
-//! the named alone, the empty list carries nothing, a hook's own
-//! list is its own, the bequeathed name and the secret ride past the
-//! gate, the apply's edit restarts in place under the re-compiled
-//! set (another preset's and a hook's are silent), and a broken
-//! pattern refuses the boot with the parse's own words.
+//! The delivery gate, end to end (134): the declared `env` maps ride
+//! past the list while the files and the inherited env stay under
+//! it, the empty list strips everything but the maps, a hook's own
+//! list (and its own map) is its own, the bequeathed name and the
+//! secret ride past the gate, the apply's edit restarts in place
+//! under the re-compiled set (another preset's and a hook's are
+//! silent), and a broken pattern refuses the boot with the parse's
+//! own words.
 
 use crate::common::keyring;
 use std::io::Write;
@@ -25,19 +27,23 @@ fn printer() -> String {
     )
 }
 
-/// THE GATE DELIVERS THE NAMED ALONE: a process whose list names one
-/// family carries that family — the inherited env, the chain's own
-/// names, the unnamed layer names all fall.
+/// THE MAPS RIDE PAST, THE FILES DO NOT: a process whose list names
+/// one family carries its whole declared `env` map — the excluded
+/// map name included (the gate sits between the files and the maps)
+/// — while the file-borne name, the chain's own names and the
+/// inherited env all fall.
 #[test]
-fn a_filtered_process_delivers_the_named_alone() {
+fn the_maps_ride_past_the_list_and_the_files_do_not() {
     let dir = temp_e2e_dir("necro134-filtered-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let body = printer();
+    std::fs::write(dir.join("gate.env"), "FILE_STRAY=file-dropped\n")
+        .expect("write the temp env file");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: filtered\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n      STRAY: dropped\n    env_filters: [KEEP_.*]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: filtered\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n      MAP_STRAY: map-kept\n    env_files:\n      - ./gate.env\n    env_filters: [KEEP_.*]\n",
             socket.display(),
             body
         ),
@@ -50,14 +56,21 @@ fn a_filtered_process_delivers_the_named_alone() {
     let _ = post_json(&socket, "/pin", r#"{"names":["filtered"]}"#);
     wait_for_process(&socket, "filtered", |p| p["state"] == "alive");
 
-    // THE NAMED STAND: the map's kept name delivered.
+    // THE MAP STANDS WHOLE: the named family delivered — and the
+    // excluded map name with it, the map riding past the gate. THE
+    // PRESENCE JUDGES SPEAK NO LEADING NEWLINE: a name may be the
+    // block's first line, the separator's reset code gluing to it.
     let dump = wait_for_dump(&socket, "filtered", "KEEP_ONE=first");
-    // THE UNNAMED FALL: the process's own stray, the chain's names,
-    // the inherited env — every one a name under the list.
     assert!(
-        !dump.contains("\nSTRAY=dropped"),
-        "the unnamed layer name fell: {dump}"
+        dump.contains("MAP_STRAY=map-kept"),
+        "the declared map rides past the list: {dump}"
     );
+    // THE FILE IS UNDER THE LIST: the file-borne stray fell.
+    assert!(
+        !dump.contains("\nFILE_STRAY="),
+        "the file-borne name fell: {dump}"
+    );
+    // THE CHAIN'S OWN NAMES AND THE INHERITED ENV: under the list.
     assert!(
         !dump.contains("\nPWD=") && !dump.contains("\nDAEMON_PWD="),
         "the chain's own names are under the list too: {dump}"
@@ -73,18 +86,22 @@ fn a_filtered_process_delivers_the_named_alone() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE EMPTY LIST IS NOTHING: `[]` admits no name — the child's env
-/// is bare (the gate is a delivery fact: the attempt still raises).
+/// THE EMPTY LIST STRIPS EVERYTHING BUT THE MAPS: `[]` admits no
+/// name — the file-borne and inherited env fall, the declared `env`
+/// map rides past the gate, and the attempt still raises (the gate
+/// is a delivery fact).
 #[test]
-fn an_empty_list_delivers_nothing() {
+fn an_empty_list_strips_everything_but_the_maps() {
     let dir = temp_e2e_dir("necro134-empty-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     let body = printer();
+    std::fs::write(dir.join("gate.env"), "FILE_STRAY=file-dropped\n")
+        .expect("write the temp env file");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bare\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_filters: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bare\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_files:\n      - ./gate.env\n    env_filters: []\n",
             socket.display(),
             body
         ),
@@ -97,12 +114,12 @@ fn an_empty_list_delivers_nothing() {
     let _ = post_json(&socket, "/pin", r#"{"names":["bare"]}"#);
     wait_for_process(&socket, "bare", |p| p["state"] == "alive");
 
-    // THE ATTEMPT STANDS, THE ENV IS BARE: the gate never touched the
-    // plan — the child runs — and nothing delivers.
-    let dump = wait_for_dump(&socket, "bare", "spawn #1");
+    // THE MAP RIDES: the declared name delivered despite `[]` — the
+    // gate sits between the files and the maps.
+    let dump = wait_for_dump(&socket, "bare", "KEEP_ONE=first");
     assert!(
-        !dump.contains("\nKEEP_ONE=first"),
-        "`[]` is nothing: {dump}"
+        !dump.contains("\nFILE_STRAY="),
+        "the file-borne name fell under `[]`: {dump}"
     );
     assert!(
         !dump.contains("\nHOME=") && !dump.contains("\nTERM="),
@@ -127,7 +144,7 @@ fn a_hooks_own_list_filters_its_env_alone() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      HOOK_MARK: found\n      STRAY: stray\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook_sees=$HOOK_MARK stray=${{STRAY:-none}}\"]\n        cwd: .\n        env_filters: [HOOK_.*]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      HOOK_MARK: found\n      STRAY: stray\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook_sees=$HOOK_MARK stray=${{STRAY:-none}} own=${{OWN_GIFT:-none}}\"]\n        cwd: .\n        env:\n          OWN_GIFT: hook-map\n        env_filters: [HOOK_.*]\n",
             socket.display()
         ),
     )
@@ -139,18 +156,21 @@ fn a_hooks_own_list_filters_its_env_alone() {
     let _ = post_json(&socket, "/pin", r#"{"names":["hooked"]}"#);
     wait_for_process(&socket, "hooked", |p| p["state"] == "alive");
 
-    // THE HOOK'S LINE: its named name arrived, the stray did not —
-    // the hook's list governed its env alone. THE PROCESS'S OWN
-    // BLOCK IS THE WAIT MARKER: the hook's line lands before the
-    // child's env prints, so the judge waits on the child's env.
-    let dump = wait_for_dump(&socket, "hooked", "\nHOOK_MARK=found");
+    // THE HOOK'S LINE: its named name arrived, the process's stray
+    // did not, and ITS OWN map's gift arrived whatever the list said
+    // — the hook's list governed its env alone, its own map riding
+    // past it. THE PROCESS'S OWN BLOCK IS THE WAIT MARKER: the
+    // hook's line lands before the child's env prints, so the judge
+    // waits on the child's env — speaking no leading newline (the
+    // block's first env line glues to the separator's reset code).
+    let dump = wait_for_dump(&socket, "hooked", "HOOK_MARK=found");
     assert!(
-        dump.contains("hook_sees=found stray=none"),
-        "the hook read its named name alone: {dump}"
+        dump.contains("hook_sees=found stray=none own=hook-map"),
+        "the hook read its named name and its own map alone: {dump}"
     );
     // THE PROCESS READS BOTH: the hook's gate never reached it.
     assert!(
-        dump.contains("\nSTRAY=stray"),
+        dump.contains("STRAY=stray"),
         "the process's env is unfiltered: {dump}"
     );
 
@@ -188,7 +208,7 @@ fn a_bequeathed_name_the_list_excludes_arrives() {
     // past the gate. The unnamed layer name did not.
     let dump = wait_for_dump(&socket, "bequeathed", "GIFT=bequeathed");
     assert!(
-        dump.contains("\nKEEP_ONE=first"),
+        dump.contains("KEEP_ONE=first"),
         "the named name stands beside the gift: {dump}"
     );
     assert!(
@@ -280,8 +300,9 @@ fn a_secret_the_list_excludes_arrives() {
 
 /// THE APPLY'S GATE LAW, end to end: editing the running body's list
 /// restarts IN PLACE under the `config-apply` banner — the fresh
-/// attempt delivers under the RE-COMPILED set, the old name gone
-/// from its block.
+/// attempt delivers under the RE-COMPILED set over the FILES while
+/// the declared map rides past it unchanged (the old file-borne name
+/// gone from its block, the map's name standing).
 #[test]
 fn an_apply_editing_the_filters_restarts_in_place() {
     let dir = temp_e2e_dir("necro134-apply-");
@@ -292,12 +313,14 @@ fn an_apply_editing_the_filters_restarts_in_place() {
         std::fs::write(
             &config_path,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: restarter\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      KEEP_ONE: first\n      NEXT_ONE: second\n    env_filters: [{pattern}]\n",
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: restarter\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      ALWAYS: map-held\n    env_files:\n      - ./gate.env\n    env_filters: [{pattern}]\n",
                 socket.display()
             ),
         )
         .expect("write the temp config");
     };
+    std::fs::write(dir.join("gate.env"), "KEEP_ONE=first\nNEXT_ONE=second\n")
+        .expect("write the temp env file");
     write_config("KEEP_.*");
 
     let mut command = spawn_daemon(&config_path, &[]);
@@ -320,7 +343,10 @@ fn an_apply_editing_the_filters_restarts_in_place() {
     });
 
     // THE SCREEN PERSISTS (the in-place law): the judge is the fresh
-    // attempt's block after the `config-apply` separator.
+    // attempt's block after the `config-apply` separator. The
+    // re-compiled set governs the FILES — the new name arrives, the
+    // old file-borne name falls — while the declared map rides past
+    // untouched.
     let dump = wait_for_dump(&socket, "restarter", "NEXT_ONE=second");
     let fresh = match dump.split_once("spawn #2 (config-apply)") {
         Some((_, after)) => after,
@@ -331,8 +357,12 @@ fn an_apply_editing_the_filters_restarts_in_place() {
         "the fresh attempt delivers under the re-compiled set: {fresh}"
     );
     assert!(
+        fresh.contains("ALWAYS=map-held"),
+        "the declared map rides past the re-compiled set too: {fresh}"
+    );
+    assert!(
         !fresh.contains("\nKEEP_ONE=first"),
-        "the old name fell from the fresh block: {fresh}"
+        "the old file-borne name fell from the fresh block: {fresh}"
     );
 
     let _ = post_json(&socket, "/shutdown", "");

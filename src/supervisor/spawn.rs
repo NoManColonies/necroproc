@@ -288,9 +288,9 @@ fn raise_inner(
         env.insert(String::from("TERM"), String::from("xterm-256color"));
     }
     // THE DELIVERY GATE (134): the final env map, THE LIST — the
-    // whole map (the layers, the bequeathed deltas' names standing,
-    // the `PWD` rewrite, the `TERM` default) against the two compiled
-    // sets.
+    // whole map against the two compiled sets; the bequeathed names
+    // AND the `env` maps' own names stand (the gate sits between the
+    // files and the maps — ruled), every other name under the list.
     filter_delivered_env(&mut env, &instruction.env, &bequeathed);
 
     // Clean-room: the layer stack IS the child env — daemon inherited env
@@ -900,12 +900,16 @@ fn resolve_attempt_env(
 /// both layers is NO GATE — the map stands byte-for-byte; either
 /// `Some` is the gate, a name delivered only when the WHOLE of it
 /// matches a pattern of EITHER list (the union, nothing compiling —
-/// the sets rode the DTO and their clones). The bequeathed names
-/// stand (the bequest bypasses the gate — ruled); every other name —
-/// the inherited env, the server layer, every file and map, `PWD`,
-/// `DAEMON_PWD`, the `TERM` default — is under the list (no exempt
-/// class). A DELIVERY GATE, NEVER AN EXPANSION FACT: this runs after
-/// the plan and every field expanded against the whole agg.
+/// the sets rode the DTO and their clones). THE GATE SITS BETWEEN
+/// THE FILES AND THE MAPS (ruled): the names the config's `env`
+/// maps declare — process-level and the preset's own alike — stand
+/// under the bypass beside the bequeathed ones (the maps' values
+/// already stand over the files in the merge, so the delivered
+/// winner is unchanged); every other name — the inherited env, the
+/// server layer, every FILE, `PWD`, `DAEMON_PWD`, the `TERM`
+/// default — is under the list. A DELIVERY GATE, NEVER AN EXPANSION
+/// FACT: this runs after the plan and every field expanded against
+/// the whole agg.
 fn filter_delivered_env(
     env: &mut BTreeMap<String, String>,
     layers: &crate::entity::EnvLayers,
@@ -914,8 +918,18 @@ fn filter_delivered_env(
     if layers.process_env_filters.is_none() && layers.preset_env_filters.is_none() {
         return;
     }
+    // THE DECLARED NAMES: the two `env` maps' keys, raw as the config
+    // wrote them — the plan's expanded maps share the keys (expansion
+    // touches values only).
+    let declared: Vec<&String> = layers
+        .process_env
+        .iter()
+        .map(|(key, _)| key)
+        .chain(layers.preset_env.iter().map(|(key, _)| key))
+        .collect();
     env.retain(|name, _| {
         bequeathed.contains(name)
+            || declared.contains(&name)
             || layers
                 .process_env_filters
                 .as_ref()

@@ -557,6 +557,59 @@ fn a_hooks_own_list_retains_its_env_at_the_build_s_end() {
     );
 }
 
+/// THE HOOK'S OWN MAP RIDES PAST ITS LIST (134, amended): a name the
+/// hook's `env` map declares arrives whatever the list says — while
+/// the base's names (the process's maps among them, riding the agg)
+/// stay under the list, and the deltas so far with them.
+#[test]
+fn the_hook_s_own_env_map_rides_past_its_list() {
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.env = crate::config::EnvMap::from([("OWN_GIFT", "hook-map")]);
+    hook.env_filters = yaml_serde::from_str("[HOOK_.*]").expect("the list parses");
+    let base = daemon(&[("STRAY", "dropped"), ("HOOK_BASE", "kept")]);
+    let mut deltas = BTreeMap::new();
+    deltas.insert("DELTA_STRAY".to_string(), "dropped".to_string());
+
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &deltas,
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+
+    // THE MAP'S GIFT ARRIVES: `OWN_GIFT` matches no pattern — the
+    // hook's own map declared it, the gate sits between the files
+    // and the map.
+    assert_eq!(
+        built.env.get("OWN_GIFT").map(String::as_str),
+        Some("hook-map"),
+        "the hook's own map rides past its list: {built:?}"
+    );
+    // THE BASE STAYS UNDER THE LIST: the admitted family stands, the
+    // unnamed base name and the unnamed delta fall.
+    assert_eq!(
+        built.env.get("HOOK_BASE").map(String::as_str),
+        Some("kept"),
+        "the base's named name stands"
+    );
+    assert!(
+        !built.env.contains_key("STRAY") && !built.env.contains_key("DELTA_STRAY"),
+        "the base and the deltas are still under the list: {built:?}"
+    );
+    // THE LAST WORD: `PWD` is under the list like any name.
+    assert!(
+        !built.env.contains_key("PWD"),
+        "an unnamed `PWD` falls with the rest: {built:?}"
+    );
+}
+
 /// THE ARGS STILL EXPAND AGAINST THE WHOLE AGG: the gate is a
 /// delivery fact, never an expansion one — a hook whose `args`
 /// reference a name its own list drops still receives the expanded

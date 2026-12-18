@@ -397,7 +397,11 @@ pub struct Process {
     /// any pattern reaches the child's env, every other dropped.
     /// ABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null):
     /// no gate, the map byte-for-byte what the layers resolved; `[]`
-    /// is a gate admitting nothing. THE RIDE: the process-level list
+    /// is a gate admitting nothing. THE GATE SITS BETWEEN THE FILES
+    /// AND THE MAPS: the inherited env, the server layer and every
+    /// FILE are under the list; the `env` maps' own names, the
+    /// bequeathed names and the secrets ride past it, never filtered.
+    /// THE RIDE: the process-level list
     /// rides BOTH shapes — legal beside explicit presets, every
     /// preset's instruction carries it — and the union with the
     /// preset's own list governs (a name matching either arrives).
@@ -406,9 +410,7 @@ pub struct Process {
     /// expansion one: the plan, every field's expansion and the
     /// watcher read the whole env — a filtered name still feeds a
     /// `$VAR` reference, and no field refuses over a dropped one.
-    /// THE ORDER: the final env map, THE LIST, the bequest, the
-    /// secrets — the bequeathed names and the secrets ride past it,
-    /// never filtered. The list sees the PREFIXED names (an
+    /// The list sees the PREFIXED names (an
     /// `env_files` entry's `prefix` renames at load; this gate
     /// decides at delivery). Editing it is an execution change: the
     /// running attempt restarts in place.
@@ -646,7 +648,9 @@ pub struct Preset {
     /// THIS preset's own delivery gate — the process-level list's law
     /// verbatim (absent is everything, `[]` is nothing, the patterns
     /// compile as the config reads, a filtered name still feeds a
-    /// `$VAR` reference), ITS OWN LIST beside the process's: THE
+    /// `$VAR` reference, the gate sitting between the files and the
+    /// maps — this preset's own `env` map rides past it), ITS
+    /// OWN LIST beside the process's: THE
     /// UNION governs — a name matching either arrives, an empty list
     /// at either layer empties the union. Editing it is an execution
     /// change for the attempt running THIS preset (in place, the

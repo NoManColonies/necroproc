@@ -1,7 +1,7 @@
 //! The delivery gate's pins (the file law's child file): the union
 //! over the two compiled lists, the empty list's nothing, the
-//! bequeathed names' bypass, `TERM`/`PWD` under the list, and the
-//! birth gate's sight of an edited hook (134).
+//! bequeathed names' and the declared maps' bypass, `TERM`/`PWD`
+//! under the list, and the birth gate's sight of an edited hook (134).
 
 use super::*;
 
@@ -25,6 +25,25 @@ fn layers(
     }
 }
 
+/// The layers with the declared `env` maps in place — the maps' keys
+/// are the bypass set the gate reads (the plan's expanded maps share
+/// them).
+fn layers_with_maps(
+    process: Option<crate::config::EnvFilters>,
+    preset: Option<crate::config::EnvFilters>,
+    process_map: &[(&str, &str)],
+    preset_map: &[(&str, &str)],
+) -> crate::entity::EnvLayers {
+    let mut layers = layers(process, preset);
+    for (key, value) in process_map {
+        layers.process_env.set(key, value);
+    }
+    for (key, value) in preset_map {
+        layers.preset_env.set(key, value);
+    }
+    layers
+}
+
 fn env(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
     pairs
         .iter()
@@ -42,26 +61,64 @@ fn no_list_is_yesterday_s_map() {
     assert_eq!(map, before, "no gate, no change");
 }
 
-/// THE EMPTY LIST IS NOTHING — BUT THE BEQUEATHED NAMES STAND: `[]`
-/// at both layers empties the map except the deltas' keys (the
-/// bequest bypasses the gate — ruled).
+/// THE EMPTY LIST IS NOTHING — BUT THE BYPASSES STAND: `[]` at both
+/// layers empties the map except the deltas' keys (the bequest
+/// bypasses the gate — ruled) and the `env` maps' own names (the
+/// gate sits between the files and the maps — ruled).
 #[test]
-fn an_empty_list_admits_nothing_but_the_bequeathed_stand() {
+fn an_empty_list_leaves_the_bequest_and_the_maps() {
+    let mut gate = layers(filters("[]"), filters("[]"));
+    gate.process_env.set("DECLARED", "map");
+    gate.preset_env.set("PRESET_MAP", "map");
     let mut map = env(&[
         ("HOME", "/h"),
         ("APP_ONE", "1"),
         ("PWD", "/nowhere"),
         ("BEQUEATHED", "yes"),
+        ("DECLARED", "map"),
+        ("PRESET_MAP", "map"),
     ]);
-    filter_delivered_env(
-        &mut map,
-        &layers(filters("[]"), filters("[]")),
-        &["BEQUEATHED".to_string()],
-    );
+    filter_delivered_env(&mut map, &gate, &["BEQUEATHED".to_string()]);
     assert_eq!(
         map,
-        env(&[("BEQUEATHED", "yes")]),
-        "`[]` is nothing — the bequeathed name aside"
+        env(&[
+            ("BEQUEATHED", "yes"),
+            ("DECLARED", "map"),
+            ("PRESET_MAP", "map"),
+        ]),
+        "`[]` is nothing — the bequest and the maps aside"
+    );
+}
+
+/// THE GATE SITS BETWEEN THE FILES AND THE MAPS: a name the `env`
+/// maps declare arrives whatever the lists say — a process-level
+/// map name under its own list's exclusion, a preset-map name under
+/// the union's; the undeclared twins (the file-borne, the
+/// inherited) fall.
+#[test]
+fn the_declared_env_maps_ride_past_the_gate() {
+    let gate = layers_with_maps(
+        filters("[KEEP_.*]"),
+        filters("[OTHER_.*]"),
+        &[("KEEP_ONE", "1"), ("ODDBALL", "process-map")],
+        &[("PRESET_ODDBALL", "preset-map")],
+    );
+    let mut map = env(&[
+        ("HOME", "/h"),
+        ("FILE_STRAY", "file"),
+        ("ODDBALL", "process-map"),
+        ("PRESET_ODDBALL", "preset-map"),
+        ("KEEP_ONE", "1"),
+    ]);
+    filter_delivered_env(&mut map, &gate, &[]);
+    assert_eq!(
+        map,
+        env(&[
+            ("ODDBALL", "process-map"),
+            ("PRESET_ODDBALL", "preset-map"),
+            ("KEEP_ONE", "1"),
+        ]),
+        "the declared names stand — the lists never touched them"
     );
 }
 

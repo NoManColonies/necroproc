@@ -217,8 +217,10 @@ plus the split key:
   optional `cwd` (absent: the process's resolved cwd), `env`,
   `env_filters` (THIS hook's own delivery gate — the process-level
   law verbatim, ITS OWN LIST: the process's never reaches a hook;
-  the gate rides at the build's end, so the hook is diffed against
-  the env it was SENT),
+  the hook's own `env` map rides past it (the gate sits between the
+  files and the map), the process's maps riding its base staying
+  under the list; the gate rides at the build's end, so the hook is
+  diffed against the env it was SENT),
   `env_files` (the list loads in order, its layers shaping the hook's
   execution only; each entry a path or a `{path, optional, prefix}` table —
   `optional: true` excuses a file that does not exist, nothing else;
@@ -295,7 +297,9 @@ plus the split key:
     bequeathed deltas, the `PWD` rewrite, the `TERM` default: a name
     the WHOLE of which matches a pattern delivers, every other
     dropped; ABSENT IS EVERYTHING, `[]` IS NOTHING; the bequeathed
-    names STAND whatever the list says, and a process-level list
+    names STAND whatever the list says, AND SO DO THE `env` MAPS'
+    OWN NAMES — the gate sits between the files and the maps, the
+    declared maps riding past it; a process-level list
     unions with the preset's own) -> THE SECRETS' STROKE (the declared
     `secrets` read fresh from the keychain — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
@@ -328,7 +332,9 @@ plus the split key:
     hook's `env` map, then the hook's `cmd` and `args`; at the
     build's end THIS hook's own `env_filters` retain the hook's
     delivered env (ITS OWN LIST — the process's never reaches a
-    hook; absent is everything; a hook under a list loses
+    hook; absent is everything; the hook's own `env` map rides past
+    the list — the process's maps riding its base stay under it; a
+    hook under a list loses
     `NECROPROC_*` unless it names them, its `args` still having
     expanded against the whole agg) — the hook is diffed against the
     env it was SENT, so only names its list allowed can be
@@ -405,10 +411,12 @@ plus the split key:
   gate is a DELIVERY fact, never an expansion one: the plan, every
   field's expansion and the watcher read the whole env — a filtered
   name still feeds a `$VAR` reference, and no field refuses over a
-  dropped one. NO EXEMPT CLASS: the inherited env, the server
-  layer, every file and map, `PWD`, `DAEMON_PWD`, the `TERM`
-  default — all under the list; only the bequeathed names and the
-  secrets ride past it. The list sees the PREFIXED names (the
+  dropped one. THE GATE SITS BETWEEN THE FILES AND THE MAPS: the
+  inherited env, the server layer, every FILE, `PWD`, `DAEMON_PWD`,
+  the `TERM` default — all under the list; the declared `env` maps
+  (the process-level one and the preset's own — a hook's own map
+  at its seat) ride past it beside the bequeathed names and the
+  secrets. The list sees the PREFIXED names (the
   `env_files` `prefix` renames at load; the gate decides at
   delivery). Editing a process-level or a running preset's list is
   an execution change — the attempt restarts in place; a hook's own

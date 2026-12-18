@@ -744,7 +744,7 @@
           }
         },
         "env_filters": {
-          "description": "THIS hook's own delivery gate — the process-level list's law\nverbatim (absent is everything, `[]` is nothing, the patterns\ncompile as the config reads), ITS OWN LIST: the process's\nnever reaches a hook. The gate rides at the hook's build end —\nthe hook is diffed against the env it was SENT, so only names\nthis list allowed can be bequeathed. A hook under a list loses\n`NECROPROC_*` unless it names them (its `args` still expand\nagainst them — the gate is a delivery fact, never an expansion\none). A hook's list edit is a config SYNC, never a restart.",
+          "description": "THIS hook's own delivery gate — the process-level list's law\nverbatim (absent is everything, `[]` is nothing, the patterns\ncompile as the config reads), ITS OWN LIST: the process's\nnever reaches a hook. THE GATE SITS BETWEEN THE FILES AND THE\nMAP (ruled): the hook's own `env` map's names ride past its\nlist — the process's maps (riding the hook's base) stay under\nit. The gate rides at the hook's build end —\nthe hook is diffed against the env it was SENT, so only names\nthis list allowed (or its map declared) can be bequeathed. A\nhook under a list loses\n`NECROPROC_*` unless it names them (its `args` still expand\nagainst them — the gate is a delivery fact, never an expansion\none). A hook's list edit is a config SYNC, never a restart.",
           "type": "array",
           "default": [],
           "items": {
@@ -840,7 +840,7 @@
           }
         },
         "env_filters": {
-          "description": "THIS hook's own delivery gate — the [`HookScript`] list's law\nverbatim, ITS OWN LIST (the process's never reaches a hook);\nthe gate rides at the hook's build end, so the walk sees the\nenv this list allowed.",
+          "description": "THIS hook's own delivery gate — the [`HookScript`] list's law\nverbatim, ITS OWN LIST (the process's never reaches a hook;\nthe hook's own `env` map rides past it — the gate sits between\nthe files and the map); the gate rides at the hook's build\nend, so the walk sees the\nenv this list allowed.",
           "type": "array",
           "default": [],
           "items": {
@@ -1835,7 +1835,7 @@
           }
         },
         "env_filters": {
-          "description": "THIS preset's own delivery gate — the process-level list's law\nverbatim (absent is everything, `[]` is nothing, the patterns\ncompile as the config reads, a filtered name still feeds a\n`$VAR` reference), ITS OWN LIST beside the process's: THE\nUNION governs — a name matching either arrives, an empty list\nat either layer empties the union. Editing it is an execution\nchange for the attempt running THIS preset (in place, the\n`config-apply` banner); another preset's raise carries its\nown.",
+          "description": "THIS preset's own delivery gate — the process-level list's law\nverbatim (absent is everything, `[]` is nothing, the patterns\ncompile as the config reads, a filtered name still feeds a\n`$VAR` reference, the gate sitting between the files and the\nmaps — this preset's own `env` map rides past it), ITS\nOWN LIST beside the process's: THE\nUNION governs — a name matching either arrives, an empty list\nat either layer empties the union. Editing it is an execution\nchange for the attempt running THIS preset (in place, the\n`config-apply` banner); another preset's raise carries its\nown.",
           "type": "array",
           "default": [],
           "items": {
@@ -2086,7 +2086,7 @@
           }
         },
         "env_filters": {
-          "description": "THE DELIVERY GATE (134): a list of regular expressions a\ndelivered name must match — a name the WHOLE of which matches\nany pattern reaches the child's env, every other dropped.\nABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null):\nno gate, the map byte-for-byte what the layers resolved; `[]`\nis a gate admitting nothing. THE RIDE: the process-level list\nrides BOTH shapes — legal beside explicit presets, every\npreset's instruction carries it — and the union with the\npreset's own list governs (a name matching either arrives).\nThe patterns compile AS THE CONFIG READS; an apply's fresh\nparse compiles again. The gate is a DELIVERY fact, never an\nexpansion one: the plan, every field's expansion and the\nwatcher read the whole env — a filtered name still feeds a\n`$VAR` reference, and no field refuses over a dropped one.\nTHE ORDER: the final env map, THE LIST, the bequest, the\nsecrets — the bequeathed names and the secrets ride past it,\nnever filtered. The list sees the PREFIXED names (an\n`env_files` entry's `prefix` renames at load; this gate\ndecides at delivery). Editing it is an execution change: the\nrunning attempt restarts in place.",
+          "description": "THE DELIVERY GATE (134): a list of regular expressions a\ndelivered name must match — a name the WHOLE of which matches\nany pattern reaches the child's env, every other dropped.\nABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null):\nno gate, the map byte-for-byte what the layers resolved; `[]`\nis a gate admitting nothing. THE GATE SITS BETWEEN THE FILES\nAND THE MAPS: the inherited env, the server layer and every\nFILE are under the list; the `env` maps' own names, the\nbequeathed names and the secrets ride past it, never filtered.\nTHE RIDE: the process-level list\nrides BOTH shapes — legal beside explicit presets, every\npreset's instruction carries it — and the union with the\npreset's own list governs (a name matching either arrives).\nThe patterns compile AS THE CONFIG READS; an apply's fresh\nparse compiles again. The gate is a DELIVERY fact, never an\nexpansion one: the plan, every field's expansion and the\nwatcher read the whole env — a filtered name still feeds a\n`$VAR` reference, and no field refuses over a dropped one.\nThe list sees the PREFIXED names (an\n`env_files` entry's `prefix` renames at load; this gate\ndecides at delivery). Editing it is an execution change: the\nrunning attempt restarts in place.",
           "type": "array",
           "default": [],
           "items": {
