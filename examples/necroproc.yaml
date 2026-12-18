@@ -221,7 +221,7 @@ processes:
       - --stdout-every
       - "3000"
       - --uds-bind-socket
-      - ./temp-uds.socket
+      - ./examples/temp-uds.socket
       - --uds-bind-delay
       - "1000"
       - --uds-bind-blackout-every
@@ -232,7 +232,7 @@ processes:
     categories: [gateway]
     check:
       uds:
-        path: './temp-uds.socket'
+        path: './examples/temp-uds.socket'
         timeout: "1500ms"
         frequency: "1s"
 
