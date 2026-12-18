@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 
 use keyring_core::CredentialStore;
 use keyring_core::Entry;
+use zeroize::Zeroizing;
 
 use crate::error::secret::SecretError;
 use crate::error::secret::voice;
@@ -74,10 +75,11 @@ pub fn set(name: &str, value: &str) -> Result<(), SecretError> {
 /// this seat keeps no copy and caches nothing — the injection's
 /// spawn read hands it straight to the child's environment and
 /// drops it.
-pub fn get(name: &str) -> Result<String, SecretError> {
+pub fn get(name: &str) -> Result<Zeroizing<String>, SecretError> {
     entry(name)?
         .get_password()
         .map_err(|error| voice(error, name))
+        .map(Zeroizing::new)
 }
 
 /// Remove `name`'s credential. A missing name is the `NotFound`
