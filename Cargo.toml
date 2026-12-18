@@ -36,6 +36,11 @@ dialoguer = { version = "0.12", default-features = false, features = ["password"
 # tables below and installs as the default at startup
 # (`secret::install_store`).
 keyring-core = "1.1.0"
+# The `env_filters` delivery gate (134): each pattern compiles AS the
+# config reads, the set riding the DTO it belongs to. A list-only
+# admission law — the whole name must match one pattern. The locked
+# `regex` stays (the age law) — the graph gains no crate.
+regex = "1"
 # The value's one buffer (131): `secret create`'s read — prompted or
 # piped — is a `Zeroizing` String, wiped at the verb's end on every
 # path. alloc alone: `Zeroizing` is the whole API we touch.

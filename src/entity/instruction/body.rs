@@ -119,6 +119,21 @@ pub struct EnvLayers {
     /// feeds that preset's launcher fields. Its values expand
     /// SEQUENTIALLY in declaration order as the layer joins.
     pub preset_env: EnvMap,
+    /// THE DELIVERY GATE (134) at process level — the config's
+    /// `env_filters` list, its patterns ALREADY COMPILED (the compile
+    /// rides the DTO: done as the config read; nothing compiles at a
+    /// delivery). Rides BOTH shapes: every preset's instruction
+    /// carries the process-level list. A delivery-gate fact only —
+    /// the plan, every field's expansion and the watcher read the
+    /// whole env.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process_env_filters: Option<crate::config::EnvFilters>,
+    /// The gate at preset level — THIS preset's own list; the union
+    /// with the process-level list governs (a name matching either
+    /// arrives). The implicit `default`'s slot is empty (the
+    /// `env_files` law).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset_env_filters: Option<crate::config::EnvFilters>,
 }
 
 /// A secret reference: the keychain name to load and the env var to
@@ -263,6 +278,18 @@ pub struct HookScript {
     /// any refuses the config at load.
     #[serde(default)]
     pub secrets: Vec<SecretRef>,
+    /// THIS hook's own delivery gate — the process-level list's law
+    /// verbatim (absent is everything, `[]` is nothing, the patterns
+    /// compile as the config reads), ITS OWN LIST: the process's
+    /// never reaches a hook. The gate rides at the hook's build end —
+    /// the hook is diffed against the env it was SENT, so only names
+    /// this list allowed can be bequeathed. A hook under a list loses
+    /// `NECROPROC_*` unless it names them (its `args` still expand
+    /// against them — the gate is a delivery fact, never an expansion
+    /// one). A hook's list edit is a config SYNC, never a restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "crate::config::schema_env_filters")]
+    pub env_filters: Option<crate::config::EnvFilters>,
 }
 
 /// The hook script's raw YAML face: every key optional-flagged so the
@@ -296,6 +323,8 @@ struct HookScriptRaw {
     failure_mode: HookFailureMode,
     #[serde(default)]
     secrets: Vec<SecretRef>,
+    #[serde(default)]
+    env_filters: Option<crate::config::EnvFilters>,
 }
 
 impl<'de> Deserialize<'de> for HookScript {
@@ -341,6 +370,7 @@ impl<'de> Deserialize<'de> for HookScript {
             stdout_piped_to,
             failure_mode: raw.failure_mode,
             secrets: raw.secrets,
+            env_filters: raw.env_filters,
         })
     }
 }
@@ -451,6 +481,13 @@ pub struct LifecycleHook {
     /// entry carrying any refuses the config at load.
     #[serde(default)]
     pub secrets: Vec<SecretRef>,
+    /// THIS hook's own delivery gate — the [`HookScript`] list's law
+    /// verbatim, ITS OWN LIST (the process's never reaches a hook);
+    /// the gate rides at the hook's build end, so the walk sees the
+    /// env this list allowed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "crate::config::schema_env_filters")]
+    pub env_filters: Option<crate::config::EnvFilters>,
 }
 
 /// The RAW watchs layers an instruction carries — file paths AS

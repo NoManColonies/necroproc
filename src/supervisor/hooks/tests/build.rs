@@ -468,3 +468,124 @@ fn a_hooks_relative_cwd_anchors_at_the_inherited_pwd() {
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+
+/// THE HOOK'S OWN GATE (134): the hook's `env_filters` retain the
+/// hook's delivered env at the build's end — the base, the deltas so
+/// far, the hook's own layers, the context vars, the `PWD` last word
+/// — against THIS hook's compiled set alone; absent is everything,
+/// exactly yesterday's map. A hook under a list loses
+/// `NECROPROC_*` unless it names them — its `args` still expanded
+/// against the whole agg above.
+#[test]
+fn a_hooks_own_list_retains_its_env_at_the_build_s_end() {
+    let mut hook = make_hook("/bin/echo", &[]);
+    hook.env_filters =
+        yaml_serde::from_str("[HOOK_.*, NECROPROC_PROCESS]").expect("the list parses");
+    let mut base = daemon(&[("STRAY", "dropped"), ("HOOK_BASE", "kept")]);
+    base.insert(String::from("NECROPROC_PROCESS"), String::from("hooked"));
+    let mut deltas = BTreeMap::new();
+    deltas.insert("DELTA_STRAY".to_string(), "dropped".to_string());
+    deltas.insert("HOOK_DELTA".to_string(), "kept".to_string());
+
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &deltas,
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+
+    // THE RETAIN: the named families stand — the base's, the deltas'
+    // — every other dropped; the context var stands ONLY because the
+    // list names it.
+    assert_eq!(
+        built.env.get("HOOK_BASE").map(String::as_str),
+        Some("kept"),
+        "the base's named name stands"
+    );
+    assert_eq!(
+        built.env.get("HOOK_DELTA").map(String::as_str),
+        Some("kept"),
+        "the deltas' named name stands"
+    );
+    assert_eq!(
+        built.env.get("NECROPROC_PROCESS").map(String::as_str),
+        Some("hooked"),
+        "the context var stands — the list names it"
+    );
+    assert!(
+        !built.env.contains_key("STRAY") && !built.env.contains_key("DELTA_STRAY"),
+        "the unnamed fall: {built:?}"
+    );
+    assert!(
+        !built.env.contains_key("NECROPROC_ATTEMPT"),
+        "the unnamed context var falls too: {built:?}"
+    );
+    // THE LAST WORD: `PWD` is under the list like any name.
+    assert!(
+        !built.env.contains_key("PWD"),
+        "an unnamed `PWD` falls with the rest: {built:?}"
+    );
+
+    // ABSENT IS EVERYTHING: the same hook without the field builds
+    // yesterday's map.
+    let bare = make_hook("/bin/echo", &[]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &bare,
+        &base,
+        &deltas,
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+    assert!(
+        built.env.contains_key("STRAY")
+            && built.env.contains_key("DELTA_STRAY")
+            && built.env.contains_key("NECROPROC_ATTEMPT"),
+        "no list, no gate: {built:?}"
+    );
+}
+
+/// THE ARGS STILL EXPAND AGAINST THE WHOLE AGG: the gate is a
+/// delivery fact, never an expansion one — a hook whose `args`
+/// reference a name its own list drops still receives the expanded
+/// string.
+#[test]
+fn the_gate_never_touches_the_hook_s_own_expansions() {
+    let mut hook = make_hook("/bin/echo", &["value=$STRAY"]);
+    hook.env_filters = yaml_serde::from_str("[KEPT]").expect("the list parses");
+    let base = daemon(&[("STRAY", "from-base"), ("KEPT", "1")]);
+    let built = build_hook(
+        &HookFacts {
+            name: &ProcessName::new("hooked"),
+            attempt: 1,
+            death_reason: None,
+        },
+        &hook,
+        &base,
+        &BTreeMap::new(),
+        Path::new("/tmp"),
+        Some(Path::new("/proc/cwd")),
+    )
+    .expect("the hook builds");
+    assert_eq!(
+        built.args,
+        vec![String::from("value=from-base")],
+        "the expansion read the whole agg — the gate never touched it"
+    );
+    assert!(
+        !built.env.contains_key("STRAY"),
+        "the delivered env is still gated: {built:?}"
+    );
+}

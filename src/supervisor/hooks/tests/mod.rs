@@ -58,6 +58,8 @@ fn instruction() -> ProcessInstruction {
             process_env: crate::config::EnvMap::default(),
             preset_env_files: Vec::new(),
             preset_env: crate::config::EnvMap::default(),
+            process_env_filters: None,
+            preset_env_filters: None,
         },
         depends_on: Vec::new(),
         deferred: false,

@@ -12,6 +12,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use super::RaiseReason;
+use super::filter_delivered_env;
 use super::raise;
 use super::spawn_plan_with;
 use crate::config::EnvMap;
@@ -24,6 +25,7 @@ use crate::entity::State;
 use crate::error::spawn::SpawnError;
 
 mod env_files;
+mod filters;
 mod law;
 
 const NAME: &str = "testling";
@@ -50,6 +52,8 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
             process_env: Default::default(),
             preset_env_files: Vec::new(),
             preset_env: Default::default(),
+            process_env_filters: None,
+            preset_env_filters: None,
         },
         depends_on: Vec::new(),
         deferred: false,

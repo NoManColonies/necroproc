@@ -833,3 +833,39 @@ fn a_postmortem_stdin_pipe_refuses_the_config() {
     normalize(loaded, &home).expect("pre-spawn stdin normalizes");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// THE GATE'S REFUSAL IS THE PARSE'S (134): a pattern the regex
+/// engine refuses refuses the LOAD with the parse's own words — the
+/// path, the pattern, the engine's words after them, the position —
+/// never a normalize pass, never a new variant.
+#[test]
+fn a_broken_env_filters_pattern_refuses_the_load_as_the_parse() {
+    let dir = temp_dir("filters-refusal");
+    let root = dir.join("root.yaml");
+    write(
+        &root,
+        "processes:\n  - name: gated\n    cmd: /bin/true\n    env_filters: ['APP_.*', 'foo(']\n",
+    );
+    let err = load(&root).expect_err("the broken pattern refuses the load");
+    match &err {
+        ConfigError::Parse { path, source, .. } => {
+            assert_eq!(path, &root, "the parse's own path");
+            let words = source.to_string();
+            assert!(words.contains("`foo(`"), "the pattern named: {words}");
+            assert!(
+                words.contains("regex parse error"),
+                "the engine's words ride after: {words}"
+            );
+            assert!(
+                words.contains("line 1") || words.contains("column"),
+                "the parse's own position: {words}"
+            );
+        }
+        other => panic!("the refusal is the parse's: {other:?}"),
+    }
+    assert!(
+        err.to_string().contains("could not parse config"),
+        "the parse's own voice: {err}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}

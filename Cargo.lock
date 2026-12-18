@@ -1687,6 +1687,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "portable-pty",
  "ratatui",
+ "regex",
  "reqwest",
  "schemars",
  "serde",

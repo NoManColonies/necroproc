@@ -85,6 +85,8 @@ processes:
       - path: ./examples/common.env       # process-level file
         prefix: REDIS_COMMON_
     env: { REDIS_ARGS: "--save 60 1000" } # process-level hardcoded
+    env_filters:
+      - REDIS_.*                          # Regex pattern with beginning ^ and trailing $ implied
     secrets:
       - name: redis-secret
         env: REDIS_SUPER_SECURE_SECRET

@@ -37,7 +37,8 @@ use crate::supervisor::spawn::field_of_args;
 use crate::supervisor::spawn::load_env_layer;
 
 /// The launcher fields every hook struct shares — the build law's one
-/// input set (`cmd`, `args`, `cwd`, `env_files`, `env`, `timeout`).
+/// input set (`cmd`, `args`, `cwd`, `env_files`, `env`, `timeout`,
+/// `env_filters`).
 /// [`HookScript`] speaks it with the stdout voices on top;
 /// [`LifecycleHook`] speaks it bare (the book-end walks — plain
 /// scripts only). The build reads exactly these, so one generic body
@@ -53,6 +54,10 @@ pub(super) trait HookFields {
     /// names, never a value). The run reads them at the hook's own
     /// spawn; the build carries them untouched.
     fn secrets(&self) -> &[crate::entity::SecretRef];
+    /// The hook's own delivery gate (134) — compiled as the config
+    /// read; the build retains against it at its end, the process's
+    /// never reaching here.
+    fn env_filters(&self) -> Option<&crate::config::EnvFilters>;
 }
 
 impl HookFields for HookScript {
@@ -77,6 +82,9 @@ impl HookFields for HookScript {
     fn secrets(&self) -> &[crate::entity::SecretRef] {
         &self.secrets
     }
+    fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
+        self.env_filters.as_ref()
+    }
 }
 
 impl HookFields for LifecycleHook {
@@ -100,6 +108,9 @@ impl HookFields for LifecycleHook {
     }
     fn secrets(&self) -> &[crate::entity::SecretRef] {
         &self.secrets
+    }
+    fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
+        self.env_filters.as_ref()
     }
 }
 
@@ -224,6 +235,21 @@ pub(super) fn build_hook<H: HookFields>(
     let cwd = resolved.or_else(|| default_cwd.map(Path::to_path_buf));
     if let Some(dir) = cwd.as_deref() {
         env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
+    }
+
+    // THE DELIVERY GATE (134), THE HOOK'S OWN: the assembled map —
+    // the base, the deltas so far, the hook's own layers, the
+    // context vars, the `PWD` last word — against THIS hook's
+    // compiled set alone (the process's never reaches a hook;
+    // absent is everything, exactly yesterday's map). NO EXEMPT
+    // CLASS: a hook under a list loses `NECROPROC_*` unless it names
+    // them — its `args` still expanded against the whole agg above
+    // (the gate is a delivery fact, never an expansion one). The
+    // retain lands BEFORE `BuiltHook`, so the hook is diffed against
+    // the env it was SENT: only names this list allowed can be
+    // bequeathed.
+    if let Some(filters) = hook.env_filters() {
+        env.retain(|name, _| filters.admits(name));
     }
 
     Ok(BuiltHook {

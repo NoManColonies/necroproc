@@ -23,6 +23,8 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
                 process_env: Default::default(),
                 preset_env_files: Vec::new(),
                 preset_env: Default::default(),
+                process_env_filters: None,
+                preset_env_filters: None,
             },
             depends_on: Vec::new(),
             deferred: false,

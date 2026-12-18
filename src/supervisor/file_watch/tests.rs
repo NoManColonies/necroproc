@@ -72,6 +72,8 @@ fn instruction(
                 .iter()
                 .map(|(key, value)| (String::from(*key), String::from(*value)))
                 .collect(),
+            process_env_filters: None,
+            preset_env_filters: None,
         },
         depends_on: Vec::new(),
         deferred: false,

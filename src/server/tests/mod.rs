@@ -94,6 +94,8 @@ fn instruction(process: &str, preset: &str) -> ProcessInstruction {
             process_env: Default::default(),
             preset_env_files: Vec::new(),
             preset_env: Default::default(),
+            process_env_filters: None,
+            preset_env_filters: None,
         },
         watchs: crate::entity::WatchLayers::default(),
         depends_on: Vec::new(),

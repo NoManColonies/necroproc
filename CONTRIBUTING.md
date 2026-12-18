@@ -145,16 +145,20 @@ plus the split key:
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_files`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
+  `args`, `env`, `env_files`, `env_filters`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and
-  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_filters`/
   `watchs`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
   The top-level `env_files` is EVERY process's (122, rule 4 fallen):
   beside explicit `presets` the list rides each preset's instruction —
   its relative entries anchored at the DECLARING file's directory (the
   process layer has no `cwd` of its own under presets, so the chain's
   `PWD` — that same directory — is the anchor); the other launcher
-  shorthand fields still refuse beside explicit `presets`.
+  shorthand fields still refuse beside explicit `presets`. The
+  top-level `env_filters` rides the same law (the env layers'
+  exemption): legal beside explicit `presets`, every preset's
+  instruction carries it — THE UNION with the preset's own list
+  governs.
   A `cwd` (the process's, or a preset's own) may ride the tilde —
   written QUOTED (`cwd: "~"`; a bare `~` is YAML's null, judged as no
   `cwd` at all) it expands against the home directory, with `$HOME`
@@ -211,6 +215,10 @@ plus the split key:
   `{cmd, args}` (a hook needing shell context invokes the shell
   itself — the daemon never wraps, never sources), with its own
   optional `cwd` (absent: the process's resolved cwd), `env`,
+  `env_filters` (THIS hook's own delivery gate — the process-level
+  law verbatim, ITS OWN LIST: the process's never reaches a hook;
+  the gate rides at the build's end, so the hook is diffed against
+  the env it was SENT),
   `env_files` (the list loads in order, its layers shaping the hook's
   execution only; each entry a path or a `{path, optional, prefix}` table —
   `optional: true` excuses a file that does not exist, nothing else;
@@ -239,7 +247,12 @@ plus the split key:
   only the DELTAS bequeathed — hook N sees hook N−1's deltas, and the
   deltas OVERLAY the expanded, agg'ed env maps (the config's env
   layers stand beneath; the delta rides on top; no deltas: the base
-  rule untouched). Every hook's own fields go through the same env
+  rule untouched). THE ORDER (134): the final env map — the layers
+  AND the deltas together, the `PWD` rewrite, the `TERM` default —
+  then THE DELIVERY GATE, then the secrets. The bequeathed names
+  STAND whatever the list says (the bequest bypasses the gate);
+  every other name is under it.
+  Every hook's own fields go through the same env
   expansion process as any other instruction — the full layered agg,
   its own `env`/`env_files` joining last. Unflagged hooks echo both
   channels and parse nothing. Any hook failure — non-zero exit,
@@ -277,7 +290,13 @@ plus the split key:
     expands and loads IN ORDER (each entry: path first, then
     contents, one at a time; an entry's `prefix` renaming every name
     its file defines, the prefixed form the only one defined) -> the `env` map expands and loads ->
-    `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE (the declared
+    `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE (the declared
+    `env_filters` retain the FINAL env map — the layers, the hooks'
+    bequeathed deltas, the `PWD` rewrite, the `TERM` default: a name
+    the WHOLE of which matches a pattern delivers, every other
+    dropped; ABSENT IS EVERYTHING, `[]` IS NOTHING; the bequeathed
+    names STAND whatever the list says, and a process-level list
+    unions with the preset's own) -> THE SECRETS' STROKE (the declared
     `secrets` read fresh from the keychain — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
     duplicate silently, is never an expansion base (a field naming its
@@ -293,7 +312,9 @@ plus the split key:
     preset's `cwd` expands FIRST of its own layer -> the preset's
     `env_files` expand and load in order (the prefix renaming at
     load, as always) -> the preset's `env` map ->
-    the preset's `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE
+    the preset's `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE
+    (the union of the process-level list and THIS preset's own, the
+    shorthand's law) -> THE SECRETS' STROKE
     (THIS preset's list, the shorthand's law — isolated at the
     preset's site; the process-level shorthand list never merges
     into it).
@@ -304,7 +325,14 @@ plus the split key:
     hook inherits — the process's effective directory, never the
     config dir), then the hook's `env_files` in order (the prefix
     renaming at load, as always), then the
-    hook's `env` map, then the hook's `cmd` and `args`; a
+    hook's `env` map, then the hook's `cmd` and `args`; at the
+    build's end THIS hook's own `env_filters` retain the hook's
+    delivered env (ITS OWN LIST — the process's never reaches a
+    hook; absent is everything; a hook under a list loses
+    `NECROPROC_*` unless it names them, its `args` still having
+    expanded against the whole agg) — the hook is diffed against the
+    env it was SENT, so only names its list allowed can be
+    bequeathed; a
     birth-walk hook's own `secrets` join at ITS spawn — the last
     pairs the hook is given, read fresh from the keychain (a read
     failure is the hook's spawn-failure shape, the secret named).
@@ -364,6 +392,27 @@ plus the split key:
   later in the same map refuses, and the child receives the resolved
   strings. Status and the TUI show the config's `$VAR` form, not the
   resolved strings.
+  `env_filters` is THE DELIVERY GATE: a list of regular expressions
+  a delivered name must match — a name the WHOLE of which matches
+  any pattern reaches the child's env, every other dropped.
+  ABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null): no
+  gate, the map byte-for-byte what the layers resolved; `[]` is a
+  gate admitting NOTHING. A LIST ONLY — a bare pattern refuses the
+  parse, and so does a pattern the regex engine refuses, the
+  pattern and the engine's words after it, at the parse's own
+  position; the patterns compile AS THE CONFIG READS (an apply's
+  fresh parse compiles again — nothing compiles at a delivery). The
+  gate is a DELIVERY fact, never an expansion one: the plan, every
+  field's expansion and the watcher read the whole env — a filtered
+  name still feeds a `$VAR` reference, and no field refuses over a
+  dropped one. NO EXEMPT CLASS: the inherited env, the server
+  layer, every file and map, `PWD`, `DAEMON_PWD`, the `TERM`
+  default — all under the list; only the bequeathed names and the
+  secrets ride past it. The list sees the PREFIXED names (the
+  `env_files` `prefix` renames at load; the gate decides at
+  delivery). Editing a process-level or a running preset's list is
+  an execution change — the attempt restarts in place; a hook's own
+  list is a config sync.
 - `categories` — the file's own category registry, a list of names in
   declaration order: the grouping vocabulary its processes may join
   (bulk actions select by it). Each process may also carry a
@@ -428,7 +477,7 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_files`, `secrets`) in the running preset restarts it
+`args`, `env`, `env_files`, `env_filters`, `secrets`) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace

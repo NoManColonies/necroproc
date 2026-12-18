@@ -157,6 +157,12 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // paths against a larger agg.
             env_files: Vec::new(),
             env: EnvMap::default(),
+            // The gate's shorthand: the process-level list stays
+            // PROCESS-level (the instruction's
+            // `EnvLayers.process_env_filters` slot alone) — the
+            // implicit preset's own slot is empty (the `env_files`
+            // law).
+            env_filters: None,
             depends_on: process.depends_on.clone(),
             deferred: process.deferred.unwrap_or(false),
             stop_timeout: process.stop_timeout,
@@ -368,6 +374,8 @@ fn build_instruction(
             process_env: process.env.clone(),
             preset_env_files,
             preset_env: preset.env.clone(),
+            process_env_filters: process.env_filters.clone(),
+            preset_env_filters: preset.env_filters.clone(),
         },
         // The watchs layers ride AS WRITTEN (the config's vocabulary) —
         // no load-time existence check (watching is robustness, not

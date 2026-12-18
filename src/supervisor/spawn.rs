@@ -265,6 +265,10 @@ fn raise_inner(
     // launcher fields' EXPANSION above used that same agg — one
     // expansion process for every instruction, hooks included.
     let mut env = resolve_attempt_env(&plan, &base_env);
+    // THE BEQUEATHED NAMES (134): the deltas' keys stand under the
+    // gate whatever it says — the bequest bypasses it (ruled).
+    // Collected before the overlay consumes the deltas.
+    let bequeathed: Vec<String> = deltas.keys().cloned().collect();
     for (key, value) in deltas {
         env.insert(key, value);
     }
@@ -276,18 +280,26 @@ fn raise_inner(
     if let Some(dir) = plan.cwd.as_deref() {
         env.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
+    // THE `TERM` DEFAULT JOINS THE MAP (134): the default moved up
+    // from the builder's edge so the delivery gate sees it — under a
+    // list, `TERM` is a name like any other. Byte-identical with no
+    // list declared (the map says nothing, the default stands).
+    if !env.contains_key("TERM") {
+        env.insert(String::from("TERM"), String::from("xterm-256color"));
+    }
+    // THE DELIVERY GATE (134): the final env map, THE LIST — the
+    // whole map (the layers, the bequeathed deltas' names standing,
+    // the `PWD` rewrite, the `TERM` default) against the two compiled
+    // sets.
+    filter_delivered_env(&mut env, &instruction.env, &bequeathed);
 
     // Clean-room: the layer stack IS the child env — daemon inherited env
-    // as the base, layers merged over it. TERM defaults only when the
-    // merged env says nothing; children think they're interactive.
+    // as the base, layers merged over it.
     let mut cmd = CommandBuilder::new(&plan.cmd);
     cmd.args(&plan.args);
     cmd.env_clear();
     for (key, value) in &env {
         cmd.env(key, value);
-    }
-    if !env.contains_key("TERM") {
-        cmd.env("TERM", "xterm-256color");
     }
 
     // THE SECRETS' STROKE (132): the LAST env pairs — read fresh from
@@ -882,6 +894,37 @@ fn resolve_attempt_env(
         },
         daemon_env,
     )
+}
+
+/// THE DELIVERY GATE (134): the final env map, THE LIST. `None` at
+/// both layers is NO GATE — the map stands byte-for-byte; either
+/// `Some` is the gate, a name delivered only when the WHOLE of it
+/// matches a pattern of EITHER list (the union, nothing compiling —
+/// the sets rode the DTO and their clones). The bequeathed names
+/// stand (the bequest bypasses the gate — ruled); every other name —
+/// the inherited env, the server layer, every file and map, `PWD`,
+/// `DAEMON_PWD`, the `TERM` default — is under the list (no exempt
+/// class). A DELIVERY GATE, NEVER AN EXPANSION FACT: this runs after
+/// the plan and every field expanded against the whole agg.
+fn filter_delivered_env(
+    env: &mut BTreeMap<String, String>,
+    layers: &crate::entity::EnvLayers,
+    bequeathed: &[String],
+) {
+    if layers.process_env_filters.is_none() && layers.preset_env_filters.is_none() {
+        return;
+    }
+    env.retain(|name, _| {
+        bequeathed.contains(name)
+            || layers
+                .process_env_filters
+                .as_ref()
+                .is_some_and(|filters| filters.admits(name))
+            || layers
+                .preset_env_filters
+                .as_ref()
+                .is_some_and(|filters| filters.admits(name))
+    });
 }
 
 /// The spawn separator (the RAISE edge): a dimmed boundary line fed

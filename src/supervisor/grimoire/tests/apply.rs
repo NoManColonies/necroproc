@@ -672,6 +672,151 @@ processes:
     );
 }
 
+/// THE APPLY'S GATE LAW (134): an `env_filters` edit is an execution
+/// change — the running preset's own (or the process-level list,
+/// riding every preset's instruction) restarts the attempt in place;
+/// ANOTHER preset's edit is silent (its raise carries it); a
+/// filters-only swap between two bodies EXECUTES differently.
+#[tokio::test]
+async fn a_filters_edit_restarts_the_running_attempt_alone() {
+    let body_of = |yaml: &str, preset: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new(preset)))
+            .expect("the body")
+            .clone()
+    };
+    let gated = |pattern: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        env_filters: [{pattern}]
+      - name: prod
+        cmd: /usr/bin/true
+        env_filters: [OTHER_.*]
+"
+        )
+    };
+    // The EDITED-ELSEWHERE shape: `dev`'s list identical, `prod`'s
+    // renamed — the silent arm's incoming config.
+    let gated2 = |pattern: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        env_filters: [{pattern}]
+      - name: prod
+        cmd: /usr/bin/true
+        env_filters: [RENAMED_.*]
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&gated("APP_.*")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    // THE RUNNING PRESET: `dev` holds the selection.
+    let from = body_of(&gated("APP_.*"), "dev");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+
+    // THE RUNNING PRESET'S EDIT: the gate's list renamed — the diff
+    // restarts in place.
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&gated("ONE_.*")),
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "the running preset's gate edit is an execution change"
+    );
+
+    // ANOTHER PRESET'S EDIT: `prod`'s list renamed while `dev` runs —
+    // the diff is silent (the swap carries it at prod's raise).
+    let grimoire = Arc::new(grimoire_from_yaml(&gated("APP_.*")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    let from = body_of(&gated("APP_.*"), "dev");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&gated2("APP_.*")),
+        Duration::from_secs(1),
+    );
+    assert!(
+        diff.restarted.is_empty(),
+        "another preset's gate edit is silent: {:?}",
+        diff.restarted
+    );
+
+    // THE PIN'S CLOSURE: a filters-only swap between two bodies
+    // EXECUTES differently.
+    let body = |yaml: &str, preset: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new(preset)))
+            .expect("the body")
+            .clone()
+    };
+    let to = body(&gated("ONE_.*"), "dev");
+    assert!(
+        super::super::restart::bodies_differ(&from, &to),
+        "a filters-only swap is an execution change"
+    );
+}
+
+/// THE PROCESS-LEVEL GATE RIDES EVERY PRESET: editing the
+/// process-level `env_filters` (legal beside explicit presets — the
+/// env layers' exemption) is an execution change for the running
+/// preset, whatever it is.
+#[test]
+fn a_process_level_filters_edit_restarts_the_running_preset() {
+    let body_of = |yaml: &str, preset: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new(preset)))
+            .expect("the body")
+            .clone()
+    };
+    let gated = |pattern: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    env_filters: [{pattern}]
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+      - name: prod
+        cmd: /usr/bin/true
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&gated("APP_.*")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    let from = body_of(&gated("APP_.*"), "prod");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&gated("ONE_.*")),
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "the process-level list rides every preset — its edit restarts"
+    );
+}
+
 /// CONCURRENT BIRTH-CLAIM RETRACTION: two racing `request_raise` callers
 /// seat independent tokens; the first caller losing `claim_spawn` and
 /// calling `retract_raise` must never strip the winner's token before

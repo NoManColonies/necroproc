@@ -106,6 +106,8 @@ mod tests {
             process_env: Default::default(),
             preset_env_files: Vec::new(),
             preset_env: Default::default(),
+            process_env_filters: None,
+            preset_env_filters: None,
         }
     }
 

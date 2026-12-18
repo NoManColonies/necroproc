@@ -1,16 +1,18 @@
 //! Process env resolution: the `env` map (declaration-order pairs —
 //! the sequential expansion's surface), env_file parsing, the
 //! `env_files` entry (a path or a `{path, optional, prefix}` spec),
-//! and the pure layer merge. The env_files themselves are re-read
-//! fresh at EVERY spawn attempt (the spawn path reads them, then
-//! calls [`resolve_env`]); this module keeps the parsing and merging
-//! split as pure functions — unit-testable without disk or process
-//! env.
+//! the `env_filters` delivery gate (the patterns compiled as the
+//! config reads), and the pure layer merge. The env_files themselves
+//! are re-read fresh at EVERY spawn attempt (the spawn path reads
+//! them, then calls [`resolve_env`]); this module keeps the parsing
+//! and merging split as pure functions — unit-testable without disk
+//! or process env.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
+use regex::Regex;
 use schemars::Schema;
 use schemars::SchemaGenerator;
 use serde::Deserialize;
@@ -298,8 +300,115 @@ where
     deserializer.deserialize_any(Visitor)
 }
 
-/// The four env layers with the file layers already parsed — exactly what
-/// [`resolve_env`] merges. Built fresh at every spawn attempt; never cached.
+/// The `env_filters` list — THE DELIVERY GATE (134): a name reaches
+/// the child's env only if the WHOLE of it matches one of the
+/// patterns. Carried on the process, the preset and every hook
+/// entry (a hook's list is its own — the process's never reaches
+/// it); a process/preset edit restarts the running attempt in
+/// place, a hook's syncs only. THE TWO FACTS STAY APART: absent
+/// (`None` at the field — a bare `env_filters:` is YAML's null) is
+/// NO GATE — every name delivers, the map byte-for-byte yesterday's;
+/// `[]` is a gate admitting NOTHING. THE COMPILE RIDES THE DTO:
+/// each pattern compiles AS the config reads — wrapped `^(?:…)$` so
+/// the match is the whole name (a written `^`/`$` is harmless) — and
+/// the compiled set rides this struct's clones onto the instruction
+/// and the birth snapshot; NOTHING COMPILES AT A DELIVERY. The
+/// apply's fresh parse compiles again — the compiled set lives and
+/// dies with the DTO it rides. Equality speaks the WRITTEN patterns
+/// (the diff's truth: two compiles of one pattern are one list); the
+/// wire speaks them too. A LIST ONLY — a bare pattern (a string, not
+/// a list) refuses the parse; so does a pattern the regex crate
+/// refuses, the pattern and the crate's words after it.
+#[derive(Clone, Debug)]
+pub struct EnvFilters {
+    /// The patterns AS WRITTEN — what equality reads and the wire
+    /// speaks.
+    patterns: Vec<String>,
+    /// The compiled set, in declaration order. `admits` is any
+    /// pattern's match; an EMPTY set admits nothing.
+    compiled: Vec<Regex>,
+}
+
+impl EnvFilters {
+    /// Compile the written patterns — the field's own read, at the
+    /// parse. The whole-name wrap happens here: the config author
+    /// writes the family (`APP_.*`), the gate matches the name whole.
+    fn compile(patterns: Vec<String>) -> Result<Self, String> {
+        let mut compiled = Vec::with_capacity(patterns.len());
+        for pattern in &patterns {
+            let built = Regex::new(&format!("^(?:{pattern})$"))
+                .map_err(|err| format!("invalid `env_filters` pattern `{pattern}`: {err}"))?;
+            compiled.push(built);
+        }
+        Ok(EnvFilters { patterns, compiled })
+    }
+
+    /// THE GATE'S ONE QUESTION: does the whole name match any
+    /// pattern? An empty list admits nothing.
+    pub fn admits(&self, name: &str) -> bool {
+        self.compiled.iter().any(|re| re.is_match(name))
+    }
+}
+
+impl PartialEq for EnvFilters {
+    /// The WRITTEN patterns are the truth — the apply's compare reads
+    /// them (the compiled set is their consequence, never compared).
+    fn eq(&self, other: &Self) -> bool {
+        self.patterns == other.patterns
+    }
+}
+
+impl Eq for EnvFilters {}
+
+impl<'de> Deserialize<'de> for EnvFilters {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = EnvFilters;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list of `env_filters` patterns")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut access: A,
+            ) -> Result<EnvFilters, A::Error> {
+                let mut patterns = Vec::new();
+                while let Some(pattern) = access.next_element::<String>()? {
+                    patterns.push(pattern);
+                }
+                EnvFilters::compile(patterns).map_err(serde::de::Error::custom)
+            }
+        }
+
+        deserializer.deserialize_seq(Visitor)
+    }
+}
+
+impl Serialize for EnvFilters {
+    /// The wire speaks the patterns AS WRITTEN — the compiled set is
+    /// a parse-time fact, never serialized.
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(&self.patterns)
+    }
+}
+
+/// The `env_filters` field's schema leaf — a list of strings (the
+/// compiled set is a parse-time fact, invisible to the config
+/// format). `schema_with` fields keep their doc-comment descriptions.
+pub fn schema_env_filters(_gen: &mut SchemaGenerator) -> Schema {
+    serde_json::from_value(serde_json::json!({
+        "type": "array",
+        "items": {"type": "string"},
+        "default": [],
+    }))
+    .expect("the env filters leaf is a literal schema")
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ParsedEnvLayers {
     /// The process `env_files` list, parsed and merged in order
@@ -485,342 +594,4 @@ pub fn resolve_env(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_key_value_lines_with_comments_quotes_and_export() {
-        let text = "\
-# a comment line
-
-PLAIN=1
-export EXPORTED=2
-QUOTED=\"hello world\"
-SINGLE='single # not a comment'
-UNQUOTED=raw text # a trailing comment
-ESCAPED=\"line\\nbroken\t\"
-EQ==inside=
-# trailing comment ignored
-";
-        let map = parse_env_file(text).expect("parses");
-        assert_eq!(map.get("PLAIN").map(String::as_str), Some("1"));
-        assert_eq!(map.get("EXPORTED").map(String::as_str), Some("2"));
-        assert_eq!(map.get("QUOTED").map(String::as_str), Some("hello world"));
-        assert_eq!(
-            map.get("SINGLE").map(String::as_str),
-            Some("single # not a comment")
-        );
-        assert_eq!(map.get("UNQUOTED").map(String::as_str), Some("raw text"));
-        assert_eq!(
-            map.get("ESCAPED").map(String::as_str),
-            Some("line\nbroken\t")
-        );
-        assert_eq!(map.get("EQ").map(String::as_str), Some("=inside="));
-        assert_eq!(map.iter().count(), 7);
-        // DECLARATION ORDER survives: the file's lines walk in order.
-        let keys: Vec<_> = map.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(
-            keys,
-            [
-                "PLAIN", "EXPORTED", "QUOTED", "SINGLE", "UNQUOTED", "ESCAPED", "EQ"
-            ]
-        );
-        // Later duplicates overwrite earlier ones, in place.
-        let map = parse_env_file("A=1\nB=2\nA=3\n").expect("parses");
-        assert_eq!(map.get("A").map(String::as_str), Some("3"));
-        let keys: Vec<_> = map.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["A", "B"], "the overwrite keeps the first position");
-    }
-
-    #[test]
-    fn a_broken_line_is_an_error_with_the_offending_line() {
-        let err = parse_env_file("GOOD=1\n= novalue\n").expect_err("empty key must fail");
-        assert_eq!(
-            err,
-            EnvFileError::Malformed {
-                line: 2,
-                text: "= novalue".to_string()
-            },
-            "the 1-based line number names the offender"
-        );
-        assert_eq!(err.to_string(), "line 2 is not KEY=VALUE: `= novalue`");
-        // A keyless line (no `=` at all) fails the same way.
-        let err = parse_env_file("JUST_TEXT\n").expect_err("no = must fail");
-        assert_eq!(
-            err,
-            EnvFileError::Malformed {
-                line: 1,
-                text: "JUST_TEXT".to_string()
-            }
-        );
-    }
-
-    #[test]
-    fn values_are_taken_raw_the_substitution_is_not_the_parsers() {
-        // THE LAW THIS PARSER EXISTS FOR: dotenvy substituted `$VAR`
-        // against the daemon's current env AT PARSE TIME, silently
-        // resolving unknown vars to EMPTY STRING. Raw means raw — the
-        // sequential expansion gives the values their meaning later.
-        let map = parse_env_file("HOME_REF=$HOME/logs\nCHAIN=$BASE/456\nUNKNOWN_REF=$NOPE/x\n")
-            .expect("parses");
-        assert_eq!(map.get("HOME_REF").map(String::as_str), Some("$HOME/logs"));
-        assert_eq!(map.get("CHAIN").map(String::as_str), Some("$BASE/456"));
-        assert_eq!(map.get("UNKNOWN_REF").map(String::as_str), Some("$NOPE/x"));
-    }
-
-    #[test]
-    fn env_map_round_trips_in_declaration_order() {
-        // The document order SURVIVES the parse — the sequential
-        // expansion's foundation. A BTreeMap here would sort the keys
-        // and break the shell-mimic law.
-        let text = "APP: \"$APP_DIR/bin\"\nAPP_DIR: /opt\n";
-        let map: EnvMap = yaml_serde::from_str(text).expect("the env map parses");
-        let keys: Vec<_> = map.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["APP", "APP_DIR"], "declaration order preserved");
-        // Later duplicate keys overwrite earlier ones, in place.
-        let text = "A: 1\nB: 2\nA: 3\n";
-        let map: EnvMap = yaml_serde::from_str(text).expect("parses");
-        assert_eq!(map.get("A").map(String::as_str), Some("3"));
-        let keys: Vec<_> = map.iter().map(|(k, _)| k.as_str()).collect();
-        assert_eq!(keys, ["A", "B"], "the overwrite keeps the first position");
-        // Serializes back as a plain object.
-        let json = serde_json::to_value(&map).expect("serializes");
-        assert_eq!(json, serde_json::json!({"A": "3", "B": "2"}));
-    }
-
-    #[test]
-    fn layers_merge_lowest_to_highest_per_the_plan() {
-        // daemon < process_file < process_env < preset_file < preset_env
-        let daemon = BTreeMap::from([
-            ("A".to_string(), "daemon".to_string()),
-            ("B".to_string(), "daemon".to_string()),
-            ("C".to_string(), "daemon".to_string()),
-            ("D".to_string(), "daemon".to_string()),
-            ("E".to_string(), "daemon".to_string()),
-        ]);
-        let layers = ParsedEnvLayers {
-            process_file: BTreeMap::from([
-                ("A".to_string(), "process_file".to_string()),
-                ("B".to_string(), "process_file".to_string()),
-                ("C".to_string(), "process_file".to_string()),
-            ]),
-            process_env: BTreeMap::from([
-                ("B".to_string(), "process_env".to_string()),
-                ("C".to_string(), "process_env".to_string()),
-                ("D".to_string(), "process_env".to_string()),
-            ]),
-            preset_file: BTreeMap::from([
-                ("C".to_string(), "preset_file".to_string()),
-                ("D".to_string(), "preset_file".to_string()),
-                ("E".to_string(), "preset_file".to_string()),
-            ]),
-            preset_env: BTreeMap::from([
-                ("E".to_string(), "preset_env".to_string()),
-                ("F".to_string(), "preset_env".to_string()),
-            ]),
-        };
-
-        let env = resolve_env(&layers, &daemon);
-        assert_eq!(env.get("A").map(String::as_str), Some("process_file"));
-        assert_eq!(env.get("B").map(String::as_str), Some("process_env"));
-        assert_eq!(env.get("C").map(String::as_str), Some("preset_file"));
-        assert_eq!(env.get("D").map(String::as_str), Some("preset_file"));
-        assert_eq!(env.get("E").map(String::as_str), Some("preset_env"));
-        assert_eq!(env.get("F").map(String::as_str), Some("preset_env"));
-        assert_eq!(env.len(), 6);
-    }
-
-    #[test]
-    fn empty_layers_pass_the_daemon_env_through_untouched() {
-        let daemon = BTreeMap::from([("PATH".to_string(), "/usr/bin".to_string())]);
-        let env = resolve_env(&ParsedEnvLayers::default(), &daemon);
-        assert_eq!(env, daemon);
-    }
-
-    // ---- the env_files entry (119) ----
-
-    #[test]
-    fn an_entry_reads_as_a_path_or_a_spec() {
-        // THE SHORTCUT FORM: a bare path.
-        let entry: EnvFile = yaml_serde::from_str("./one.env").expect("the path form parses");
-        assert_eq!(entry.path(), Path::new("./one.env"));
-        assert!(!entry.optional(), "the bare path form is required");
-        assert_eq!(entry.prefix(), "", "the bare path carries no prefix");
-
-        // THE SPEC FORM: the `{path, optional, prefix}` table.
-        let entry: EnvFile = yaml_serde::from_str("{path: ./two.env, optional: true}")
-            .expect("the spec form parses");
-        assert_eq!(entry.path(), Path::new("./two.env"));
-        assert!(entry.optional(), "the spec carries the flag");
-        assert_eq!(entry.prefix(), "", "`prefix` defaults empty");
-
-        // An entry that is NEITHER — a number, a bool — speaks the
-        // reader's own words (the manual reader's expecting; the old
-        // untagged enum's generic words are gone with the derive).
-        let err = yaml_serde::from_str::<EnvFile>("7").expect_err("a number is no entry");
-        assert!(
-            err.to_string().contains(
-                "expected an env file entry (a path or a {path, optional, prefix} table)"
-            ),
-            "the reader's own words: {err}"
-        );
-    }
-
-    #[test]
-    fn optional_defaults_false() {
-        // The spec form without the flag: required, like the bare path.
-        let entry: EnvFile =
-            yaml_serde::from_str("{path: ./three.env}").expect("the spec parses bare");
-        assert_eq!(entry.path(), Path::new("./three.env"));
-        assert!(!entry.optional(), "`optional` defaults false");
-    }
-
-    #[test]
-    fn a_prefix_rides_the_spec_form_and_defaults_empty() {
-        // THE PREFIX WRITTEN: the key reads, LITERAL — no `$VAR`
-        // expansion at the key's seat.
-        let entry: EnvFile =
-            yaml_serde::from_str("{path: ./p.env, prefix: 'P_$N'}").expect("the prefix parses");
-        assert_eq!(
-            entry.prefix(),
-            "P_$N",
-            "the prefix is literal — a key's part, never expanded"
-        );
-        // THE BARE TABLE without the key: empty — today.
-        let entry: EnvFile =
-            yaml_serde::from_str("{path: ./p.env, optional: true}").expect("parses");
-        assert_eq!(entry.prefix(), "", "the key absent is empty");
-    }
-
-    #[test]
-    fn a_typoed_key_refuses_the_parse_naming_the_key() {
-        // THE SPEC'S OPEN DOOR CLOSES: an unknown key refuses — the
-        // mirror's own `deny_unknown_fields` words, the key named
-        // (`optional`'s typos refused with it).
-        let err = yaml_serde::from_str::<EnvFile>("{path: ./p.env, prefx: P_}")
-            .expect_err("a typo'd key refuses");
-        let words = err.to_string();
-        assert!(words.contains("unknown field"), "the refusal: {words}");
-        assert!(words.contains("prefx"), "the key named: {words}");
-
-        // A table without `path` refuses `missing field`.
-        let err = yaml_serde::from_str::<EnvFile>("{optional: true}").expect_err("no path refuses");
-        let words = err.to_string();
-        assert!(words.contains("missing field"), "the refusal: {words}");
-        assert!(words.contains("path"), "the field named: {words}");
-    }
-
-    #[test]
-    fn one_or_many_reads_a_bare_entry_or_a_list() {
-        // A BARE PATH under the field reads as one item — through a
-        // Process parse, the field's own deserializer.
-        let text = "name: api\ncmd: /bin/true\ncwd: .\nenv_files: ./one.env\n";
-        let process: super::super::Process =
-            yaml_serde::from_str(text).expect("the bare path reads as one item");
-        assert_eq!(process.env_files.len(), 1);
-        assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
-
-        // A BARE TABLE reads as one item too — symmetric with the
-        // alias (the same visitor), the prefix riding.
-        let text = "name: api\ncmd: /bin/true\ncwd: .\nenv_files: {path: ./two.env, optional: true, prefix: P_}\n";
-        let process: super::super::Process =
-            yaml_serde::from_str(text).expect("the bare table reads as one item");
-        assert_eq!(process.env_files.len(), 1);
-        assert!(process.env_files[0].optional());
-        assert_eq!(process.env_files[0].prefix(), "P_");
-
-        // A SEQUENCE is the list — both shapes co-exist in one list.
-        let text = "\
-name: api
-cmd: /bin/true
-cwd: .
-env_files:
-  - ./one.env
-  - path: ./two.env
-    optional: true
-  - {path: ./three.env, prefix: S_}
-";
-        let process: super::super::Process = yaml_serde::from_str(text).expect("the list parses");
-        assert_eq!(process.env_files.len(), 3);
-        assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
-        assert!(process.env_files[1].optional());
-        assert!(!process.env_files[2].optional());
-        assert_eq!(process.env_files[2].prefix(), "S_");
-    }
-
-    #[test]
-    fn the_alias_folds_into_a_one_item_list() {
-        // `env_file: x.env` through a Process parse reads EXACTLY as
-        // `env_files: [x.env]` — one REQUIRED entry.
-        let text = "\
-name: api
-cmd: /bin/true
-cwd: .
-env_file: ./x.env
-";
-        let process: super::super::Process = yaml_serde::from_str(text).expect("the alias parses");
-        assert_eq!(process.env_files.len(), 1, "one item");
-        assert_eq!(process.env_files[0].path(), Path::new("./x.env"));
-        assert!(
-            !process.env_files[0].optional(),
-            "the alias is one REQUIRED entry"
-        );
-    }
-
-    #[test]
-    fn the_alias_beside_the_list_refuses_the_parse() {
-        // Both keys on one struct refuse — the alias shares its
-        // field's slot in the derived reader, so the co-existence is
-        // serde's own duplicate-field error, named by the file's
-        // parse.
-        let text = "\
-name: api
-cmd: /bin/true
-cwd: .
-env_file: ./old.env
-env_files: [./new.env]
-";
-        let err = yaml_serde::from_str::<super::super::Process>(text)
-            .expect_err("the co-existence refuses");
-        assert!(
-            err.to_string().contains("duplicate field"),
-            "serde's own refusal: {err}"
-        );
-        assert!(
-            err.to_string().contains("env_files"),
-            "the field named: {err}"
-        );
-    }
-
-    #[test]
-    fn a_missing_file_and_an_unreadable_one_speak_different_kinds() {
-        let dir = std::env::temp_dir().join(format!("necro119-kinds-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("create the temp dir");
-
-        // A MISSING file: `NotFound` — the one kind `optional` excuses.
-        let err = read_env_file(&dir.join("ghosts.env")).expect_err("missing file");
-        match &err {
-            EnvFileError::Io { kind, .. } => {
-                assert_eq!(*kind, std::io::ErrorKind::NotFound, "{err:?}");
-            }
-            other => panic!("a missing file speaks Io: {other:?}"),
-        }
-
-        // A DIRECTORY in the file's place: present, but unreadable —
-        // its OWN kind, never excused. The Display keeps its word for
-        // word.
-        let err = read_env_file(&dir).expect_err("a directory is unreadable");
-        match &err {
-            EnvFileError::Io { kind, .. } => {
-                assert_eq!(*kind, std::io::ErrorKind::IsADirectory, "{err:?}");
-            }
-            other => panic!("a directory speaks Io: {other:?}"),
-        }
-        assert!(
-            err.to_string().starts_with("could not be read:"),
-            "the Display word for word: {err}"
-        );
-
-        std::fs::remove_dir_all(&dir).expect("clean the temp dir");
-    }
-}
+mod tests;
