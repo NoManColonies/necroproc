@@ -18,6 +18,7 @@
 mod config;
 mod lifecycle;
 mod resize;
+mod secrets;
 mod sse;
 mod stream;
 
@@ -67,6 +68,7 @@ use lifecycle::shutdown_endpoint;
 use lifecycle::unpin;
 use resize::resize;
 use resize::sse_resize_seat;
+use secrets::references;
 use sse::sse_events;
 use sse::sse_operations;
 use sse::sse_output;
@@ -201,6 +203,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/processes/{name}/output", get(output))
         .route("/processes/{name}/restart", post(restart))
         .route("/processes/revive", post(revive))
+        .route("/secrets/{name}/references", get(references))
         .route("/config/pending", get(config_pending))
         .route("/config/apply", post(config_apply))
         .route("/config/discard", post(config_discard))

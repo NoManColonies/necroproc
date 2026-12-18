@@ -171,7 +171,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   lifecycle hub, the stages annotating every bar together, and the
   connect ritual's single throbber on the walk's own rolled face — the
   two-stream mirror of the TUI
-  dialog, `indicatif` rendering the plan.
+  dialog, `indicatif` rendering the plan. The `secret` verbs keep the
+  OS keychain behind local faces — the store installed at the verb's
+  head, the value never on the wire — with the update's one
+  daemon-bound tail: an overwrite probes the daemon (no summon), asks
+  it who reads the secret, and offers the batch restart (the excluded
+  rests filtered at query time, one walk per process, the walks
+  failing fast on the rolled face). The `secrets.rs` module beside
+  the server's handlers is the describe law again: a pure walk over
+  the CURRENT config plus the grimoire's states, the route its thin
+  JSON face.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the

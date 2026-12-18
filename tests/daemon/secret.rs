@@ -14,6 +14,7 @@ use std::process::Stdio;
 use crate::common::keyring;
 
 use crate::common::*;
+use crate::helpers::*;
 
 /// A `secret` verb as a child: the spawn_cli skeleton (scrubbed env,
 /// the bus address riding the overrides) plus the value's pipe door —
@@ -108,7 +109,13 @@ fn the_pipe_path_creates_lists_and_deletes() {
         Some("newer\n"),
     );
     assert!(forced.status.success(), "{}", stderr_of(&forced));
-    assert_eq!(stdout_of(&forced), "secret db-pass created\n");
+    // THE UPDATE'S QUIET TAIL: the overwrite IS an update — the probe
+    // (no summon) finds no daemon here and the dim note rides the
+    // created line, exit 0, the value landed.
+    assert_eq!(
+        stdout_of(&forced),
+        "secret db-pass created\nno daemon is running — no restarts were asked\n"
+    );
 
     // The empty piped value refuses — the one trailing newline an
     // `echo` adds is not a value.
@@ -202,4 +209,248 @@ fn the_daemon_boots_beside_an_unreachable_store_and_warns_it() {
         "the boot's warn names the store: {log}"
     );
     drop(daemon);
+}
+
+/// An overwrite as a child: the args free (`--force`, `--restart`),
+/// the socket env aiming the batch's probe, the value piped, no
+/// terminal in the harness.
+fn update_secret(
+    env_overrides: &[(&str, &str)],
+    args: &[&str],
+    value: &str,
+    socket: &std::path::Path,
+) -> Output {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_necroproc"));
+    command
+        .args(["secret", "create"])
+        .args(args)
+        .env_clear()
+        .env("HOME", "/tmp")
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", "/tmp")
+        .env("NECROPROC_SOCKET", socket.to_str().expect("utf-8"))
+        .process_group(0)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdin(Stdio::piped());
+    for (key, value) in env_overrides {
+        command.env(key, value);
+    }
+    let mut child = command.spawn().expect("spawn the update verb");
+    child
+        .stdin
+        .take()
+        .expect("the verb's piped stdin")
+        .write_all(value.as_bytes())
+        .expect("pipe the value");
+    child.wait_with_output().expect("run the update verb")
+}
+
+/// One referencing config: the socket named, one process running
+/// poltergeist's env-printer, the secret declared on the implicit
+/// default's own list — the batch's one rider.
+fn referencing_config(
+    dir: &std::path::Path,
+    socket: &std::path::Path,
+    name: &str,
+) -> std::path::PathBuf {
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: writer\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    secrets:\n      - name: {name}\n        env: DB_PASS\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+    config
+}
+
+/// THE SKIP DOOR, whole: a piped overwrite prints the riders and
+/// walks nothing — the pipe cannot answer the batch's ask, the value
+/// stands updated, the reader keeps serving the old one (the fresh
+/// read happens at a raise, and nothing raised).
+#[test]
+fn a_piped_overwrite_prints_the_riders_and_walks_nothing() {
+    let keyring = keyring::raise("secret-batch-skip");
+    let overrides = [("DBUS_SESSION_BUS_ADDRESS", keyring.address.as_str())];
+
+    let created = run_secret(
+        &overrides,
+        &["secret", "create", "batch-pass"],
+        Some("old\n"),
+    );
+    assert!(created.status.success(), "{}", stderr_of(&created));
+
+    let dir = temp_e2e_dir("necro137-skip-");
+    let socket = dir.join("daemon.sock");
+    let config = referencing_config(&dir, &socket, "batch-pass");
+    let mut command = spawn_daemon(&config, &overrides);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon answers");
+    let _ = post_json(&socket, "/pin", r#"{"names":["writer"]}"#);
+    wait_for_process(&socket, "writer", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "writer", "DB_PASS=old");
+
+    let updated = update_secret(&overrides, &["batch-pass", "--force"], "new\n", &socket);
+    assert!(updated.status.success(), "{}", stderr_of(&updated));
+    let stdout = stdout_of(&updated);
+    assert!(stdout.contains("secret batch-pass created"), "{stdout}");
+    assert!(
+        stdout.contains("writer (default)"),
+        "the rider list speaks: {stdout}"
+    );
+    assert!(!stdout.contains("restarted"), "no walk rode: {stdout}");
+
+    // THE READER UNWALKED: the same attempt still serves, the old
+    // value on the glass, the restarts counter at zero.
+    let dump = wait_for_dump(&socket, "writer", "DB_PASS=old");
+    assert!(dump.contains("DB_PASS=old"), "the old value still serves");
+    let snapshot = processes(&socket);
+    assert_eq!(
+        summary(&snapshot, "writer")["restarts"],
+        0,
+        "the batch skipped"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE WALKS LAND: `--restart` assumes yes even to a pipe — the
+/// rider list speaks, the restart verb's own rite rides the reader
+/// (the attempt line, the fresh read at raise), and THE VALUE
+/// ROTATES: the new attempt's glass carries the new value.
+#[test]
+fn a_piped_overwrite_with_restart_walks_the_rider_and_the_value_rotates() {
+    let keyring = keyring::raise("secret-batch-walk");
+    let overrides = [("DBUS_SESSION_BUS_ADDRESS", keyring.address.as_str())];
+
+    let created = run_secret(
+        &overrides,
+        &["secret", "create", "batch-pass"],
+        Some("old\n"),
+    );
+    assert!(created.status.success(), "{}", stderr_of(&created));
+
+    let dir = temp_e2e_dir("necro137-walk-");
+    let socket = dir.join("daemon.sock");
+    let config = referencing_config(&dir, &socket, "batch-pass");
+    let mut command = spawn_daemon(&config, &overrides);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon answers");
+    let _ = post_json(&socket, "/pin", r#"{"names":["writer"]}"#);
+    wait_for_process(&socket, "writer", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "writer", "DB_PASS=old");
+
+    let updated = update_secret(
+        &overrides,
+        &["batch-pass", "--force", "--restart"],
+        "new\n",
+        &socket,
+    );
+    assert!(updated.status.success(), "{}", stderr_of(&updated));
+    let stdout = stdout_of(&updated);
+    assert!(stdout.contains("secret batch-pass created"), "{stdout}");
+    assert!(
+        stdout.contains("writer (default)"),
+        "the rider list speaks: {stdout}"
+    );
+    assert!(
+        stdout.contains("writer restarted (attempt 2)"),
+        "the walk's attempt line speaks: {stdout}"
+    );
+
+    // THE ROTATION: the walk re-raised with the fresh read — the new
+    // value on the glass, the attempt counter telling one walk.
+    wait_for_dump(&socket, "writer", "DB_PASS=new");
+    let snapshot = processes(&socket);
+    assert_eq!(
+        summary(&snapshot, "writer")["restarts"],
+        1,
+        "exactly one walk rode"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE DAEMON-DOWN QUIET: nothing listening, nothing asked (ruled —
+/// no summon, no prompt) — the dim note rides stdout beside the
+/// created line, exit 0, the value landed, and no daemon was raised
+/// to answer.
+#[test]
+fn an_update_beside_no_daemon_skips_the_batch_quietly() {
+    let keyring = keyring::raise("secret-batch-dark");
+    let overrides = [("DBUS_SESSION_BUS_ADDRESS", keyring.address.as_str())];
+
+    let created = run_secret(
+        &overrides,
+        &["secret", "create", "lonely-pass"],
+        Some("old\n"),
+    );
+    assert!(created.status.success(), "{}", stderr_of(&created));
+
+    let dir = temp_e2e_dir("necro137-dark-");
+    let socket = dir.join("never.sock");
+    let updated = update_secret(
+        &overrides,
+        &["lonely-pass", "--force", "--restart"],
+        "new\n",
+        &socket,
+    );
+    assert!(
+        updated.status.success(),
+        "exit 0 — the update stands: {}",
+        stderr_of(&updated)
+    );
+    let stdout = stdout_of(&updated);
+    assert!(stdout.contains("secret lonely-pass created"), "{stdout}");
+    assert!(stdout.contains("no daemon is running"), "{stdout}");
+    assert!(!socket.exists(), "nothing was raised");
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE OLD DAEMON'S QUIET: the pre-upgrade fixture serves no
+/// references route — the GET's 404 lands on the same quiet face, the
+/// route named, exit 0, the value landed.
+#[test]
+fn an_update_beside_an_old_daemon_skips_the_batch_quietly() {
+    let keyring = keyring::raise("secret-batch-old");
+    let overrides = [("DBUS_SESSION_BUS_ADDRESS", keyring.address.as_str())];
+
+    let created = run_secret(
+        &overrides,
+        &["secret", "create", "aged-pass"],
+        Some("old\n"),
+    );
+    assert!(created.status.success(), "{}", stderr_of(&created));
+
+    let dir = temp_e2e_dir("necro137-old-");
+    let socket = dir.join("fixture.sock");
+    spawn_version_fixture(&socket);
+    assert!(wait_for_socket(&socket), "the fixture answers");
+
+    let updated = update_secret(
+        &overrides,
+        &["aged-pass", "--force", "--restart"],
+        "new\n",
+        &socket,
+    );
+    assert!(
+        updated.status.success(),
+        "exit 0 — the update stands: {}",
+        stderr_of(&updated)
+    );
+    let stdout = stdout_of(&updated);
+    assert!(stdout.contains("secret aged-pass created"), "{stdout}");
+    assert!(stdout.contains("predates"), "{stdout}");
+
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

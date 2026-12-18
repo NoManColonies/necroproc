@@ -34,6 +34,7 @@ use crate::wire::sse;
 mod lifecycle;
 mod operations;
 mod resize;
+mod secrets;
 mod stream;
 mod streams;
 

@@ -325,7 +325,16 @@ plus the split key:
     every layer above and the hooks' env bequests: a value wins a
     duplicate silently, is never an expansion base (a field naming its
     variable refuses, the variable named), and a name the keychain
-    does not hold refuses the raise).
+    does not hold refuses the raise; THE UPDATE'S BATCH rides the same
+    truth — `secret create` on an existing name (the overwrite doors)
+    probes the daemon (no summon, no retry) for the readers and offers
+    the batch restart: the excluded rests (idle / banished / crashed /
+    deps-failed, read at query time) filtered client-side, one walk
+    per process, the restart verb's own rite per name in order and
+    failing fast; `--restart` assumes yes, a terminal is asked (the
+    default no), a pipe prints the list and skips; nothing listening
+    or an old daemon leaves the dim note and the update standing — the
+    fresh read at the raise is what turns the rotation).
   - WITH explicit presets: the daemon env loads -> the SERVER LAYER
     folds (the same rung) -> the chain OPENS -> the process
     `env_files` expand and load IN ORDER (122, rule 4 fallen: the

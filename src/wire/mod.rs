@@ -132,6 +132,29 @@ pub struct PresetSummary {
     pub deferred: bool,
 }
 
+/// `GET /secrets/{name}/references` — one row of the rotated secret's
+/// readers: the process, the preset whose instruction names the
+/// secret, and the process's CURRENT state, read at query time (the
+/// client filters the rests against its own excluded set). A
+/// multi-preset process yields one row per referencing preset; the
+/// hooks never appear — they live outside the forest, their secrets
+/// read at their own run.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SecretReference {
+    pub process: ProcessName,
+    pub preset: PresetName,
+    pub state: State,
+}
+
+/// The references answer: the rows sorted preset-major, name-sorted
+/// within — the spec's "grouped by preset" kept literal in a flat
+/// list. An unknown secret name walks to an empty list, never a
+/// refusal (the keychain's truth is not the daemon's to check).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SecretReferencesResponse {
+    pub references: Vec<SecretReference>,
+}
+
 /// An API error: non-2xx status + this body. `rpc` decodes it;
 /// the server's `IntoResponse` renders it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

@@ -216,7 +216,9 @@ enum SecretCommand {
     /// it once, hidden (the buffer that held it is wiped when the
     /// command ends); a pipe IS the value (read to EOF, one trailing
     /// newline trimmed). An existing name asks first at a terminal;
-    /// a piped overwrite needs --force
+    /// a piped overwrite needs --force. An overwrite is an UPDATE:
+    /// the daemon is asked who reads the secret, and the living
+    /// readers are offered the batch restart
     Create {
         /// The secret's name (the keychain's account under our
         /// service)
@@ -226,6 +228,11 @@ enum SecretCommand {
         /// cannot answer)
         #[arg(long)]
         force: bool,
+        /// After an overwrite, batch-restart the living processes
+        /// that read this secret (asked first at a terminal; a piped
+        /// run prints the list and skips)
+        #[arg(long)]
+        restart: bool,
     },
     /// Remove NAME's value from the keychain — a missing name is a
     /// warning, never a refusal
@@ -317,9 +324,17 @@ fn main() -> ExitCode {
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
         },
         Some(Command::Secret { command }) => match command {
-            // No theme resolves here: the secret verbs speak plain
-            // English on the keychain's behalf.
-            SecretCommand::Create { name, force } => client_verb(cli::secret::create(name, force)),
+            // The create verb is the one theme exception: the
+            // update's batch restart rides the walks' progress face
+            // (delete/list stay plain, the keychain's own English).
+            SecretCommand::Create {
+                name,
+                force,
+                restart,
+            } => {
+                let glyphs = glyphs::resolve_theme(nerd_font, config);
+                client_verb(cli::secret::create(name, force, restart, config, glyphs))
+            }
             SecretCommand::Delete { name } => client_verb(cli::secret::delete(name)),
             SecretCommand::List => client_verb(cli::secret::list()),
         },
