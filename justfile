@@ -58,23 +58,44 @@ poltergeist *args:
     exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo run --bin poltergeist -- {{args}}
 
 # The rig keychain's remedy — the words the `Unavailable` voice
-# names: kill the keyring daemon (a daemon restarted without its bus
-# hands out nothing), then unlock a fresh one against the standing
-# session bus — the unlock is the bus's first secret-service client,
-# the order law the start script keeps. TWO execs, and the kill's
-# pattern is bracketed: `pkill -f` reads FULL command lines, so a
-# plain pattern matches the very shell carrying it (the unlock's own
-# text names the daemon) — the shell dies mid-recipe, exit 143, no
-# word spoken, and the unlock never runs (proven by the first `just
-# keyring-unlock`, 2026-12-18).
+# names. THE WORLD GETS REBUILT, not just re-unlocked: a plain
+# `docker restart` skips `postStartCommand` (the CLI recreates on an
+# IMAGE change only), so the bus can be GONE with its socket left
+# stale — and an unlock with no bus to connect to is a silent
+# nothing (proven by the Connection-refused morning of 2026-12-18:
+# every store client rode cargo into `Failed to connect to socket`,
+# and the old recipe fixed nothing). The kill is TARGETED — the
+# world's own bus path rides the pattern, so a test's private bus
+# never meets it — and bracketed: `pkill -f` reads FULL command
+# lines, so a plain pattern matches the very shell carrying it —
+# the shell dies mid-recipe, exit 143 (the pkill self-match law).
+# The keyring follows its bus down; the init script then rebuilds
+# the pair in the order law (the seat, the stale socket removed,
+# the bus, the unlock as its FIRST client) and returns.
 keyring-unlock:
     #!/bin/sh
     set -e
     . "$HOME/.nvm/nvm.sh" && nvm use >/dev/null
+    # THE KILL IS TARGETED: the world's own bus path rides the
+    # pattern, so a test's private bus never meets it — and the
+    # bracketed `[d]` defeats the self-match (the plain pattern
+    # self-kills the shell, exit 143). The keyring follows its bus
+    # down.
     devcontainer exec --workspace-folder "$PWD" sh -c \
-        'pkill -f "[g]nome-keyring-daemon" || true'
-    exec devcontainer exec --workspace-folder "$PWD" sh -c \
-        'printf "\n" | gnome-keyring-daemon --unlock --components=secrets >/dev/null'
+        'pkill -f "[d]bus-daemon --session --address=unix:path=/home/rust/.cache/necroproc-keyring" || true'
+    # THE REBUILD, NOT JUST AN UNLOCK: a plain `docker restart` skips
+    # `postStartCommand` (the CLI recreates on an IMAGE change only),
+    # so the bus can be GONE with its socket left stale — and an
+    # unlock with no bus to connect to is a silent nothing (proven by
+    # the Connection-refused morning of 2026-12-18, when the recipe
+    # fixed nothing and every store client rode cargo into `Failed to
+    # connect to socket`). The init script IS the repair: the seat,
+    # the stale socket removed, the bus started, the unlock as the
+    # bus's FIRST client (the order law), a return. The exec's stdin
+    # detaches: the exec face attaches streams, and the remedy never
+    # waits on one.
+    exec devcontainer exec --workspace-folder "$PWD" \
+        /usr/local/bin/necroproc-rig-init.sh < /dev/null
 
 # Record the demo tapes: vhs renders every tape to WebM (25fps), and
 # img2webp packs the lossless WebP the README embeds. The logo tape

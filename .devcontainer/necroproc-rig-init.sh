@@ -15,12 +15,24 @@ set -e
 seat=/home/rust/.cache/necroproc-keyring
 mkdir -p "$seat"
 rm -f "$seat/bus"
+# THE CHILDREN DETACH: an invocation face attaches streams (a
+# `docker exec -i` remedy does), and a child holding one open holds
+# the CALLER forever — docker waits for the streams after the
+# command exits, and the bus never closes them. Every child's
+# stdin/stdout/stderr point away from the caller's: the bus speaks
+# its address to the file alone, the keyring speaks to nothing.
 dbus-daemon --session --address="unix:path=$seat/bus" --print-address \
-    > "$seat/address" &
+    < /dev/null > "$seat/address" 2>/dev/null &
 while [ ! -s "$seat/address" ]; do
     sleep 0.1
 done
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$seat/bus"
+# THE PIPE IS THE FEED: the blank password rides the client's stdin
+# — no stdin redirect here, or the feed is overridden with /dev/null
+# and the collection stays locked (the "unlock prompt was dismissed"
+# morning of 2026-12-18). The spawned daemon inherits the client's
+# silenced stdout/stderr, so nothing of the world holds the caller's
+# streams.
 printf "\n" | gnome-keyring-daemon --unlock --components=secrets \
-    > /dev/null
+    > /dev/null 2>&1
 rm -f "$seat/address"

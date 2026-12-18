@@ -93,15 +93,25 @@ the CLI's runtime alone).
   container, `devcontainer up` again) and rerunning, never chasing
   test ghosts.
 - **The rig's keychain.** The Secret Service runs in the container:
-  the image carries `dbus` + `gnome-keyring`, and the container's own
-  start command (the spec's `overrideCommand`) raises a session bus
-  at the `DBUS_SESSION_BUS_ADDRESS` the `containerEnv` names, then
+  the image carries `dbus` + `gnome-keyring`, and the start script
+  (the spec's `postStartCommand` — that property is the command seat;
+  `overrideCommand` is a boolean in the spec) raises a session bus at
+  the `DBUS_SESSION_BUS_ADDRESS` the `containerEnv` names, then
   unlocks the keyring as the bus's first client — the order law: a
   client before the unlock is activated into a locked daemon, and a
-  later unlock spawns a rival. The keyrings ride the
-  `necroproc-keyrings` volume and survive recreation. A daemon
-  restarted without a reachable bus hands out nothing: the remedy is
-  `just keyring-unlock`, and the `secret` verbs speak it when the
+  later unlock spawns a rival. The script's children DETACH from the
+  caller's streams — a world daemon holding an attached pipe holds
+  the caller forever (the bus's stdin is `/dev/null`, the keyring
+  speaks to nothing). The keyrings ride the `necroproc-keyrings`
+  volume and survive recreation. A plain `docker restart` skips the
+  start command, and a bus gone with its socket left stale refuses
+  every client (`Failed to connect to socket`) — the unlock included:
+  the unlock connects to the bus, it does not raise it. The remedy is
+  `just keyring-unlock`: it kills the world's own bus (the seat path
+  rides the pattern, so a test's private bus never meets it) and
+  re-runs the start script — the pair rebuilt in the order law,
+  unlocked, returning. A daemon restarted without a reachable bus
+  hands out nothing, and the `secret` verbs speak the remedy when the
   store is gone.
 - **Editor faces are runtime layers.** VS Code and Zed open the rig
   natively; JetBrains rides its own devcontainer support; nvim stays
