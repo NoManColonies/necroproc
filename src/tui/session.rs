@@ -168,6 +168,15 @@ pub(super) struct Session {
     // `None` is the ADVANCE GATE: note-free or a static-width note
     // owes no wake.
     pub(super) strip_note_at: Option<tokio::time::Instant>,
+    // THE GOODBYE PAGE ([`super::shutdown::Page`]): risen by the
+    // confirm row's dispatch (the version dialog's restart the twin)
+    // — the whole frame becomes the lockdown page, the daemon's
+    // settle running under it. `None` is every ordinary moment; the
+    // settle's failure lifts it (the footer speaks, the keys
+    // return), the settle's arrival ends the window through the
+    // farewell frame — the page the glass's last sight. Its stored
+    // wake is the carousel's third tenant ([`Session::carousel_wake`]).
+    pub(super) shutdown: Option<super::shutdown::Page>,
 }
 
 impl Session {
@@ -215,7 +224,10 @@ impl Session {
     /// deadline is DUE advances (both → both), the other's countdown
     /// untouched — unrelated firings never restart a stored deadline
     /// (the discipline both tenants obey) — and each re-derives its
-    /// own wake at its own mutation.
+    /// own wake at its own mutation. THE THIRD TENANT beside them:
+    /// the goodbye page's own wake — its pulse (one spinner frame,
+    /// never disarming while the page stands) and, at its own
+    /// boundary, the sentence's next seat ([`super::shutdown`]).
     pub(super) fn advance_carousels(&mut self, now: tokio::time::Instant, strip_window: usize) {
         if self.advance_at.is_some_and(|at| at <= now) {
             if let Some(walk) = &mut self.note {
@@ -231,6 +243,35 @@ impl Session {
                 walk.advance(strip_window, now);
             }
             self.rearm_strip_note(strip_window);
+        }
+        if let Some(page) = self.shutdown.as_mut()
+            && page.at.is_some_and(|at| at <= now)
+        {
+            page.step(super::shutdown::title_window(self.cols), now);
+        }
+    }
+
+    /// ALL THE CAROUSELS' WAKE: the earlier of the three stored
+    /// deadlines — the footer note's, the strip note's, the goodbye
+    /// page's (one machine, three tenants). All `None`: nothing owes
+    /// a wake — the loop keeps the ordinary idle tick (the ADVANCE
+    /// GATE's shared face).
+    pub(super) fn carousel_wake(&self) -> Option<tokio::time::Instant> {
+        super::note::next_carousel_wake(
+            self.advance_at,
+            self.strip_note_at,
+            self.shutdown.as_ref().and_then(|page| page.at),
+        )
+    }
+
+    /// THE GOODBYE PAGE'S stored wake re-derived: at the rise and at
+    /// every resize — the window moved, so the sentence's window
+    /// moved with it (a parked title can start walking on a grow,
+    /// a walker park on a shrink — the gate is the geometry's).
+    pub(super) fn rearm_page(&mut self) {
+        let now = tokio::time::Instant::now();
+        if let Some(page) = self.shutdown.as_mut() {
+            page.rearm(super::shutdown::title_window(self.cols), now);
         }
     }
     /// The registry's in-flight count — the summary line's background
@@ -274,6 +315,7 @@ impl Session {
             strip_note_rx,
             strip_note: None,
             strip_note_at: None,
+            shutdown: None,
         }
     }
 }

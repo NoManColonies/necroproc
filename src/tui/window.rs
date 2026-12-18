@@ -53,7 +53,6 @@ use super::monitor::Monitor;
 use super::monitor::Settled;
 use super::monitor::beat_deadline;
 use super::note::Note;
-use super::note::next_carousel_wake;
 use super::operations::FeedWake;
 use super::progress;
 use super::progress::Dialog;
@@ -68,11 +67,10 @@ use super::view::draw;
 /// constant tick (the deferred-render law): keys and resizes, the
 /// daemon's lifecycle stream (retired into a pending future once it
 /// ends, so a dark daemon quiets the arm without ending the window —
-/// the ring carries the news; `q` remains the exit), the note
-/// carousel's advance (the note is global chrome), the control verbs'
-/// settle — and ONE DRIVER ARM for the active screen (the monitor's
-/// ring wake, beat and throb; the dashboard's stats stream and beat):
-/// the drivers swap by the active tab, and a hidden page's tick
+/// the ring carries the news; `q` remains the exit), the carousels'
+/// advance, the control verbs' settle — and ONE DRIVER ARM for the
+/// active screen (the goodbye page forcing the dashboard's): the
+/// drivers swap by the active tab, and a hidden page's tick
 /// computation is never invoked — its futures are not even built.
 /// (The arm count is the loop's honesty — every trigger IS a
 /// distinct arm — hence the allowance.)
@@ -172,13 +170,15 @@ pub(super) async fn window(
     // arm disarms, the note retiring with its voice.
     let mut strip_fact_live = true;
     let outcome = 'window: loop {
+        // THE CAROUSELS' WAKE: the earlier of the stored deadlines —
+        // the footer's, the strip's, the goodbye page's (one machine,
+        // three tenants); all `None` is the ADVANCE GATE handing the
+        // loop back to the idle tick. COPIED OUT before the pass's
+        // futures: the strip's channel borrows the session mutably
+        // through the select.
+        let advance_at = state.carousel_wake();
         // THE STRIP'S FACT: the shared ritual's refusal channel.
         let strip_fact = state.strip_note_rx.changed();
-        // THE CAROUSELS' WAKE: the EARLIER of the two stored
-        // deadlines arms one future — one machine, two tenants
-        // ([`note::next_carousel_wake`]); `None` for both is the
-        // ADVANCE GATE handing the loop back to the idle tick.
-        let advance_at = next_carousel_wake(state.advance_at, state.strip_note_at);
         let advance = async move {
             match advance_at {
                 Some(at) => tokio::time::sleep_until(at).await,
@@ -198,10 +198,18 @@ pub(super) async fn window(
         // pass — the match runs at future construction, so a hidden
         // page's deadline arithmetic and wake assembly never run (its
         // state persists in its driver struct; the streams simply wait
-        // in their buffers — watch semantics carry the gaps). The tab
-        // is copied out: the future borrows the drivers, never the
+        // in their buffers — watch semantics carry the gaps). THE
+        // PAGE FORCES THE DASHBOARD'S: while the goodbye page stands
+        // its ghosts and throb ride the dashboard driver's arms,
+        // whichever tab stood at the goodbye — the monitor's futures
+        // wait (the round-trip law), its state whole. The tab is
+        // copied out: the future borrows the drivers, never the
         // session.
-        let active = state.active;
+        let active = if state.shutdown.is_some() {
+            Tab::Dashboard
+        } else {
+            state.active
+        };
         let wake = async {
             match active {
                 Tab::Monitor => Wake::Monitor(monitor_driver.wait().await),
@@ -283,6 +291,13 @@ pub(super) async fn window(
                                     state.control = call;
                                     state.control_quiet = true;
                                 }
+                                // THE GOODBYE'S INSTALL: the wire is
+                                // the control verb, the page rises —
+                                // the lockdown glass while the
+                                // daemon settles.
+                                Flow::Shutdown(call) => {
+                                    super::shutdown::rise(call, &mut state, monitor.glyphs)
+                                }
                             }
                         }
                     }
@@ -312,6 +327,12 @@ pub(super) async fn window(
                             Flow::Quiet(call) => {
                                 state.control = call;
                                 state.control_quiet = true;
+                            }
+                            // THE GOODBYE'S INSTALL, the mouse's
+                            // twin: the row click that fired it rose
+                            // the page.
+                            Flow::Shutdown(call) => {
+                                super::shutdown::rise(call, &mut state, monitor.glyphs)
                             }
                         }
                     }
@@ -399,22 +420,15 @@ pub(super) async fn window(
                     Ok(Settled::Streaming(seed)) => {
                         // The streamed walk detached at `validated`:
                         // the dialog rises on the daemon's named
-                        // targets — rows live from the synced
-                        // summaries, the throbber pulse armed (the
-                        // MONITOR driver's arm — a switch can never
-                        // fire under a live dialog, a modal gates the
-                        // tabs). The pump task owns the story from
-                        // here (the stages as ring lines, the terminal
-                        // the throbber's still). The control slot is
-                        // already free for the next verb.
-                        //
-                        // A QUIET verb (the verb menu's dispatches)
-                        // keeps its seed for the pump but never rises
-                        // the glass: the tree above IS the progress
-                        // view — its in-flight rows throbbing the
-                        // truth (the lifecycle arm re-arms the beat
-                        // and the throb as the walk's transitions
-                        // land), the diary carrying the stages.
+                        // targets, rows live from the synced summaries,
+                        // the throbber pulse armed (the MONITOR
+                        // driver's arm — a modal gates the tabs). The
+                        // pump task owns the story from here. A QUIET
+                        // verb (the verb menu's dispatches) keeps its
+                        // seed for the pump but never rises the glass:
+                        // the tree above IS the progress view — its
+                        // in-flight rows throbbing the truth, the
+                        // diary carrying the stages.
                         if !state.control_quiet {
                             state.modal =
                                 Some(Kind::Progress(Dialog::new(seed, monitor.glyphs)));
@@ -442,17 +456,11 @@ pub(super) async fn window(
                         // The acknowledge landed: the gate lifts, the
                         // receipt speaks — THIS voice renders the same
                         // prose the ConfigApplied event's arm renders
-                        // ([`applied_receipt`]; the reply carries the
-                        // same diff). The pair arrives in no fixed
-                        // order, so the note never depends on which
-                        // landed last — a `None` here would erase the
-                        // event's toast whenever the reply followed it
-                        // (the wipe race: a screen poll can miss a
-                        // toast that lives only between the two
-                        // arrivals). The refresh itself stays the
-                        // event's business (this window is subscribed
-                        // too — it happens there, once, for every
-                        // window).
+                        // ([`applied_receipt`]). The pair arrives in no
+                        // fixed order, so both voices speak the same
+                        // words — the wipe race's cure. The refresh
+                        // stays the event's business (every window is
+                        // subscribed; it happens there, once).
                         state.config_gate = false;
                         state.note = Some(Note::new(
                             applied_receipt(&reply.diff),
@@ -471,10 +479,9 @@ pub(super) async fn window(
                     Ok(Settled::ConfigDiscarded(_)) => {
                         // The acknowledge landed: the gate lifts, the
                         // prose speaks — the SAME words the
-                        // ConfigDiscarded event's arm speaks, for the
-                        // same no-fixed-order law (the wipe race's
-                        // twin). The daemon keeps the old config; the
-                        // file on disk stays as the user wrote it.
+                        // ConfigDiscarded event's arm speaks (the wipe
+                        // race's twin). The daemon keeps the old
+                        // config; the file on disk stays as written.
                         state.config_gate = false;
                         state.note = Some(Note::new(
                             String::from("config discarded — the daemon keeps the old config"),
@@ -489,14 +496,12 @@ pub(super) async fn window(
                     Ok(Settled::ConfigRescanned(reply)) => {
                         // The stroke's reply IS the truth (no
                         // re-probe): the `none` face speaks the CLI's
-                        // own line — and lifts a standing gate (a gate
-                        // up at this settle means the pending vanished
-                        // elsewhere; the rescan proves the in-sync
-                        // world). The pending/error faces stay quiet:
-                        // the handler's announce() already fired the
-                        // `ConfigChanged` SSE and the arrival arm
-                        // spoke and gated — a second voice would
-                        // render twice.
+                        // own line — and lifts a standing gate (the
+                        // pending vanished elsewhere; the rescan proves
+                        // the in-sync world). The pending/error faces
+                        // stay quiet: the handler's announce() already
+                        // fired the SSE and the arrival arm spoke and
+                        // gated — a second voice would render twice.
                         if matches!(reply.pending, crate::wire::PendingConfig::None) {
                             state.note = Some(Note::new(
                                 String::from("config ok — nothing pending"),
@@ -508,12 +513,11 @@ pub(super) async fn window(
                     }
                     Ok(Settled::ConfigRefused(err)) => {
                         // The config verb refused: the refusal note
-                        // speaks it (the latest-wins law) — and the
-                        // gate's TRUTH is re-checked: a refusal that
-                        // means the pending is gone elsewhere (a CLI
-                        // acknowledge, a rival window) lifts the gate;
-                        // an invalid-pending refusal keeps it (`d` is
-                        // the escape).
+                        // speaks it (latest-wins) — and the gate's
+                        // TRUTH is re-checked: a refusal that means the
+                        // pending is gone elsewhere lifts the gate; an
+                        // invalid-pending refusal keeps it (`d` is the
+                        // escape).
                         state.note = Some(Note::new(
                             err.to_string(),
                             tokio::time::Instant::now(),
@@ -526,12 +530,11 @@ pub(super) async fn window(
                     Ok(Settled::Categories(reply)) => {
                         // The registry landed: the dialog rises on the
                         // snapshot — the picker's fetch-at-open law,
-                        // the glass owning its rows from open (no
-                        // cache law). MONITOR-SCOPED: the key answered
-                        // only on the monitor, and a racing tab switch
-                        // (`1` between the press and the settle)
-                        // never opens the glass over the dashboard —
-                        // the reply just lands, the next `g` re-fetches.
+                        // the glass owning its rows from open. MONITOR-
+                        // SCOPED: a racing tab switch (`1` between the
+                        // press and the settle) never opens the glass
+                        // over the dashboard — the reply just lands,
+                        // the next `g` re-fetches.
                         if state.active != Tab::Monitor {
                             continue;
                         }
@@ -560,27 +563,26 @@ pub(super) async fn window(
                             // cell of the glass next).
                             return Ok(Ending::Restart(terminal));
                         }
-                        // The daemon's goodbye settled: the pins were
-                        // released, the cascade has run to its end —
-                        // the reply's arrival IS the settle (the
-                        // CLI's own law). The diary keeps the line,
-                        // the goodbye rides out to `run` (printed on
-                        // the ordinary terminal after the shell
-                        // restores), and the loop breaks — the
-                        // farewell frame is the glass's last sight.
+                        // The daemon's goodbye settled: the cascade
+                        // has run to its end — the reply's arrival IS
+                        // the settle (the CLI's own law). The page
+                        // stood through it; the loop breaks and the
+                        // farewell frame — the page itself, the title
+                        // alone once the tree has drained — is the
+                        // glass's last sight before the shell.
                         let line = goodbye_line(reply.unpinned);
                         tracing::info!(target: LOG_TARGET, "{}", line.trim_end());
                         break 'window Ending::Goodbye(Some(line));
                     }
                     Err(err) => {
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
-                        // LATEST-WINS: the freshest refusal
-                        // resets the walk — and the ADVANCE GATE
-                        // re-arms only if the new prose overruns the
-                        // row (a short refusal stays static, owing no
-                        // wake). Arrival needs no gate beyond this:
-                        // the settled verb already woke and redraws
-                        // the loop.
+                        // LATEST-WINS: the freshest refusal resets the
+                        // walk — and the ADVANCE GATE re-arms only if
+                        // the new prose overruns the row. THE LIFT
+                        // beside it: a failed goodbye drops the page —
+                        // the footer speaks the refusal, the keys
+                        // return (the ruled failure face).
+                        state.shutdown = None;
                         state.note = Some(Note::new(
                             err.to_string(),
                             tokio::time::Instant::now(),
@@ -603,10 +605,8 @@ pub(super) async fn window(
                             }
                             // The daemon's truth moved for ONE
                             // process: that process's pane mirrors
-                            // it — holder or not — so the pane stays
-                            // faithful; the others keep their own
-                            // stored geometries (mixed geometries are
-                            // representable).
+                            // it — holder or not — the others keep
+                            // their own stored geometries.
                             Ok(crate::wire::LifecycleEvent::Resized {
                                 process,
                                 rows,
@@ -617,11 +617,9 @@ pub(super) async fn window(
                                     std::num::NonZeroU16::new(cols),
                                 ) {
                                     (Some(rows), Some(cols)) => {
-                                        // The daemon's truth, in the
-                                        // boot line's own vocabulary —
-                                        // the diary names whose
-                                        // geometry moved as its pane
-                                        // follows it.
+                                        // The diary names whose
+                                        // geometry moved, the pane
+                                        // following.
                                         tracing::info!(
                                             target: LOG_TARGET,
                                             screen = %format!("{}×{}", rows, cols),

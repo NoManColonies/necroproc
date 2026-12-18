@@ -81,6 +81,7 @@ mod pager;
 mod progress;
 mod search;
 mod session;
+mod shutdown;
 mod splash;
 mod term;
 mod text;

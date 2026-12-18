@@ -298,6 +298,15 @@ pub(super) async fn bare_window(
                                 state.control = call;
                                 state.control_quiet = false;
                             }
+                            // THE GOODBYE'S WIRE, BARE: a plain
+                            // control — NO PAGE rides it (the bare
+                            // windows take none; the version dialog's
+                            // restart is the only route here, its
+                            // mark already set).
+                            Flow::Shutdown(call) => {
+                                state.control = call;
+                                state.control_quiet = false;
+                            }
                             Flow::Quiet(call) => {
                                 state.control = call;
                                 state.control_quiet = true;
@@ -326,6 +335,13 @@ pub(super) async fn bare_window(
                             Flow::Quit => break 'window Ending::Goodbye(None),
                             Flow::Freeze(_) => {}
                             Flow::Control(call) => {
+                                state.control = call;
+                                state.control_quiet = false;
+                            }
+                            // THE GOODBYE'S WIRE, BARE: the mouse's
+                            // twin of the key arm — plain control,
+                            // no page.
+                            Flow::Shutdown(call) => {
                                 state.control = call;
                                 state.control_quiet = false;
                             }

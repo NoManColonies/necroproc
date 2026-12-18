@@ -127,4 +127,8 @@ pub(super) fn window_resized(
         state.cols,
         monitor.chosen.as_ref(),
     ));
+    // THE PAGE'S RE-ARM: the sentence's window moved with the row —
+    // a parked title can start walking on a grow, a walker park on
+    // a shrink (the gate is the geometry's).
+    state.rearm_page();
 }

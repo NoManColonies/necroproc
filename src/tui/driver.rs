@@ -691,15 +691,21 @@ pub(super) fn outcome_of(frame: &crate::wire::WalkProgress) -> Option<crate::cli
 /// under the same arm). A live progress dialog's pulse is its walk's
 /// own (armed at the rise, advanced by its pulses) — a transition
 /// must not touch it (the monitor's exception; the dashboard's
-/// re-arm is the stage's own law). The BEAT is the callers' own: the
-/// lifecycle arm re-arms it from the summaries, the operations arm
-/// has no summary news.
+/// re-arm is the stage's own law). THE GOODBYE PAGE the second
+/// exception: while it stands a settled world disarms nothing — its
+/// own pulse is the carousel's third tenant, and the driver's
+/// throb is no transition site's to stomp mid-drain. The BEAT is
+/// the callers' own: the lifecycle arm re-arms it from the
+/// summaries, the operations arm has no summary news.
 pub(super) fn rearm_throb(
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
     summaries: &[ProcessSummary],
     state: &Session,
 ) {
+    if state.shutdown.is_some() {
+        return;
+    }
     match state.active {
         Tab::Monitor => {
             if !matches!(state.modal, Some(Kind::Progress(_))) {

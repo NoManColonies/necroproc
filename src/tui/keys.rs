@@ -51,6 +51,12 @@ pub(super) enum Flow {
     /// throbbing the truth); a second glass on top would say nothing
     /// the row doesn't. Refusals keep the footer's voice either way.
     Quiet(Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>),
+    /// THE GOODBYE'S WIRE: the shutdown verb (the confirm row's
+    /// choice, the version dialog's restart the marked twin) joins
+    /// the select as its own arm AND the goodbye page rises — the
+    /// whole frame the lockdown glass while the daemon settles. The
+    /// bare windows install it as a plain control: no page there.
+    Shutdown(Pin<Box<dyn Future<Output = Result<Settled, ClientError>> + Send>>),
 }
 
 /// The keypress's dispatch: the acknowledge first (every key
@@ -81,6 +87,13 @@ pub(super) fn handle_key(
             if key.modifiers.contains(KeyModifiers::CONTROL)
     ) {
         return Flow::Quit;
+    }
+
+    // THE GOODBYE PAGE'S LOCKDOWN: while the page stands, every key
+    // is dead — ctrl-c alone kept its reflex above. The world the
+    // page shows is the daemon's own settle; no key has work here.
+    if state.shutdown.is_some() {
+        return Flow::Continue;
     }
 
     // THE CONFIG GATE: a pending change's footer note owns the
@@ -738,16 +751,21 @@ pub(super) fn dispatch_modal(
             return Flow::Continue;
         }
         return match action {
-            ConfirmAction::Shutdown => Flow::Control(monitor.shutdown_daemon()),
+            // THE GOODBYE: the wire goes out AND the page rises — the
+            // loop's install arms hand the flow to [`shutdown::rise`]
+            // (the bare windows take the wire plain).
+            ConfirmAction::Shutdown => Flow::Shutdown(monitor.shutdown_daemon()),
             ConfirmAction::RestartDaemon => {
                 // THE VERSION DIALOG'S RESTART: the shutdown wire is
                 // the remedy's first half — the session's mark turns
                 // the settle into the window's Restart ending (the
                 // boot re-runs above the loop; the fresh summon
                 // launches `current_exe`, the upgraded binary, so the
-                // re-init lands matched) instead of the goodbye.
+                // re-init lands matched) instead of the goodbye. The
+                // goodbye page rises with it — the same lockdown
+                // glass while the daemon settles.
                 state.restarting = true;
-                Flow::Control(monitor.shutdown_daemon())
+                Flow::Shutdown(monitor.shutdown_daemon())
             }
             ConfirmAction::Pin(name) => match state.active {
                 // THE QUIET LAW, ROW-SCOPED: the row verbs ride the

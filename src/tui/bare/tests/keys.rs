@@ -575,3 +575,45 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
     );
     assert!(state.modal.is_none(), "the tree's space is nobody's");
 }
+
+/// THE GOODBYE'S WIRE, BARE: the version dialog's restart routes
+/// through the shared modal remap and comes back as the goodbye's
+/// flow — and NO PAGE rises in the bare world: the bare loop's
+/// install arm takes the wire as a PLAIN control (the full window's
+/// rise is its own install arm's to perform).
+#[test]
+fn the_goodbye_wire_installs_plain_in_the_bare_world() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), Some("0.9.0"));
+    state.modal = Some(Kind::version_mismatch(&verdict));
+    // THE WALK AND THE CHOICE, through the bare table: the modal up
+    // delegates to the shared remap, the cursor born on cancel steps
+    // to confirm, and Enter dispatches.
+    handle_key(
+        key(KeyCode::Up),
+        BareKind::Tree,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    let flow = handle_key(
+        key(KeyCode::Enter),
+        BareKind::Tree,
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Shutdown(_)),
+        "one wire for both glasses"
+    );
+    assert!(state.restarting, "the settle's restart route is armed");
+    assert!(
+        state.shutdown.is_none(),
+        "no page rides the bare install — the loop's arm takes it plain"
+    );
+}

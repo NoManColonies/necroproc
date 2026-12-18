@@ -154,16 +154,18 @@ impl Note {
     }
 }
 
-/// THE TENANTS' WAKE: the loop arms the EARLIER of the two stored
-/// deadlines — the footer note's and the strip note's (one machine,
-/// two tenants) — and the advance arm fires for whichever is due.
-/// Both `None`: nothing owes a wake — the ADVANCE GATE hands the loop
-/// back to the ordinary idle tick (the footer's law, now shared).
+/// THE TENANTS' WAKE: the loop arms the EARLIER of the three stored
+/// deadlines — the footer note's, the strip note's, and the goodbye
+/// page's (one machine, three tenants) — and the advance arm fires
+/// for whichever is due. All `None`: nothing owes a wake — the
+/// ADVANCE GATE hands the loop back to the ordinary idle tick (the
+/// footer's law, now shared).
 pub(super) fn next_carousel_wake(
     footer: Option<tokio::time::Instant>,
     strip: Option<tokio::time::Instant>,
+    page: Option<tokio::time::Instant>,
 ) -> Option<tokio::time::Instant> {
-    footer.into_iter().chain(strip).min()
+    footer.into_iter().chain(strip).chain(page).min()
 }
 
 #[cfg(test)]
@@ -356,30 +358,40 @@ mod tests {
     }
 
     /// THE TENANTS' WAKE, PINNED: the loop arms the EARLIER of the
-    /// two stored deadlines — either tenant alone arms its own, both
-    /// arm the sooner, and both `None` arm nothing (the ADVANCE
-    /// GATE's shared face).
+    /// three stored deadlines — any one tenant alone arms its own,
+    /// several arm the sooner, and all `None` arm nothing (the
+    /// ADVANCE GATE's shared face).
     #[test]
-    fn the_tenants_wake_is_the_earlier_of_the_two() {
+    fn the_tenants_wake_is_the_earlier_of_the_three() {
         let early = tokio::time::Instant::now();
         let late = early + Duration::from_secs(5);
         assert_eq!(
-            super::next_carousel_wake(Some(late), None),
+            super::next_carousel_wake(Some(late), None, None),
             Some(late),
             "one tenant alone: its own deadline arms"
         );
         assert_eq!(
-            super::next_carousel_wake(None, Some(late)),
+            super::next_carousel_wake(None, Some(late), None),
             Some(late),
             "the strip alone: its own deadline arms"
         );
         assert_eq!(
-            super::next_carousel_wake(Some(late), Some(early)),
+            super::next_carousel_wake(None, None, Some(late)),
+            Some(late),
+            "the page alone: its own deadline arms"
+        );
+        assert_eq!(
+            super::next_carousel_wake(Some(late), Some(early), None),
             Some(early),
             "both standing: the EARLIER arms"
         );
         assert_eq!(
-            super::next_carousel_wake(None, None),
+            super::next_carousel_wake(None, Some(late), Some(early)),
+            Some(early),
+            "three tenants: the EARLIER arms"
+        );
+        assert_eq!(
+            super::next_carousel_wake(None, None, None),
             None,
             "neither owing: the loop keeps the idle tick"
         );

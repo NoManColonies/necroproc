@@ -276,6 +276,17 @@ pub(super) fn draw<B: Backend>(
 ) -> Result<(), B::Error> {
     let completed = terminal.draw(|frame| {
         let area = frame.area();
+        // THE GOODBYE PAGE: while it stands the frame is the page
+        // alone — the wash, the title, the tree's body draining —
+        // no chrome, no footer, no modal, no hint targets, no
+        // cursor claim.
+        if state.shutdown.is_some() {
+            state.hint_hits.clear();
+            if let Some(page) = state.shutdown.as_mut() {
+                super::shutdown::paint(frame.buffer_mut(), area, page, monitor, dashboard);
+            }
+            return;
+        }
         let [strip_area, horde_area, content_area, footer_area] = page_layout(area);
 
         // THE HINTS' TARGETS: cleared and refilled each frame — the
@@ -578,8 +589,9 @@ pub(super) fn draw<B: Backend>(
     // THE SWAP'S STASH: the body's cells as this paint left them —
     // the next arm's canvas seed (mid-flight paints skip inside the
     // gate — the canvas is the continuity). Only the monitor paints
-    // a panel; the dashboard's halves are no one's seed.
-    if state.active == Tab::Monitor {
+    // a panel; the dashboard's halves are no one's seed. The goodbye
+    // page paints no panel either: its frame is no one's seed.
+    if state.active == Tab::Monitor && state.shutdown.is_none() {
         let [_, _, content_area, _] = page_layout(completed.area);
         monitor
             .swap

@@ -251,13 +251,22 @@ util · entity → error → config + schema + wire → supervisor → server �
   changing (same name, unknown name, the boot aim, the menu's
   arrival) goes instant,
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
-  note, control verbs — ONE driver arm for the active screen, and
+  note, control verbs — ONE driver arm for the active screen — the
+  goodbye page forcing the dashboard's arms while it stands — and
   the pager's slide tick (the flight's frame beat; the completion
   lands the ARRIVAL — the incoming driver re-syncs from the current
   summaries, the pager retiring — while the flight re-arms the tick
   per step); the shutdown settle composes the goodbye and breaks the
-  loop through the farewell frame, the line landing on the ordinary
-  terminal after the shell restores),
+  loop through the farewell frame, the goodbye page the glass's last
+  sight, the line landing on the ordinary terminal after the shell
+  restores),
+  `shutdown.rs` the goodbye page — the lockdown glass the shutdown
+  confirm raises (the whole frame the page alone: the title in the
+  rules' grammar, the throbber leading the walked sentence — the
+  carousel's third tenant — and the tree's body below draining as
+  the daemon lays the world to rest; every key and mouse event dead
+  while it stands, ctrl-c alone keeping its reflex; the reply breaks
+  the loop through it, a failed goodbye lifting it),
   `bare.rs` the bare windows (`necroproc tree` and `necroproc
   tabular` — the dashboard's halves alone: no strip, no horde line,
   no rules, the body-only render over the whole glass minus one
@@ -484,8 +493,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   the session keeps the rects and the motion's hover address (the
   leg's spans bolding — colors and width untouched), and the walk
   dialog's `esc close` stays the one sight-only hint,
-  `session.rs` the window's application state,
-  `note.rs` the footer-note carousel, `capacity.rs` the ring-capacity
+  `session.rs` the window's application state (the goodbye page's
+  seat among it — its stored wake the carousel's third tenant),
+  `note.rs` the footer-note carousel (one machine, three tenants —
+  the footer's refusal, the strip's warning, the goodbye page's
+  sentence), `capacity.rs` the ring-capacity
   knob, `intro.rs` the intro knob (the flag-over-config resolution of
   the splash's switch, `resolve_intro` beside `resolve_capacity`),
   `monitor/` the daemon mirror (`mod.rs` the raise, the panes on
@@ -1001,6 +1013,15 @@ stamp row sits in the flow with its own dim bytes, the viewport's
 emptiness trailing it. Both goodbye
 triggers (ctrl-c and `POST /shutdown`) walk the same once-guarded path,
 so exactly one dump happens either way.
+
+The window's own goodbye rides the same settle: the shutdown confirm
+raises the goodbye page — the lockdown glass whose title walks its
+sentence beside the throbber while the tree's body drains below — and
+the reply's arrival is the settle, the page the glass's last sight
+before the shell restores. A failed goodbye lifts the page: the
+footer speaks the refusal and the keys return. The version dialog's
+restart takes the same page, its settle's mark turning the ending
+into the boot's re-run instead of the goodbye.
 
 ## poltergeist
 

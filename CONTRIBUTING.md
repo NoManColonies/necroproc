@@ -914,10 +914,16 @@ and the pending-config note owns the keyboard while it is up: `a`/`d`
 are the only keys that answer, every other keybind swallowed. Menu- and
 picker-dispatched verbs ask nothing — a dialog dispatch is already
 deliberate. The `s` confirm is the goodbye: on its confirm row the
-window breaks its loop with the farewell frame, restores the shell,
-and prints the CLI's exact finish line on the ordinary terminal —
-`daemon shut down`, or the released-pin count when the goodbye cost. A
-failed POST speaks the footer note and the window stays.
+goodbye page rises — the whole frame the lockdown glass, row one the
+title in the rules' grammar with the throbber leading the walked
+sentence, the tree's body below draining as the daemon lays the world
+to rest — every key and every mouse event dead while it stands,
+ctrl-c alone keeping its reflex. The reply's arrival breaks the loop
+through the farewell frame (the page the glass's last sight), the
+shell restores, and the CLI's exact finish line prints on the
+ordinary terminal — `daemon shut down`, or the released-pin count
+when the goodbye cost. A failed POST lifts the page: the footer
+speaks the refusal and the keys return.
 
 **The mouse answers the dialogs**: a **left click** on a dashboard
 row seats the cursor (the half's focus follows — the keys answer the
@@ -1124,7 +1130,7 @@ else is swallowed.
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `L` | logging modal — the daemon's tracing diary |
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
-| `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row fires `POST /shutdown`, the window exits and prints the finish line (`daemon shut down` — or the released count) on the ordinary terminal, and the daemon process dies |
+| `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row raises the goodbye page — the whole frame the lockdown glass (every key and mouse event dead, ctrl-c alone keeping its reflex), the throbber leading the walked sentence in the title, the tree's body draining as the daemon lays the world to rest; the reply's arrival breaks the window through the farewell frame and the finish line prints on the ordinary terminal (`daemon shut down` — or the released count), the daemon process dead beneath; a failed goodbye lifts the page, the footer speaking the refusal |
 | `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |

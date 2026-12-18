@@ -45,6 +45,11 @@ pub(super) fn handle_mouse(
     dashboard_driver: &mut DashboardDriver,
     tee: &RingTee,
 ) -> Flow {
+    // THE GOODBYE PAGE'S LOCKDOWN: every mouse event dead while the
+    // page stands — no wheel, no hover, no click routes anywhere.
+    if state.shutdown.is_some() {
+        return Flow::Continue;
+    }
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
             // The scrollable bodies (diary, keybind catalog, progress

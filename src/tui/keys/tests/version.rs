@@ -69,8 +69,8 @@ fn the_version_dialog_maps_both_choices() {
         &tee,
     );
     assert!(
-        matches!(flow, Flow::Control(_)),
-        "the restart fires the shutdown wire"
+        matches!(flow, Flow::Shutdown(_)),
+        "the restart fires the goodbye's wire"
     );
     assert!(state.modal.is_none(), "the glass closed behind the verb");
     assert!(state.restarting, "the settle's restart route is armed");

@@ -67,7 +67,9 @@ fn the_dispatch_maps_the_choice() {
     assert!(matches!(flow, Flow::Continue), "the cancel closes quietly");
     assert!(state.modal.is_none(), "the glass is gone");
 
-    // Again, the walk up to CONFIRM: the wire goes out.
+    // Again, the walk up to CONFIRM: the wire goes out — as THE
+    // GOODBYE'S FLOW, the page's own (the loop's install arms hand
+    // it to [`shutdown::rise`]; the bare windows take it plain).
     handle_key(
         key(KeyCode::Char('s')),
         &mut state,
@@ -93,10 +95,137 @@ fn the_dispatch_maps_the_choice() {
         &tee,
     );
     assert!(
-        matches!(flow, Flow::Control(_)),
-        "the confirm row fires the shutdown verb"
+        matches!(flow, Flow::Shutdown(_)),
+        "the confirm row fires the goodbye's flow"
     );
     assert!(state.modal.is_none(), "the glass closed behind the verb");
+}
+
+/// THE RESTART CHOICE FIRES THE SAME FLOW: the version dialog's
+/// restart arms the session's mark AND returns the goodbye's flow —
+/// one wire, one page (the bare window's plain install is the
+/// loop's own arm; the full window's rise rides [`shutdown::rise`]).
+#[test]
+fn the_restart_choice_fires_the_same_flow_and_marks_the_session() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), Some("0.9.0"));
+    state.modal = Some(Kind::version_mismatch(&verdict));
+    let flow = fire_confirm(
+        &mut state,
+        &mut monitor,
+        &mut monitor_driver,
+        &mut dashboard_driver,
+        &tee,
+    );
+    assert!(
+        matches!(flow, Flow::Shutdown(_)),
+        "one wire for both glasses"
+    );
+    assert!(state.restarting, "the settle's restart route is armed");
+}
+
+/// THE RISE: the goodbye's flow installed by the loop's arm — the
+/// wire in the control slot (a LOUD verb), the page built (the face
+/// rolled, the sentence on its opening breath), the footer's note
+/// and its wake dropped with them (the page replaces the whole
+/// frame), and the pulse arming the loop.
+#[test]
+fn the_rise_installs_the_wire_and_builds_the_page() {
+    let (monitor, mut state, _tee, _monitor_driver, _dashboard_driver) = world();
+    state.note = Some(Note::new(
+        String::from("a refusal"),
+        tokio::time::Instant::now(),
+    ));
+    state.rearm_note();
+    crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    assert!(state.shutdown.is_some(), "the page stands");
+    assert!(!state.control_quiet, "the goodbye is a LOUD verb");
+    assert!(
+        state.note.is_none() && state.advance_at.is_none(),
+        "the footer's voice dropped with its wake"
+    );
+    assert!(
+        state.carousel_wake().is_some(),
+        "the pulse arms the carousel's third tenant"
+    );
+}
+
+/// THE LOCKDOWN: while the page stands every key is swallowed — no
+/// verb, no modal, no tab, no acknowledge — ctrl-c alone keeping its
+/// reflex (the panicking operator's law under every state).
+#[test]
+fn every_key_is_dead_under_the_page_but_ctrl_c() {
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    for code in [
+        KeyCode::Char('q'),
+        KeyCode::Char('s'),
+        KeyCode::Char('1'),
+        KeyCode::Char('a'),
+        KeyCode::Char('D'),
+        KeyCode::Tab,
+        KeyCode::Enter,
+        KeyCode::Esc,
+        KeyCode::Up,
+    ] {
+        let flow = handle_key(
+            key(code),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(matches!(flow, Flow::Continue), "{code:?} is swallowed");
+        assert!(state.modal.is_none(), "no glass rises under the page");
+    }
+    let mut reflex = key(KeyCode::Char('c'));
+    reflex.modifiers = KeyModifiers::CONTROL;
+    assert!(
+        matches!(
+            handle_key(
+                reflex,
+                &mut state,
+                &mut monitor,
+                &mut monitor_driver,
+                &mut dashboard_driver,
+                &tee,
+            ),
+            Flow::Quit
+        ),
+        "ctrl-c keeps its reflex"
+    );
+}
+
+/// THE MOUSE IS INERT: wheel, motion, click — the page answers none
+/// of it, and stands untouched.
+#[test]
+fn the_mouse_is_inert_under_the_page() {
+    use crossterm::event::MouseButton;
+    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    for kind in [
+        MouseEventKind::ScrollUp,
+        MouseEventKind::ScrollDown,
+        MouseEventKind::Moved,
+        MouseEventKind::Down(MouseButton::Left),
+    ] {
+        let flow = handle_mouse(
+            MouseEvent {
+                kind,
+                column: 10,
+                row: 5,
+                modifiers: KeyModifiers::NONE,
+            },
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver,
+            &tee,
+        );
+        assert!(matches!(flow, Flow::Continue), "{kind:?} is consumed");
+    }
+    assert!(state.shutdown.is_some(), "the page stands untouched");
 }
 
 /// ESC CLOSES: the confirm has no toggle key of its own — Esc (and

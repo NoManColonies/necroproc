@@ -305,6 +305,42 @@ fn the_dashboard_beat_counts_every_live_attempt() {
     assert_eq!(quiet, None, "the rested and dead owe no beat");
 }
 
+/// THE GOODBYE PAGE'S SECOND EXCEPTION: while the page stands a
+/// settled world disarms nothing — the re-arm skips both drivers
+/// (the page's own pulse is the carousel's third tenant, the
+/// dashboard's throb no transition site's to stomp mid-drain);
+/// without the page the settled world's law stands unchanged.
+#[test]
+fn the_page_holds_the_pulse_over_a_settled_world() {
+    let settled = [summary("api", State::Alive, Some(0))];
+    let (_tx, rx) = watch::channel(0u64);
+    let mut monitor_driver = MonitorDriver::new(rx, &settled, 0);
+    let mut dashboard =
+        DashboardDriver::new(Box::pin(tokio_stream::pending()), &settled, 0, Vec::new());
+    let mut state = Session::new(Arc::new(parking_lot::Mutex::new(None)), Tab::Dashboard);
+
+    // THE CONTROL HALF, unpinned world: the settled world disarms.
+    let armed = Some(tokio::time::Instant::now());
+    dashboard.throb_at = armed;
+    super::rearm_throb(&mut monitor_driver, &mut dashboard, &settled, &state);
+    assert_eq!(
+        dashboard.throb_at, None,
+        "the settled world disarms without the page"
+    );
+
+    // THE PAGE: the same settled truth, the pulse HELD.
+    dashboard.throb_at = armed;
+    state.shutdown = Some(crate::tui::shutdown::Page::new(
+        &crate::cli::glyphs::Glyphs::ASCII,
+        tokio::time::Instant::now(),
+    ));
+    super::rearm_throb(&mut monitor_driver, &mut dashboard, &settled, &state);
+    assert_eq!(
+        dashboard.throb_at, armed,
+        "the page holds the pulse over a settled world"
+    );
+}
+
 /// THE TABLE'S SELECTION WALK: the first press lights row 0 (the
 /// step applies only once a cursor exists), both edges WRAP —
 /// the ring turns over the catalog — and an empty catalog has no
