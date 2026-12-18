@@ -128,7 +128,7 @@ Below, the two reference blocks: the config, then the terminal UI.
 ## The config reference
 
 YAML, validated against `necroproc.schema.json` (checked into the repo;
-`just cargo run -- schema` re-emits it for a YAML LSP mapping). Three sections
+`just cargo run -- schema` re-emits it for a YAML LSP mapping). Four sections
 plus the split key:
 
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
@@ -145,7 +145,8 @@ plus the split key:
   verify`, a pending parse) — and, broken later, the walk where it
   stands, never the daemon; the files are WATCHED and a settled edit
   hot-reloads the layer (every watcher re-targets, nothing restarts).
-  ROOT-ONLY: an included file declaring `[server]` (or `[ui]`) refuses —
+  ROOT-ONLY: an included file declaring `[server]` (or `[ui]`,
+  `[integration]`) refuses —
   the daemon must stay visible to the client's discovery peek.
 - `ui` — `glyphs` (`nerd-font`/`ascii` — under `nerd-font` the throbbers
   roll among three themed glyph arcs (a circle, a battery, an outlined
@@ -159,6 +160,16 @@ plus the split key:
   themeless set every surface speaks), `ring_capacity` (the TUI
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it).
+- `integration` — the clients' optional integrations. `herdr.enabled`
+  (false by default): when the TUI runs inside a Herdr pane, it
+  reports itself an agent through the pane's own door — the forest
+  folds to one of Herdr's agent states (`blocked` while a crash or a
+  deps failure needs a hand, `working` while anything lives or walks,
+  `idle` at rest) with a short summary phrase riding beside it, and
+  quitting releases the pane. The section is validated by the daemon
+  but acted on by the TUI alone; read fresh at every poll, so a
+  config apply flips it without restarting anything; outside a Herdr
+  pane, enabled or not, nothing reports.
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and
@@ -533,6 +544,7 @@ plus the split key:
   names both files — the root's closure is everything composed, so
   the law only bites non-root files); a repeated process or preset
   name refuses naming the PRIOR declaring file; `[server]` and `[ui]`
+  (and `[integration]`)
   stay root-only.
 
 The daemon watches its config file AND every file its composition

@@ -96,6 +96,7 @@ fn target_from(
 struct ClientPeek {
     server: Option<ServerPeek>,
     ui: Option<UiPeek>,
+    integration: Option<IntegrationPeek>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -108,6 +109,16 @@ struct UiPeek {
     glyphs: Option<GlyphTheme>,
     ring_capacity: Option<usize>,
     skip_intro: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+struct IntegrationPeek {
+    herdr: Option<HerdrPeek>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HerdrPeek {
+    enabled: Option<bool>,
 }
 
 fn peek(path: &Path) -> Result<ClientPeek, ConfigError> {
@@ -144,6 +155,17 @@ pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> 
 /// field above.
 pub fn read_ui_skip_intro(path: &Path) -> Result<Option<bool>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.skip_intro))
+}
+
+/// The `integration.herdr.enabled` field — the Herdr integration's
+/// switch. Same parse rules, same "peek error is layer absent"
+/// leniency as the `ui` fields above: a poll-time reader treats an
+/// unreadable layer as disabled, never worth failing a window over.
+pub fn read_integration_herdr_enabled(path: &Path) -> Result<Option<bool>, ConfigError> {
+    Ok(peek(path)?
+        .integration
+        .and_then(|integration| integration.herdr)
+        .and_then(|herdr| herdr.enabled))
 }
 
 #[cfg(test)]

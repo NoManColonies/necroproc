@@ -23,6 +23,7 @@ mod dashboard;
 mod dialog;
 mod guards;
 mod helpers;
+mod herdr;
 mod hints;
 mod hooks;
 mod logging;

@@ -69,6 +69,7 @@ mod dashboard;
 mod driver;
 mod ending;
 mod freeze;
+mod herdr;
 mod hint;
 mod intro;
 mod keys;
@@ -419,6 +420,15 @@ pub async fn run(
     let mut client = client;
     let mut monitor = monitor;
     let mut terminal = terminal;
+    // THE HERDR REPORTER: one per session loop, outside the laps —
+    // the sequence numbers must only ever climb, so the version
+    // dialog's in-app restart keeps the same face (the pane env read
+    // once at the raise; the config flag reads fresh every poll).
+    let mut herdr = herdr::Reporter::new(explicit_config);
+    // THE HERDR RAISE: the boot truth's first report — the same
+    // snapshot the drivers derive from, so a forest born at rest
+    // reports idle from the raise, never waiting for the first beat.
+    herdr.observe(&monitor.summaries);
     let outcome = loop {
         // The resize seat's contest channel: the ritual speaks the
         // refused lap's aim into it, the session's strip speaks the
@@ -441,10 +451,17 @@ pub async fn run(
             seat_token.clone(),
             process.is_some(),
             strip_note_rx,
+            &mut herdr,
         )
         .await;
         match ending {
-            Ok(Ending::Goodbye(line)) => break Ok(line),
+            Ok(Ending::Goodbye(line)) => {
+                // THE RELEASE BEFORE THE GOODBYE: the pane clears at
+                // once (the goodbye prints after the terminal
+                // restores).
+                herdr.release().await;
+                break Ok(line);
+            }
             Ok(Ending::Restart(glass)) => {
                 terminal = glass;
                 let mut boot = Some(Box::pin(raise_world(

@@ -68,9 +68,10 @@ libc = "0.2"
 anyhow = "1"
 # rt-multi-thread + net + signal serve the daemon's axum listener; io-util
 # drives the UDS client in tests; macros drives #[tokio::test]; time is
-# the rpc client's per-call timeouts and backoff sleeps. tokio 1.54.1
-# pinned (sync only).
-tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "net", "signal", "macros", "io-util", "time"] }
+# the rpc client's per-call timeouts and backoff sleeps; process is the
+# TUI's detached herdr CLI spawns (short timeout, kill on drop). tokio
+# 1.54.1 pinned (sync only).
+tokio = { version = "1.54.1", features = ["sync", "rt-multi-thread", "net", "signal", "macros", "io-util", "time", "process"] }
 parking_lot = "0.13.0"
 # THE DAEMON'S ENGINE (127): Ghostty's VT emulator as a standalone C
 # library, through its Rust binding (a thin `-sys` crate beneath). The

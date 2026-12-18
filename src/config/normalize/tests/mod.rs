@@ -805,6 +805,7 @@ fn the_whole_grimoire_normalizes_end_to_end() {
             rows: Some(24),
             ..Server::default()
         }),
+        integration: None,
         processes: vec![
             shorthand("postgres", "postgres"),
             shorthand("redis", "redis-server"),

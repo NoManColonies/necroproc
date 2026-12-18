@@ -108,6 +108,7 @@ pub mod client;
 pub mod reload;
 
 pub use client::ClientTarget;
+pub use client::read_integration_herdr_enabled;
 pub use client::read_ui_glyphs;
 pub use client::read_ui_ring_capacity;
 pub use client::read_ui_skip_intro;
@@ -166,10 +167,11 @@ pub struct Config {
     /// config file whose `processes` join the catalog, recursively.
     /// Relative paths anchor against THIS file's own directory; `~`
     /// expands; `$` refuses (literal paths, no env expansion). Each
-    /// file composes once, so cycles break free silently. `server` and
-    /// `ui` are root-only sections — an included file declaring either
-    /// refuses. A process's `depends_on` may only name processes
-    /// declared in its own file or in a file that file includes.
+    /// file composes once, so cycles break free silently. `server`,
+    /// `ui` and `integration` are root-only sections — an included
+    /// file declaring any of them refuses. A process's `depends_on`
+    /// may only name processes declared in its own file or in a file
+    /// that file includes.
     #[serde(default)]
     pub includes: Vec<PathBuf>,
     /// THIS FILE's category registry, in declaration order — the
@@ -185,6 +187,10 @@ pub struct Config {
     /// Client presentation preferences. The daemon validates this section but
     /// never renders with it — CLI clients read it.
     pub ui: Option<Ui>,
+    /// Client integration settings. The daemon validates this section
+    /// but never acts on it — the clients that opt in read it
+    /// themselves.
+    pub integration: Option<Integration>,
 }
 
 /// Which glyph set CLI clients decorate their lines with. A
@@ -220,6 +226,34 @@ pub struct Ui {
     /// `tabular`'s alike. Defaults to false. The `--skip-intro` flag
     /// overrides this.
     pub skip_intro: Option<bool>,
+}
+
+/// Client integration settings (the `[integration]` section).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Integration {
+    /// The Herdr integration: the TUI reports itself an agent into
+    /// the Herdr pane it runs inside, so a Herdr sidebar row breathes
+    /// with the process forest — working while anything lives,
+    /// blocked while anything needs a hand, idle at rest. Defaults to
+    /// false (absent reads disabled). Read fresh at every poll — a
+    /// config apply flips it without restarting anything; outside a
+    /// Herdr pane the integration is a silent no-op.
+    pub herdr: Option<Herdr>,
+}
+
+/// The Herdr pane integration (the `[integration.herdr]` sub-section).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Herdr {
+    /// Report the TUI's process forest to Herdr as an agent: the
+    /// rolled-up state (`idle` / `working` / `blocked`) rides the
+    /// pane's agent slot, a short summary phrase rides the pane's
+    /// metadata, and quitting releases both. Defaults to false
+    /// (absent reads disabled). The pane environment Herdr hands the
+    /// TUI must be present too — enabled outside a pane, nothing
+    /// reports.
+    pub enabled: Option<bool>,
 }
 
 /// Flat daemon settings (the `[server]` section).

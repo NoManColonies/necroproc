@@ -84,6 +84,7 @@ pub(super) async fn window(
     seat_token: SeatToken,
     aimed: bool,
     strip_note_rx: tokio::sync::watch::Receiver<Option<crate::entity::ProcessName>>,
+    herdr: &mut super::herdr::Reporter,
 ) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
     // splash painted — its diff memory holds the splash's last frame,
@@ -733,6 +734,7 @@ pub(super) async fn window(
                             }
                         }
                         monitor.sync().await;
+                        herdr.observe(&monitor.summaries);
                         // The beat re-arms from the fresh summaries
                         // (a spawn starts the uptime ticking, a
                         // death retires it); THE THROB's re-arm is
@@ -864,6 +866,7 @@ pub(super) async fn window(
                 // truth.
                 Wake::Monitor(MonitorWake::Beat) => {
                     monitor.sync().await;
+                    herdr.observe(&monitor.summaries);
                     monitor_driver.beat_at = beat_deadline(&monitor.summaries);
                 }
                 // The progress dialog's throbber pulse: one tick per
@@ -926,6 +929,7 @@ pub(super) async fn window(
                 // that renders an uptime).
                 Wake::Dashboard(DashboardWake::Beat) => {
                     monitor.sync().await;
+                    herdr.observe(&monitor.summaries);
                     dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
                 }
                 // The tree rows' throbber pulse: one tick per
@@ -962,25 +966,21 @@ pub(super) async fn window(
             .context(tui::IoSnafu {
                 action: "draw the panes",
             })?;
-            // THE SWAP'S BEAT: the sweep's stored deadline, armed
-            // after each draw — one beat per frame while the flight
-            // runs, the one heal beat past its end, silence after.
-            // NOWHERE else derives it (the frozen wake disarms — the
-            // deadline would fire hot on a past instant while no
-            // frames run).
+            // THE SWAP'S BEAT: the sweep's stored deadline, armed after each draw — one
+            // beat per frame while the flight runs, the one heal beat past its end,
+            // silence after. NOWHERE else derives it (the frozen wake disarms — the
+            // deadline would fire hot on a past instant while no frames run).
             monitor_driver.swap_at = monitor.swap.next_wake();
         }
     };
-    // THE RESTART'S GLASS IS GONE: the ending carries the terminal
-    // home for the re-raise — no farewell frame (the splash repaints
-    // every cell of the glass next). Every other ending keeps the
-    // glass, and the farewell rides one last frame — and at DEBUG it
-    // doubles as the severity-styling canary: it only reaches the ring
-    // under `RUST_LOG=debug`, and it renders dim — through the log
-    // modal, whose glass still stands when ctrl-c breaks the loop (the
-    // modal is the ring's only render site, so the canary needs the
-    // modal up at the farewell; `q` closes its modal first, ctrl-c
-    // does not).
+    // THE RESTART'S GLASS IS GONE: the ending carries the terminal home for the
+    // re-raise — no farewell frame (the splash repaints every cell of the glass
+    // next). Every other ending keeps the glass, and the farewell rides one last
+    // frame — and at DEBUG it doubles as the severity-styling canary: it only
+    // reaches the ring under `RUST_LOG=debug`, and it renders dim — through the
+    // log modal, whose glass still stands when ctrl-c breaks the loop (the modal
+    // is the ring's only render site, so the canary needs the modal up at the
+    // farewell; `q` closes its modal first, ctrl-c does not).
     if matches!(outcome, Ending::Restart(_)) {
         return Ok(outcome);
     }

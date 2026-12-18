@@ -13,12 +13,23 @@
       }
     },
     "includes": {
-      "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server` and\n`ui` are root-only sections — an included file declaring either\nrefuses. A process's `depends_on` may only name processes\ndeclared in its own file or in a file that file includes.",
+      "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server`,\n`ui` and `integration` are root-only sections — an included\nfile declaring any of them refuses. A process's `depends_on`\nmay only name processes declared in its own file or in a file\nthat file includes.",
       "type": "array",
       "default": [],
       "items": {
         "type": "string"
       }
+    },
+    "integration": {
+      "description": "Client integration settings. The daemon validates this section\nbut never acts on it — the clients that opt in read it\nthemselves.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Integration"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "processes": {
       "description": "The processes the daemon can raise.",
@@ -685,6 +696,20 @@
         }
       }
     },
+    "Herdr": {
+      "description": "The Herdr pane integration (the `[integration.herdr]` sub-section).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Report the TUI's process forest to Herdr as an agent: the\nrolled-up state (`idle` / `working` / `blocked`) rides the\npane's agent slot, a short summary phrase rides the pane's\nmetadata, and quitting releases both. Defaults to false\n(absent reads disabled). The pane environment Herdr hands the\nTUI must be present too — enabled outside a pane, nothing\nreports.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "HookFailureMode": {
       "description": "What one hook's failure does to the walk it rides — the shared\nvocabulary of BOTH hook structs ([`HookScript`] and\n[`LifecycleHook`]), consulted only in the postmortem and\npost_cleanup walks (the walks that continue past a failure).",
       "oneOf": [
@@ -803,6 +828,24 @@
       "required": [
         "cmd"
       ]
+    },
+    "Integration": {
+      "description": "Client integration settings (the `[integration]` section).",
+      "type": "object",
+      "properties": {
+        "herdr": {
+          "description": "The Herdr integration: the TUI reports itself an agent into\nthe Herdr pane it runs inside, so a Herdr sidebar row breathes\nwith the process forest — working while anything lives,\nblocked while anything needs a hand, idle at rest. Defaults to\nfalse (absent reads disabled). Read fresh at every poll — a\nconfig apply flips it without restarting anything; outside a\nHerdr pane the integration is a silent no-op.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Herdr"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     },
     "LifecycleHook": {
       "description": "One BOOK-END hook script: the shared option set — `cmd`, `args`,\n`cwd`, `env_file`, `env`, `timeout` — WITHOUT the stdout voices.\nThe unit of the two lifecycle book-end liturgies, the preset's\n`before_init` walk (the birth gate, before the process's first\nraise of a body) and its `post_cleanup` walk (the ending's walk,\nriding every banish). PLAIN SCRIPTS ONLY, by ruling: a book-end\nhook's stdout has no next process to pipe to and no walk to\nbequeath to — the screen voice is its only voice — so the struct\ncarries no `stdout_piped_to` at all, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",

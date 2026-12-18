@@ -13,7 +13,7 @@
 //!   a target already composed is skipped, so cycles break free
 //!   silently. Read-before-canonicalize: a missing include is a read
 //!   error naming includer and included.
-//! - **`server`/`ui` are root-only** — an included file declaring
+//! - **`server`/`ui`/`integration` are root-only** — an included file declaring
 //!   either refuses, the file named (a socket hidden in an include
 //!   would make the daemon invisible to the client's discovery peek,
 //!   which reads only the root file).
@@ -60,6 +60,7 @@ use crate::error::config::RootOnlySectionSnafu;
 use crate::util::paths;
 
 use super::Config;
+use super::Integration;
 use super::Process;
 use super::Ui;
 use super::config_anchor;
@@ -187,6 +188,7 @@ struct Walker {
     processes: Vec<Process>,
     server: Option<super::Server>,
     ui: Option<Ui>,
+    integration: Option<Integration>,
     deprecations: Vec<Deprecation>,
 }
 
@@ -199,6 +201,7 @@ impl Walker {
         Ok(Config {
             server: self.server.take(),
             ui: self.ui.take(),
+            integration: self.integration.take(),
             processes: std::mem::take(&mut self.processes),
             includes: Vec::new(),
             categories: Vec::new(),
@@ -253,8 +256,8 @@ impl Walker {
             path: resolved.clone(),
         })?;
 
-        // The root-only law: an included file declaring `server` or
-        // `ui` refuses, the file named.
+        // The root-only law: an included file declaring `server`,
+        // `ui` or `integration` refuses, the file named.
         if includer.is_some() {
             if config.server.is_some() {
                 return RootOnlySectionSnafu {
@@ -270,9 +273,17 @@ impl Walker {
                 }
                 .fail();
             }
+            if config.integration.is_some() {
+                return RootOnlySectionSnafu {
+                    file: canonical.clone(),
+                    section: "integration",
+                }
+                .fail();
+            }
         } else {
             self.server = config.server;
             self.ui = config.ui;
+            self.integration = config.integration;
         }
 
         // The DECLARED edges, recorded before the recursion — a dedup

@@ -326,7 +326,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   sight, wash and beat
   — swapped by the
   active tab, the hidden side's futures never built, its state
-  persisting the round-trip), `dashboard.rs` the landing screen's
+  persisting the round-trip), `herdr.rs` the Herdr integration (the
+  optional masquerade: the process summaries fold to Herdr's agent
+  words, the change-only report and the summary token ride the
+  pane's CLI detached, the quit releases — silent unless the config
+  enables it AND the pane env speaks), `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
   columns' surplus ladder: the fixed budgets and the floors the
@@ -999,6 +1003,27 @@ claim).
   with their reason. When a verb cannot be spoken (the daemon refused a
   preset swap mid-scroll), the picker's footer note walks a carousel: the
   note scrolls a window at a time, breathing at both ends, latest note wins.
+- **The Herdr integration** — an opt-in masquerade: when the TUI runs
+  inside a Herdr pane (the pane environment Herdr hands every
+  process) and `integration.herdr.enabled` stands in the config, the
+  window reports itself an agent through the pane's own CLI door —
+  no Herdr change, no PR, no release wait. The synced process
+  summaries fold to Herdr's agent words — a crash or a deps failure
+  anywhere reads blocked (a user must decide), a live, degraded, or
+  in-flight forest reads working, a forest at rest reads idle — and
+  the word leaves only on change: the same word twice is silence. A
+  short summary phrase rides the pane's metadata token (the crashes
+  counting with the deps failures, then the degraded, then the
+  in-flight walks, the good case one word), renewed with every state
+  report under a short TTL, so nothing outlives the TUI. Every
+  report spawns the herdr CLI detached — short timeout, output
+  discarded, failures ignored, only the latest report queued — never
+  a slowdown for the window; the quit sends the release before the
+  goodbye, so the pane clears at once (a crashed TUI falls to
+  Herdr's shell-prompt safety net). The flag reads fresh at every
+  poll — a config apply flips the integration without restarting
+  anything; disabled, the tree never says Herdr's name; enabled
+  outside a pane, a silent no-op.
 - **attach** — the minimal viewer: raw mode + the alternate screen, a
   local terminal on the client's seat seeded by the same snapshot, live
   chunks feeding it, tui-term's `PseudoTerminal` fullscreen with no
