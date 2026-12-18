@@ -11,6 +11,7 @@ use crate::entity::DEFAULT_STOP_TIMEOUT;
 
 mod deferred;
 mod env_files;
+mod secrets;
 mod steps;
 
 const CFG_DIR: &str = "/cfg";

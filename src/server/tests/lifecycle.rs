@@ -238,6 +238,68 @@ fn the_implicit_default_process_speaks_everything_at_the_top() {
     );
 }
 
+/// THE SECRET NAMES (132): the top carries the default-pin
+/// instruction's names, each explicit preset its own — the keychain
+/// names alone, never the env var names, never a value.
+#[test]
+fn the_describe_speaks_the_secret_names_alone() {
+    let mut shorthand = instruction("api", "default");
+    shorthand.secrets = vec![
+        crate::entity::SecretRef {
+            name: String::from("db-pass"),
+            env: String::from("DB_PASS"),
+        },
+        crate::entity::SecretRef {
+            name: String::from("api-token"),
+            env: String::from("API_TOKEN"),
+        },
+    ];
+    let mut staging = instruction("svc", "staging");
+    staging.secrets = vec![crate::entity::SecretRef {
+        name: String::from("staging-db"),
+        env: String::from("DB_PASS"),
+    }];
+
+    let response = described(
+        vec![
+            ("api", true, "default", vec![shorthand]),
+            (
+                "svc",
+                false,
+                "staging",
+                vec![staging, instruction("svc", "quiet")],
+            ),
+        ],
+        Vec::new(),
+    );
+    let [api, svc] = response.processes.as_slice() else {
+        panic!("two processes, two descriptions");
+    };
+    assert_eq!(
+        api.secrets,
+        vec![String::from("db-pass"), String::from("api-token")],
+        "the names alone ride the top level"
+    );
+    assert!(
+        api.secrets.iter().all(|name| name != "DB_PASS"),
+        "never the env var names"
+    );
+    let [quiet, pinned] = svc.presets.as_slice() else {
+        panic!("two explicit presets, name-sorted");
+    };
+    assert_eq!(quiet.name.as_str(), "quiet");
+    assert!(
+        quiet.secrets.is_empty(),
+        "the other preset's list stays its own"
+    );
+    assert_eq!(pinned.name.as_str(), "staging");
+    assert_eq!(
+        pinned.secrets,
+        vec![String::from("staging-db")],
+        "the preset's own names"
+    );
+}
+
 /// The top-level prose falls back to the DEFAULT-PIN preset's — the
 /// variant a bare pin raises — deliberately duplicating its `##`
 /// section: the top answers "what is this process", the sections list

@@ -210,6 +210,33 @@ pub(super) fn run_one_hook(
     for (key, value) in &built.env {
         command.env(key, value);
     }
+    // THE HOOK'S OWN SECRETS (132): read at the hook's own spawn,
+    // each value handed STRAIGHT to the command — the buffer living
+    // exactly its statement, no map of ours holding it, nothing
+    // cached. ISOLATED AT ITS SITE: the hook gets exactly what IT
+    // declared — the process's secrets are not here, and a
+    // bequeathed name of the same shape loses (these are the last
+    // pairs the hook is given). A read failure is the hook's
+    // spawn-failure path — the 127-shaped ending, the error's words
+    // on the stderr channel, the secret named and never a value —
+    // which the walk already speaks as `PreSpawn` / `BeforeInit`.
+    for reference in &built.secrets {
+        let value = match crate::secret::get(&reference.name) {
+            Ok(value) => value,
+            Err(error) => {
+                let message = format!("secret {}: {error}", reference.name);
+                if matches!(voice, StdoutPipe::Screen) {
+                    meta.write_output(message.as_bytes());
+                }
+                return HookRun {
+                    ending: HookEnding::Exited(spawn_failure_status()),
+                    stdout: Vec::new(),
+                    stderr: message.into_bytes(),
+                };
+            }
+        };
+        command.env(&reference.env, value);
+    }
     if let Some(dir) = &built.cwd {
         command.current_dir(dir);
     }
@@ -251,7 +278,7 @@ pub(super) fn run_one_hook(
                 meta.write_output(err.to_string().as_bytes());
             }
             return HookRun {
-                ending: HookEnding::Exited(spawn_failure_status(&err)),
+                ending: HookEnding::Exited(spawn_failure_status()),
                 stdout: Vec::new(),
                 stderr: err.to_string().into_bytes(),
             };
@@ -416,11 +443,11 @@ fn kill_group(child: &mut std::process::Child, pgid: u32) {
 /// A spawn failure surfaces as the hook's ending with an exit-shaped
 /// wrapper — the walk only asks "did the hook succeed?", and a script
 /// that could not start did not. The real error's words ride the
-/// stderr channel (echoed between the separators).
-fn spawn_failure_status(err: &std::io::Error) -> ExitStatus {
+/// stderr channel (echoed between the separators); the caller puts
+/// them there.
+fn spawn_failure_status() -> ExitStatus {
     use std::os::unix::process::ExitStatusExt;
     // 127 is the shell's conventional "command not found" — the
     // closest honest exit-shaped encoding of a spawn that never was.
-    let _ = err;
     ExitStatus::from_raw(127 << 8)
 }

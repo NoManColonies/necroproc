@@ -81,6 +81,7 @@ fn instruction(
         postmortem: Vec::new(),
         before_init: Vec::new(),
         post_cleanup: Vec::new(),
+        secrets: Vec::new(),
         check: None,
         watchs: WatchLayers {
             process: process_watchs.iter().map(PathBuf::from).collect(),

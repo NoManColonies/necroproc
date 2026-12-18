@@ -298,6 +298,15 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                 summary: pin_default.summary.clone(),
                 description: pin_default.description.clone(),
                 categories: node.categories.clone(),
+                // THE SECRET NAMES (132): the default-pin
+                // instruction's — the prose seat's law, the keychain
+                // names alone (never the env var names, never a
+                // value).
+                secrets: pin_default
+                    .secrets
+                    .iter()
+                    .map(|reference| reference.name.clone())
+                    .collect(),
                 // THE LAUNCH FACTS are `implicit_default`-only: a
                 // multi-preset process speaks per-preset below.
                 command: node
@@ -323,6 +332,13 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                             description: preset.description.clone(),
                             command: command_line(&preset.cmd, &preset.args),
                             depends_on: preset.depends_on.clone(),
+                            // THIS preset's own names — the same
+                            // names-only law.
+                            secrets: preset
+                                .secrets
+                                .iter()
+                                .map(|reference| reference.name.clone())
+                                .collect(),
                             deferred: preset.deferred,
                         })
                         .collect()

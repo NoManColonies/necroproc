@@ -281,6 +281,7 @@ mod tests {
             postmortem: Vec::new(),
             before_init: Vec::new(),
             post_cleanup: Vec::new(),
+            secrets: Vec::new(),
             check: None,
             watchs: crate::entity::WatchLayers::default(),
         }

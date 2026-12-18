@@ -780,6 +780,25 @@ pub struct Process {
     /// here refuses the config.
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
+    /// Secrets injected into THIS process's env at raise time — a
+    /// list of `{name, env}` tables (`crate::entity::SecretRef`):
+    /// `name` selects the value in the OS keychain (`necroproc
+    /// secret create` stores it), `env` names the variable it
+    /// arrives as. THE LAST STROKE: read fresh at every raise, after
+    /// every layer and the hooks' env bequests, right before the
+    /// exec — a value wins a duplicate silently and is never an
+    /// expansion base (a field naming its variable refuses the
+    /// attempt, the variable named). A name the keychain does not
+    /// hold refuses the raise. Never cached: a rotated value is
+    /// picked up by the next raise. ISOLATED AT ITS SITE: the hooks'
+    /// secrets are their own — a hook sees only what IT declares.
+    /// THE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`
+    /// this is the implicit default preset's list; beside explicit
+    /// `presets` the field is the same shorthand conflict every
+    /// preset-owned field speaks. Part of the implicit `default`
+    /// preset.
+    #[serde(default)]
+    pub secrets: Vec<crate::entity::SecretRef>,
     /// Named spawn variants. Without any, the process's own launcher fields form the
     /// implicit `default` preset.
     #[serde(default)]
@@ -942,6 +961,16 @@ pub struct Preset {
     /// a stdout key here refuses the config.
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
+    /// THIS preset's secrets — the process-level field's law at this
+    /// site: read fresh at raise time, the last env stroke (a value
+    /// wins a duplicate silently, never an expansion base), a
+    /// missing name refusing the raise, nothing cached. ISOLATED AT
+    /// ITS SITE: the process-level list — the shorthand's — never
+    /// merges into a preset's; only THIS list reaches THIS preset's
+    /// command. A preset swap swaps the list; an edit restarts the
+    /// running attempt in place.
+    #[serde(default)]
+    pub secrets: Vec<crate::entity::SecretRef>,
 }
 
 #[cfg(test)]

@@ -49,6 +49,7 @@ fn metadata() -> Arc<ProcessMetadata> {
             postmortem: Vec::new(),
             before_init: Vec::new(),
             post_cleanup: Vec::new(),
+            secrets: Vec::new(),
             check: None,
         },
     );

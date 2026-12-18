@@ -481,6 +481,148 @@ processes:
     assert_eq!(sources, vec![ProcessName::new("c")]);
 }
 
+/// THE APPLY'S SECRETS LAW (132): a `secrets` change on the RUNNING
+/// preset restarts in place; another preset's and a hook's never do —
+/// the restart is the process/preset list's alone. The bodies sit on
+/// a faked `Alive` selection: the classification only — the flip
+/// lands, and with no watchdog seated nothing walks.
+#[tokio::test]
+async fn a_secrets_change_restarts_the_running_preset_alone() {
+    let dev_secrets = |env: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: {env}
+        pre_spawn:
+          - cmd: /usr/bin/true
+            secrets:
+              - name: hook-pass
+                env: HOOK_PASS
+      - name: prod
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: DB_PASS
+"
+        )
+    };
+    let hook_secrets = |env: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: DB_PASS
+        pre_spawn:
+          - cmd: /usr/bin/true
+            secrets:
+              - name: hook-pass
+                env: {env}
+      - name: prod
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: DB_PASS
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&dev_secrets("DB_PASS")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    // The faked life: `Alive` with the dev body as the birth — the
+    // classification's two watches. The birth body is captured BEFORE
+    // any apply: the flip rewrites the selection, the view syncs.
+    let from = meta.default_pin();
+    assert_eq!(from.preset.as_str(), "dev");
+    assert_eq!(from.secrets[0].env, "DB_PASS");
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+
+    // The hook's list edited: SYNC ONLY — the diff never reads the
+    // four hook lists.
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&hook_secrets("HOOK_URL")),
+        Duration::from_secs(1),
+    );
+    assert!(
+        diff.restarted.is_empty(),
+        "a hook's secrets edit syncs only: {:?}",
+        diff.restarted
+    );
+
+    // Another preset's list edited: silent until that preset is
+    // selected — only the RUNNING preset's body is compared.
+    let prod_edited = "
+processes:
+  - name: app
+    presets:
+      - name: dev
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: DB_PASS
+        pre_spawn:
+          - cmd: /usr/bin/true
+            secrets:
+              - name: hook-pass
+                env: HOOK_PASS
+      - name: prod
+        cmd: /usr/bin/true
+        secrets:
+          - name: db-pass
+            env: DB_URL
+";
+    let diff = grimoire.apply_diff(&resolved_from_yaml(prod_edited), Duration::from_secs(1));
+    assert!(
+        diff.restarted.is_empty(),
+        "another preset's secrets edit restarts nothing: {:?}",
+        diff.restarted
+    );
+
+    // The RUNNING preset's list edited: the in-place restart — the
+    // `config-apply` voice's classification, the flip visible here.
+    let diff = grimoire.apply_diff(
+        &resolved_from_yaml(&dev_secrets("DB_URL")),
+        Duration::from_secs(1),
+    );
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "the running preset's secrets edit restarts in place"
+    );
+
+    // THE PIN'S CLOSURE: two bodies differing only in `secrets`
+    // EXECUTE differently — a swap between them moves the attempt.
+    // The twin silence: a hook-only swap never is.
+    let dev_body = |yaml: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new("dev")))
+            .expect("the dev body")
+            .clone()
+    };
+    let to = dev_body(&dev_secrets("DB_URL"));
+    assert!(
+        super::super::restart::bodies_differ(&from, &to),
+        "a secrets-only swap is an execution change"
+    );
+    let to_hook = dev_body(&hook_secrets("HOOK_URL"));
+    assert!(
+        !super::super::restart::bodies_differ(&from, &to_hook),
+        "a hook-only swap moves no attempt"
+    );
+}
+
 /// CONCURRENT BIRTH-CLAIM RETRACTION: two racing `request_raise` callers
 /// seat independent tokens; the first caller losing `claim_spawn` and
 /// calling `retract_raise` must never strip the winner's token before

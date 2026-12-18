@@ -138,13 +138,16 @@ struct HookFacts<'a> {
 
 /// One hook, fully resolved: the exec vocabulary — every field
 /// expanded, every path anchored (or the process's resolved cwd
-/// adopted), the execution env assembled layer by layer.
+/// adopted), the execution env assembled layer by layer — plus the
+/// hook's OWN secret references, AS WRITTEN (names and env names,
+/// never a value: the read is the run's own last stroke).
 #[derive(Debug)]
 pub(super) struct BuiltHook {
     cmd: String,
     args: Vec<String>,
     cwd: Option<PathBuf>,
     env: BTreeMap<String, String>,
+    secrets: Vec<crate::entity::SecretRef>,
 }
 
 /// How one hook's run ended. `Exited` is the hook's own ending; the

@@ -121,6 +121,33 @@ pub struct EnvLayers {
     pub preset_env: EnvMap,
 }
 
+/// A secret reference: the keychain name to load and the env var to
+/// inject the value as — both required, carried AS WRITTEN. The VALUE
+/// is never config vocabulary: it is read from the OS keychain at
+/// raise time (the spawn's last stroke) and nowhere earlier, entering
+/// no map of ours — never an expansion base, never a log line, never
+/// the wire, never cached between reads. Carried by the process and
+/// preset `secrets` lists and by the hooks' own (`pre_spawn` /
+/// `before_init` only — a teardown hook declaring the field refuses
+/// the config at load).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecretRef {
+    /// The secret's name in the OS keychain, under necroproc's one
+    /// service name — what `necroproc secret create` stores and
+    /// `necroproc secret list` enumerates. Required; empty refuses
+    /// the config at load, and a name the keychain does not hold
+    /// refuses the raise.
+    pub name: String,
+    /// The env var the value is injected as. THE LAST ENV STROKE: it
+    /// wins a duplicate silently and is never an expansion base (a
+    /// field naming it refuses `MissingVar`, the variable named — the
+    /// variable joins no agg). The reserved names (`PWD`,
+    /// `DAEMON_PWD`, the `NECROPROC_*` facts) refuse at load. Empty
+    /// refuses the config at load.
+    pub env: String,
+}
+
 /// One hook script: a MINI-INSTRUCTION the daemon execs beside the
 /// process's own command — the unit of BOTH liturgies, the preset's
 /// `pre_spawn` walk (before the command) and its `postmortem` walk
@@ -223,6 +250,16 @@ pub struct HookScript {
     /// failure (the hook never ran) never consults.
     #[serde(default)]
     pub failure_mode: HookFailureMode,
+    /// The secrets THIS hook loads itself — a list of [`SecretRef`]
+    /// tables (`name` in the keychain, `env` the var to inject the
+    /// value as). Read fresh at the hook's own spawn and handed
+    /// straight to its env, the value dropped at once: nothing
+    /// cached, no value in any map of ours. ISOLATED AT ITS SITE: the
+    /// process's secrets never reach a hook, and this hook's never
+    /// reach another. TEARDOWN REFUSES: a `postmortem` entry carrying
+    /// any refuses the config at load.
+    #[serde(default)]
+    pub secrets: Vec<SecretRef>,
 }
 
 /// The hook script's raw YAML face: every key optional-flagged so the
@@ -254,6 +291,8 @@ struct HookScriptRaw {
     stdout_as_env_bequest: Option<bool>,
     #[serde(default)]
     failure_mode: HookFailureMode,
+    #[serde(default)]
+    secrets: Vec<SecretRef>,
 }
 
 impl<'de> Deserialize<'de> for HookScript {
@@ -298,6 +337,7 @@ impl<'de> Deserialize<'de> for HookScript {
             timeout: raw.timeout,
             stdout_piped_to,
             failure_mode: raw.failure_mode,
+            secrets: raw.secrets,
         })
     }
 }
@@ -399,6 +439,12 @@ pub struct LifecycleHook {
     /// nothing continues past it, so there is nothing here to govern.
     #[serde(default)]
     pub failure_mode: HookFailureMode,
+    /// The secrets THIS hook loads itself — the [`HookScript`] list's
+    /// law verbatim: read at the hook's own spawn, isolated at this
+    /// site, dropped at once. TEARDOWN REFUSES: a `post_cleanup`
+    /// entry carrying any refuses the config at load.
+    #[serde(default)]
+    pub secrets: Vec<SecretRef>,
 }
 
 /// The RAW watchs layers an instruction carries — file paths AS
@@ -576,4 +622,10 @@ pub struct ProcessInstruction {
     /// warn-and-continue: the banish completes regardless.
     #[serde(default)]
     pub post_cleanup: Vec<LifecycleHook>,
+    /// THIS preset's secret references — AS WRITTEN (the names and
+    /// env names, never a value; [`SecretRef`]'s law). Read fresh at
+    /// the raise's last stroke; the birth snapshot carries the list,
+    /// so an edited `secrets` restarts a running attempt in place.
+    #[serde(default)]
+    pub secrets: Vec<SecretRef>,
 }

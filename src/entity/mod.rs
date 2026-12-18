@@ -24,6 +24,7 @@ pub use instruction::LifecycleHook;
 pub use instruction::PresetName;
 pub use instruction::ProcessInstruction;
 pub use instruction::ProcessName;
+pub use instruction::SecretRef;
 pub use instruction::State;
 pub use instruction::StdoutPipe;
 pub use instruction::WatchLayers;

@@ -18,6 +18,7 @@ mod bookends;
 mod build;
 mod failure;
 mod run;
+mod secrets;
 
 /// A bare metadata for the walk's banner voice + state watch:
 /// `Idle` by birth — the walk polls for `Rising`, so tests SET the
@@ -66,6 +67,7 @@ fn instruction() -> ProcessInstruction {
         postmortem: Vec::new(),
         before_init: Vec::new(),
         post_cleanup: Vec::new(),
+        secrets: Vec::new(),
         check: None,
         watchs: crate::entity::WatchLayers::default(),
     }

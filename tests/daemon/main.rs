@@ -49,6 +49,8 @@ mod screen;
 mod seats;
 #[cfg(target_os = "linux")]
 mod secret;
+#[cfg(target_os = "linux")]
+mod secrets;
 mod server_env;
 mod shutdown;
 mod snapshots;

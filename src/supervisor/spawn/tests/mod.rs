@@ -59,6 +59,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         postmortem: Vec::new(),
         before_init: Vec::new(),
         post_cleanup: Vec::new(),
+        secrets: Vec::new(),
         check: None,
         watchs: crate::entity::WatchLayers::default(),
     }

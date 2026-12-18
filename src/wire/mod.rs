@@ -240,6 +240,12 @@ pub struct ProcessDescription {
     /// time; the config's vocabulary, not the resolved strings).
     pub command: Option<String>,
     pub depends_on: Vec<ProcessName>,
+    /// The secret NAMES declared on the default-pin instruction — the
+    /// keychain names alone, never the env var names, never a value
+    /// (the injection reads at raise time; the surface speaks the
+    /// references).
+    #[serde(default)]
+    pub secrets: Vec<String>,
     /// Whether this process's implicit default preset is a deferred
     /// dependency (always `false` for explicit multi-preset processes,
     /// which speak per-preset below).
@@ -261,6 +267,9 @@ pub struct PresetDescription {
     pub description: Option<String>,
     pub command: String,
     pub depends_on: Vec<ProcessName>,
+    /// THIS preset's own secret NAMES — the same names-only law.
+    #[serde(default)]
+    pub secrets: Vec<String>,
     /// Whether this preset is a deferred dependency (`deferred: true`).
     #[serde(default)]
     pub deferred: bool,

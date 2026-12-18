@@ -78,10 +78,10 @@ fn render<'a>(processes: impl IntoIterator<Item = &'a ProcessDescription>) -> St
 }
 
 /// One process's block: the header, then its body — the bullets
-/// (Summary, Description, Categories, Command, Dependencies — absent
-/// ones skipped), the control pair (Pin/Unpin — EVERY process speaks
-/// them), `Presets` when explicit presets exist, and a `## preset`
-/// section per explicit preset. The control pair keeps every block's
+/// (Summary, Description, Categories, Command, Dependencies, Secrets
+/// — absent ones skipped), the control pair (Pin/Unpin — EVERY
+/// process speaks them), `Presets` when explicit presets exist, and a
+/// `## preset` section per explicit preset. The control pair keeps every block's
 /// body non-empty; the walk's separator (one blank line) never doubles.
 fn render_process(out: &mut String, process: &ProcessDescription) {
     out.push_str("# ");
@@ -102,6 +102,13 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
         &mut body,
         "Dependencies",
         process.depends_on.iter().map(ProcessName::as_str),
+    );
+    // THE SECRET NAMES (132): the keychain names alone — never the
+    // env var names, never a value.
+    names_bullet(
+        &mut body,
+        "Secrets",
+        process.secrets.iter().map(String::as_str),
     );
     if process.deferred {
         prose_bullet(&mut body, "Deferred", Some("true"));
@@ -142,6 +149,11 @@ fn render_preset(out: &mut String, process: &str, preset: &PresetDescription) {
         &mut body,
         "Dependencies",
         preset.depends_on.iter().map(ProcessName::as_str),
+    );
+    names_bullet(
+        &mut body,
+        "Secrets",
+        preset.secrets.iter().map(String::as_str),
     );
     if preset.deferred {
         prose_bullet(&mut body, "Deferred", Some("true"));
@@ -223,6 +235,7 @@ mod tests {
             categories: Vec::new(),
             command: None,
             depends_on: Vec::new(),
+            secrets: Vec::new(),
             deferred: false,
             presets: Vec::new(),
         }
@@ -236,6 +249,7 @@ mod tests {
             description: None,
             command: command.to_owned(),
             depends_on: Vec::new(),
+            secrets: Vec::new(),
             deferred: false,
         }
     }
@@ -265,6 +279,38 @@ mod tests {
              - **Dependencies:** postgres, redis\n\
              - **Pin:** `necroproc pin api`\n\
              - **Unpin:** `necroproc unpin api`\n"
+        );
+    }
+
+    /// THE SECRET NAMES (132): the bullet rides after Dependencies —
+    /// the keychain names alone, joined — and an empty list skips it
+    /// (the other pins' silence proves the skip). The preset's
+    /// section carries its own list.
+    #[test]
+    fn the_secrets_bullet_speaks_the_names_alone() {
+        let mut process = described("api");
+        process.depends_on = vec![ProcessName::new("postgres")];
+        process.secrets = vec![String::from("db-pass"), String::from("api-token")];
+        let mut staging = preset("staging", "cargo run --bin api");
+        staging.secrets = vec![String::from("staging-db")];
+        process.presets = vec![staging];
+
+        let rendered = render(&[process]);
+        assert_eq!(
+            rendered,
+            "# api\n\
+             \n\
+             - **Dependencies:** postgres\n\
+             - **Secrets:** db-pass, api-token\n\
+             - **Pin:** `necroproc pin api`\n\
+             - **Unpin:** `necroproc unpin api`\n\
+             - **Presets:** staging\n\
+             \n\
+             ## staging\n\
+             \n\
+             - **Command:** `cargo run --bin api`\n\
+             - **Secrets:** staging-db\n\
+             - **Pin:** `necroproc pin api --preset staging`\n"
         );
     }
 

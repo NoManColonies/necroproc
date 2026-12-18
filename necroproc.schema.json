@@ -521,6 +521,14 @@
             "name": {
               "$ref": "#/$defs/DescribeResponse/$defs/PresetName"
             },
+            "secrets": {
+              "description": "THIS preset's own secret NAMES — the same names-only law.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
+            },
             "summary": {
               "type": [
                 "string",
@@ -580,6 +588,14 @@
               "type": "array",
               "items": {
                 "$ref": "#/$defs/DescribeResponse/$defs/PresetDescription"
+              }
+            },
+            "secrets": {
+              "description": "The secret NAMES declared on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
               }
             },
             "summary": {
@@ -727,6 +743,14 @@
           "$ref": "#/$defs/HookFailureMode",
           "default": "ignored"
         },
+        "secrets": {
+          "description": "The secrets THIS hook loads itself — a list of [`SecretRef`]\ntables (`name` in the keychain, `env` the var to inject the\nvalue as). Read fresh at the hook's own spawn and handed\nstraight to its env, the value dropped at once: nothing\ncached, no value in any map of ours. ISOLATED AT ITS SITE: the\nprocess's secrets never reach a hook, and this hook's never\nreach another. TEARDOWN REFUSES: a `postmortem` entry carrying\nany refuses the config at load.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          }
+        },
         "stdout_as_env_bequest": {
           "description": "Deprecated alias: reads exactly as `stdout_piped_to: env_bequest` (false as `screen`). Write the new key — the old key beside it refuses the config.",
           "deprecated": true
@@ -806,6 +830,14 @@
           "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`post-cleanup aborted (#N)`), and the remaining hooks never\nspeak — though the ENDING itself is not blockable by its own\ncleanup: the selection clear, the `Banished` write, and the\ndeps release ride after the walk whatever it did. INERT on the\n`before_init` gate: a failure there crashes the birth —\nnothing continues past it, so there is nothing here to govern.",
           "$ref": "#/$defs/HookFailureMode",
           "default": "ignored"
+        },
+        "secrets": {
+          "description": "The secrets THIS hook loads itself — the [`HookScript`] list's\nlaw verbatim: read at the hook's own spawn, isolated at this\nsite, dropped at once. TEARDOWN REFUSES: a `post_cleanup`\nentry carrying any refuses the config at load.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          }
         },
         "timeout": {
           "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: a before-init\ntimeout crashes the birth (`before-init-failed`); a\npost-cleanup timeout warns and the banish continues. Absent:\nthe hook is unbounded — a birth's walk can still be aborted by\nthe `Dying` state (the kill's escape hatch), a cleanup's walk\nnever (nothing moves a banish).",
@@ -1809,6 +1841,14 @@
             "$ref": "#/$defs/HookScript"
           }
         },
+        "secrets": {
+          "description": "THIS preset's secrets — the process-level field's law at this\nsite: read fresh at raise time, the last env stroke (a value\nwins a duplicate silently, never an expansion base), a\nmissing name refusing the raise, nothing cached. ISOLATED AT\nITS SITE: the process-level list — the shorthand's — never\nmerges into a preset's; only THIS list reaches THIS preset's\ncommand. A preset swap swaps the list; an edit restarts the\nrunning attempt in place.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          }
+        },
         "stop_timeout": {
           "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`).",
           "anyOf": [
@@ -1875,6 +1915,14 @@
         },
         "name": {
           "$ref": "#/$defs/PresetDescription/$defs/PresetName"
+        },
+        "secrets": {
+          "description": "THIS preset's own secret NAMES — the same names-only law.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "summary": {
           "type": [
@@ -2044,6 +2092,14 @@
             "$ref": "#/$defs/Preset"
           }
         },
+        "secrets": {
+          "description": "Secrets injected into THIS process's env at raise time — a\nlist of `{name, env}` tables (`crate::entity::SecretRef`):\n`name` selects the value in the OS keychain (`necroproc\nsecret create` stores it), `env` names the variable it\narrives as. THE LAST STROKE: read fresh at every raise, after\nevery layer and the hooks' env bequests, right before the\nexec — a value wins a duplicate silently and is never an\nexpansion base (a field naming its variable refuses the\nattempt, the variable named). A name the keychain does not\nhold refuses the raise. Never cached: a rotated value is\npicked up by the next raise. ISOLATED AT ITS SITE: the hooks'\nsecrets are their own — a hook sees only what IT declares.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthis is the implicit default preset's list; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Part of the implicit `default`\npreset.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          }
+        },
         "snapshot_file": {
           "description": "Screen-snapshot destination for this process: on shutdown, the\nprocess's screen history is dumped here atomically. Relative\npaths resolve against the config file's directory. A\nPROCESS-level setting — one file per process regardless of how\nmany presets it declares. Absent: no snapshot is written.",
           "type": [
@@ -2134,6 +2190,14 @@
             "$ref": "#/$defs/ProcessDescription/$defs/PresetDescription"
           }
         },
+        "secrets": {
+          "description": "The secret NAMES declared on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "summary": {
           "type": [
             "string",
@@ -2178,6 +2242,14 @@
             },
             "name": {
               "$ref": "#/$defs/ProcessDescription/$defs/PresetName"
+            },
+            "secrets": {
+              "description": "THIS preset's own secret NAMES — the same names-only law.",
+              "type": "array",
+              "default": [],
+              "items": {
+                "type": "string"
+              }
             },
             "summary": {
               "type": [
@@ -2301,6 +2373,25 @@
           "type": "string"
         }
       }
+    },
+    "SecretRef": {
+      "description": "A secret reference: the keychain name to load and the env var to\ninject the value as — both required, carried AS WRITTEN. The VALUE\nis never config vocabulary: it is read from the OS keychain at\nraise time (the spawn's last stroke) and nowhere earlier, entering\nno map of ours — never an expansion base, never a log line, never\nthe wire, never cached between reads. Carried by the process and\npreset `secrets` lists and by the hooks' own (`pre_spawn` /\n`before_init` only — a teardown hook declaring the field refuses\nthe config at load).",
+      "type": "object",
+      "properties": {
+        "env": {
+          "description": "The env var the value is injected as. THE LAST ENV STROKE: it\nwins a duplicate silently and is never an expansion base (a\nfield naming it refuses `MissingVar`, the variable named — the\nvariable joins no agg). The reserved names (`PWD`,\n`DAEMON_PWD`, the `NECROPROC_*` facts) refuse at load. Empty\nrefuses the config at load.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The secret's name in the OS keychain, under necroproc's one\nservice name — what `necroproc secret create` stores and\n`necroproc secret list` enumerates. Required; empty refuses\nthe config at load, and a name the keychain does not hold\nrefuses the raise.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "env"
+      ]
     },
     "Server": {
       "description": "Flat daemon settings (the `[server]` section).",

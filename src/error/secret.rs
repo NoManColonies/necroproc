@@ -2,8 +2,11 @@
 //! against `main`'s dispatcher (through the transparent `Secret`
 //! variant). keyring-core's own error is non-exhaustive and carries a
 //! credential vector in one arm — it is read at ONE pure seat
-//! ([`voice`]), boxed into the variants, and never crosses into
-//! `SpawnError` (the size lesson).
+//! ([`voice`]) and boxed into the variants. THE RAW ERROR never
+//! crosses into `SpawnError` (the size lesson: its
+//! `Ambiguous(Vec<Entry>)`); the boxed voices do — the injection's
+//! raise carries a [`SecretError`] as its `SpawnError::Secret`
+//! source (132).
 
 use snafu::IntoError;
 use snafu::Snafu;
@@ -123,6 +126,29 @@ mod tests {
         assert!(
             unavailable.to_string().contains("just keyring-unlock"),
             "{unavailable}"
+        );
+    }
+
+    /// The raise's verdict names the secret over the voice (132):
+    /// the `SpawnError::Secret` display is the secret's name, then
+    /// the store's words — never a value.
+    #[test]
+    fn the_spawn_verdict_names_the_secret_over_the_voice() {
+        use super::NotFoundSnafu;
+        use snafu::IntoError as _;
+        let missing = crate::error::spawn::SecretSnafu {
+            name: String::from("db-pass").into_boxed_str(),
+        }
+        .into_error(
+            NotFoundSnafu {
+                name: String::from("db-pass"),
+            }
+            .build(),
+        );
+        assert_eq!(
+            missing.to_string(),
+            "secret db-pass: no secret named db-pass",
+            "the raise names the secret, then the store's voice"
         );
     }
 }

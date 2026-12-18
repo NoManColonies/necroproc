@@ -146,9 +146,9 @@ plus the split key:
   switch — false by default; the `--skip-intro` flag overrides it).
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
-  `snapshot_file`, `summary`, `description`, and
+  `snapshot_file`, `summary`, `description`, `secrets`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/
-  `watchs`/`depends_on`/`check`/`summary`/`description`/`pre_spawn`/`postmortem`) selectable at pin time.
+  `watchs`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
   The top-level `env_files` is EVERY process's (122, rule 4 fallen):
   beside explicit `presets` the list rides each preset's instruction —
   its relative entries anchored at the DECLARING file's directory (the
@@ -223,6 +223,14 @@ plus the split key:
   chain's `PWD`)), and
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
+  A birth-walk hook may also declare `secrets` — its OWN references
+  (`{name, env}` tables: the keychain name, the env var the value
+  arrives as), read fresh at the hook's own spawn and handed
+  straight to its env: a hook sees exactly what IT declares, never
+  the process's list. An empty field, or a reserved env var (`PWD`,
+  `DAEMON_PWD`, the `NECROPROC_*` facts), refuses the config at
+  load; a TEARDOWN hook (`postmortem`, `post_cleanup`) carrying
+  `secrets` refuses too — the ending loads nothing.
   A hook with `stdout_as_env_bequest: true` declares its stdout the
   env bequest: parsed tolerantly as env lines (`KEY=VALUE`,
   `export KEY=VALUE`), diffed against the env the hook was sent, and
@@ -265,7 +273,12 @@ plus the split key:
     daemon's own) -> the `cwd` expands FIRST -> the `env_files` list
     expands and loads IN ORDER (each entry: path first, then
     contents, one at a time) -> the `env` map expands and loads ->
-    `cmd` -> `args` -> `watchs`.
+    `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE (the declared
+    `secrets` read fresh from the keychain — the LAST env pairs, after
+    every layer above and the hooks' env bequests: a value wins a
+    duplicate silently, is never an expansion base (a field naming its
+    variable refuses, the variable named), and a name the keychain
+    does not hold refuses the raise).
   - WITH explicit presets: the daemon env loads -> the SERVER LAYER
     folds (the same rung) -> the chain OPENS -> the process
     `env_files` expand and load IN ORDER (122, rule 4 fallen: the
@@ -275,14 +288,21 @@ plus the split key:
     under presets) -> the process `env` map expands and loads -> the
     preset's `cwd` expands FIRST of its own layer -> the preset's
     `env_files` expand and load in order -> the preset's `env` map ->
-    the preset's `cmd` -> `args` -> `watchs`.
+    the preset's `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE
+    (THIS preset's list, the shorthand's law — isolated at the
+    preset's site; the process-level shorthand list never merges
+    into it).
   - The HOOKS walk the same law one layer deeper: after the process
     (or preset) layers, the hook's `cwd` expands first of its layer
     (against the base, the deltas and the context vars — never against
     the hook's own layers; a RELATIVE result anchors at the `PWD` the
     hook inherits — the process's effective directory, never the
     config dir), then the hook's `env_files` in order, then the
-    hook's `env` map, then the hook's `cmd` and `args`. A hook
+    hook's `env` map, then the hook's `cmd` and `args`; a
+    birth-walk hook's own `secrets` join at ITS spawn — the last
+    pairs the hook is given, read fresh from the keychain (a read
+    failure is the hook's spawn-failure shape, the secret named).
+    A hook
     without a `cwd` runs where the chain's `PWD` points — the
     process's effective cwd. (A hook's base is the process agg — the
     server layer resolved ONCE per walk, never twice.)
@@ -398,7 +418,7 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_files`) in the running preset restarts it
+`args`, `env`, `env_files`, `secrets`) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace

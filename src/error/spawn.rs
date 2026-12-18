@@ -55,6 +55,22 @@ pub enum SpawnError {
         backtrace: snafu::Backtrace,
     },
 
+    /// A declared secret could not be read from the keychain — the
+    /// validation read (presence, before the birth gate) or the
+    /// spawn's last stroke (the value, right before the exec) asked
+    /// and the store refused: a name the keychain does not hold, a
+    /// store that cannot be reached. The attempt dies like any spawn
+    /// failure; the verdict names the secret and never a value.
+    /// (The name and the voice box — the enum stays inside the
+    /// large-Err law.)
+    #[snafu(display("secret {name}: {source}"))]
+    Secret {
+        name: Box<str>,
+        #[snafu(source(from(crate::error::secret::SecretError, Box::new)))]
+        source: Box<crate::error::secret::SecretError>,
+        backtrace: snafu::Backtrace,
+    },
+
     /// `openpty` failed — no terminal could be allocated for the attempt.
     #[snafu(display("could not allocate a pty: {source}"))]
     PtyOpen {

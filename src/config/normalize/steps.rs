@@ -72,6 +72,7 @@ pub(super) fn normalize_process(
             ("postmortem", !process.postmortem.is_empty()),
             ("before_init", !process.before_init.is_empty()),
             ("post_cleanup", !process.post_cleanup.is_empty()),
+            ("secrets", !process.secrets.is_empty()),
         ] {
             if present {
                 return ShorthandConflictSnafu {
@@ -173,6 +174,12 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // `WatchLayers.process` slot alone) — copying it into the
             // preset slot would re-watch the same paths twice.
             watchs: Vec::new(),
+            // The secrets shorthand rides the hooks' route: the
+            // process-level list IS the implicit default preset's —
+            // isolated at the preset's site, never merged beside an
+            // explicit preset's (the shorthand conflict refuses
+            // before this runs).
+            secrets: process.secrets.clone(),
         }]
     } else {
         process.presets.clone()
@@ -287,6 +294,58 @@ fn build_instruction(
         }
     }
 
+    // THE SECRETS' LOAD CHECKS (132): every reference on the preset's
+    // own list — and on each hook's — is checked where it stands. An
+    // empty `name` or `env` refuses; an `env` naming a variable the
+    // daemon's facts or the chain own (`PWD`, `DAEMON_PWD`, the
+    // `NECROPROC_*` facts) refuses — the secrets' stroke lands LAST
+    // and would win them silently. NO DUPLICATE REFUSAL (ruled): two
+    // refs naming one env var stand, the later winning at the stroke.
+    // THE VALUE IS NEVER TOUCHED HERE: a missing name refuses at the
+    // raise (the validation read), a rotated one simply arrives.
+    check_secret_refs(process, &preset.secrets, None)?;
+    for (index, hook) in preset.pre_spawn.iter().enumerate() {
+        check_secret_refs(
+            process,
+            &hook.secrets,
+            Some(("pre_spawn", index + 1, &hook.cmd)),
+        )?;
+    }
+    for (index, hook) in preset.before_init.iter().enumerate() {
+        check_secret_refs(
+            process,
+            &hook.secrets,
+            Some(("before_init", index + 1, &hook.cmd)),
+        )?;
+    }
+    // TEARDOWN REFUSES: the ending loads nothing — a `postmortem` or
+    // `post_cleanup` entry carrying `secrets` names the defect here,
+    // the `StdinPostmortem` seat's neighbour.
+    for (index, hook) in preset.postmortem.iter().enumerate() {
+        if !hook.secrets.is_empty() {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(crate::error::config::SecretRefDefect {
+                    process: ProcessName::new(process.name.clone()),
+                    site: format!(" (postmortem hook #{} `{}`)", index + 1, hook.cmd),
+                    reason: String::from("declares `secrets` — teardown hooks load no secrets"),
+                }),
+            }
+            .fail();
+        }
+    }
+    for (index, hook) in preset.post_cleanup.iter().enumerate() {
+        if !hook.secrets.is_empty() {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(crate::error::config::SecretRefDefect {
+                    process: ProcessName::new(process.name.clone()),
+                    site: format!(" (post_cleanup hook #{} `{}`)", index + 1, hook.cmd),
+                    reason: String::from("declares `secrets` — teardown hooks load no secrets"),
+                }),
+            }
+            .fail();
+        }
+    }
+
     Ok(ProcessInstruction {
         process: ProcessName::new(process.name.clone()),
         preset: PresetName::new(preset.name.clone()),
@@ -345,7 +404,68 @@ fn build_instruction(
         before_init: preset.before_init.clone(),
         post_cleanup: preset.post_cleanup.clone(),
         check: preset.check.clone(),
+        // THIS preset's secret references, AS WRITTEN — the birth
+        // snapshot carries them (an edited `secrets` restarts in
+        // place, the apply law).
+        secrets: preset.secrets.clone(),
     })
+}
+
+/// One site's secret references, checked where they stand: an empty
+/// `name` or `env` refuses, a reserved `env` refuses. `hook` names
+/// the carrying hook (`Some((list, index, cmd))`) or is `None` for
+/// the preset's own list — the verdict's site words.
+fn check_secret_refs(
+    process: &Process,
+    refs: &[crate::entity::SecretRef],
+    hook: Option<(&'static str, usize, &str)>,
+) -> Result<(), ConfigError> {
+    let process = ProcessName::new(process.name.clone());
+    let site = match hook {
+        Some((list, index, cmd)) => format!(" ({list} hook #{index} `{cmd}`)"),
+        None => String::new(),
+    };
+    let defect = |reason: String| crate::error::config::SecretRefDefect {
+        process: process.clone(),
+        site: site.clone(),
+        reason,
+    };
+    for reference in refs {
+        if reference.name.is_empty() {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(defect(String::from(
+                    "a secret declares an empty `name` — both `name` and `env` are required",
+                ))),
+            }
+            .fail();
+        }
+        if reference.env.is_empty() {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(defect(String::from(
+                    "a secret declares an empty `env` — both `name` and `env` are required",
+                ))),
+            }
+            .fail();
+        }
+        if matches!(
+            reference.env.as_str(),
+            "PWD"
+                | "DAEMON_PWD"
+                | "NECROPROC_PROCESS"
+                | "NECROPROC_ATTEMPT"
+                | "NECROPROC_DEATH_REASON"
+        ) {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(defect(format!(
+                    "secret `{}` injects the reserved env `{}` — `PWD`, `DAEMON_PWD` \
+                     and the `NECROPROC_*` facts outrank every stroke",
+                    reference.name, reference.env
+                ))),
+            }
+            .fail();
+        }
+    }
+    Ok(())
 }
 
 /// env_files entries are carried RAW (the spawn path re-expands and

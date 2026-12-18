@@ -333,7 +333,7 @@ impl Grimoire {
     ///   the standard gated machinery when the arc moves.
     /// - **Kept**: the view syncs WHOLESALE (the new config's
     ///   vocabulary), then the classification runs — execution changes
-    ///   (`cmd`/`cwd`/`args`/`env`/`env_files`) in the
+    ///   (`cmd`/`cwd`/`args`/`env`/`env_files`/`secrets`) in the
     ///   selected-and-running preset RESTART IN-PLACE under the
     ///   `config-apply` voice (the restart classification); a vanished
     ///   running preset
@@ -782,7 +782,7 @@ fn turn_watch_over(
 /// apply's classification? The role re-derivation (the running preset's
 /// name is gone from the
 /// fresh vocabulary) or a restart-classified execution change (`cmd`, `cwd`,
-/// `args`, `env`) on a RUNNING attempt. Shared by the diff DTO's
+/// `args`, `env`, `secrets`) on a RUNNING attempt. Shared by the diff DTO's
 /// `restarted` classification and the walk itself, so the fact the
 /// apply SPEAKS and the action the walks TAKE can never disagree.
 fn restarts_by_diff(
@@ -801,18 +801,23 @@ fn restarts_by_diff(
                 || fresh.cwd != birth.cwd
                 || fresh.args != birth.args
                 || fresh.env != birth.env
+                || fresh.secrets != birth.secrets
         }
         None => true, // the body it would keep running is gone
     }
 }
 
 /// Do the two bodies EXECUTE differently — the restart classification's
-/// field set (`cmd`/`cwd`/`args`/`env`), the same judgement
+/// field set (`cmd`/`cwd`/`args`/`env`/`secrets`), the same judgement
 /// [`restarts_by_diff`] speaks for the apply. The pin's closure
 /// classification uses it: a preset-only re-point with an identical
 /// body moves no attempt.
 pub(super) fn bodies_differ(from: &ProcessInstruction, to: &ProcessInstruction) -> bool {
-    from.cmd != to.cmd || from.cwd != to.cwd || from.args != to.args || from.env != to.env
+    from.cmd != to.cmd
+        || from.cwd != to.cwd
+        || from.args != to.args
+        || from.env != to.env
+        || from.secrets != to.secrets
 }
 
 /// The batch sweep's claims: the kicked receipt (`kicked`, catalog

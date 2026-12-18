@@ -11,6 +11,7 @@ pub use body::HookFailureMode;
 pub use body::HookScript;
 pub use body::LifecycleHook;
 pub use body::ProcessInstruction;
+pub use body::SecretRef;
 pub use body::StdoutPipe;
 pub use body::WatchLayers;
 pub use check::Check;

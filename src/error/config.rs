@@ -132,6 +132,22 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
+    /// A secret reference is defective where it stands (132): a
+    /// teardown hook (`postmortem` / `post_cleanup`) carrying
+    /// `secrets` — the ending loads nothing; an empty `name` or
+    /// `env`; an `env` naming a reserved variable (`PWD`,
+    /// `DAEMON_PWD`, the `NECROPROC_*` facts — the secrets' stroke
+    /// lands LAST and would win them silently). The defect names the
+    /// process, the site (the preset's own list, or the hook's list,
+    /// index and cmd) and the reason. (The facts box into their own
+    /// struct — the enum stays inside the large-Err law, the
+    /// [`HiddenEdge`] precedent.)
+    #[snafu(display("{defect}"))]
+    SecretRef {
+        defect: Box<SecretRefDefect>,
+        backtrace: snafu::Backtrace,
+    },
+
     /// An `includes:` path contains `$` — includes are literal paths;
     /// no env expansion.
     #[snafu(display(
@@ -290,6 +306,32 @@ pub struct HiddenEdge {
     pub file: PathBuf,
     /// The dependency's declaring file (canonical absolute).
     pub dep_file: PathBuf,
+}
+
+/// The secret reference's defect facts (132) — boxed so
+/// [`ConfigError`] stays inside the large-Err law (the
+/// [`HiddenEdge`] precedent). The Display is the whole verdict: the
+/// process, the site, the reason.
+#[derive(Debug)]
+pub struct SecretRefDefect {
+    /// The process carrying the reference.
+    pub process: ProcessName,
+    /// Where the reference stands: empty for the process/preset
+    /// list; ` ({list} hook #{index} `{cmd}`)` for a hook's.
+    pub site: String,
+    /// The refusal's own words — the empty field, the reserved env,
+    /// or the teardown's verdict, named.
+    pub reason: String,
+}
+
+impl std::fmt::Display for SecretRefDefect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "process `{}`{}: {}",
+            self.process, self.site, self.reason
+        )
+    }
 }
 
 /// The foreign-category refusal's payload — the usage law's boxed

@@ -49,6 +49,10 @@ pub(super) trait HookFields {
     fn env_files(&self) -> &[crate::config::EnvFile];
     fn env(&self) -> &EnvMap;
     fn timeout(&self) -> Option<Duration>;
+    /// The hook's own secret references — AS WRITTEN (names and env
+    /// names, never a value). The run reads them at the hook's own
+    /// spawn; the build carries them untouched.
+    fn secrets(&self) -> &[crate::entity::SecretRef];
 }
 
 impl HookFields for HookScript {
@@ -70,6 +74,9 @@ impl HookFields for HookScript {
     fn timeout(&self) -> Option<Duration> {
         self.timeout
     }
+    fn secrets(&self) -> &[crate::entity::SecretRef] {
+        &self.secrets
+    }
 }
 
 impl HookFields for LifecycleHook {
@@ -90,6 +97,9 @@ impl HookFields for LifecycleHook {
     }
     fn timeout(&self) -> Option<Duration> {
         self.timeout
+    }
+    fn secrets(&self) -> &[crate::entity::SecretRef] {
+        &self.secrets
     }
 }
 
@@ -226,6 +236,9 @@ pub(super) fn build_hook<H: HookFields>(
             .collect::<Result<Vec<_>, _>>()?,
         cwd,
         env,
+        // The hook's own references, AS WRITTEN — the run reads each
+        // at the spawn, the value never passing through here.
+        secrets: hook.secrets().to_vec(),
     })
 }
 

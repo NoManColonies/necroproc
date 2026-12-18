@@ -430,8 +430,23 @@ re-reading the file — same screen, same scrollback.
 
 **The hooks.** Pre-spawn and postmortem hooks speak the same law — a
 hook's base is the daemon's environment with the process's own layers
-folded in. The walk-by-walk reference, hooks included, lives in
+folded in — and the birth walks (`pre_spawn`, `before_init`) may load
+their own secrets: a hook sees exactly what IT declares, never the
+process's. The walk-by-walk reference, hooks included, lives in
 [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+**The secrets.** A process — or one of its presets, or a birth-walk
+hook — declaring `secrets` names keychain entries (stored with the
+`secret` verbs) and the env vars their values arrive as. The read
+happens at raise time, the LAST stroke of the environment: after
+every layer above and the hooks' env bequests, right before the exec.
+A secret's value wins a duplicate silently, and it is never an
+expansion base — a field naming its variable refuses the attempt with
+the variable named, because the variable joins no environment any
+field reads. A name the keychain does not hold refuses the raise, the
+secret named. Nothing is cached: the keychain is asked afresh at
+every attempt, so a rotated value is picked up by the next raise, and
+the child's copy dies with it.
 
 `env_file:` still reads — as the deprecated alias for a one-entry
 `env_files:` — but the list is the form to write.
@@ -458,6 +473,9 @@ never ride the wire.
 The keychain is the platform's own: the login Keychain on macOS, the
 freedesktop Secret Service on Linux (the dev rig runs one —
 `just keyring-unlock` wakes it; docs/development.md tells the story).
+Processes, presets, and birth-walk hooks declare `secrets` to inject
+these values into their environment at raise time — [how the
+environment resolves](#how-the-environment-resolves) tells the law.
 
 ## The protocol
 
