@@ -363,6 +363,7 @@ fn a_missing_optional_entry_is_skipped_and_the_attempt_stands() {
         EnvFile::Spec {
             path: PathBuf::from("./ghosts.env"),
             optional: true,
+            prefix: String::new(),
         },
         EnvFile::Path(PathBuf::from("./real.env")),
     ];
@@ -385,6 +386,7 @@ fn an_optional_malformed_file_fails_the_attempt() {
     raw.env.process_env_files = vec![EnvFile::Spec {
         path: PathBuf::from("./broken.env"),
         optional: true,
+        prefix: String::new(),
     }];
     let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
     assert!(matches!(err, SpawnError::EnvFile { .. }), "{err:?}");
@@ -407,8 +409,192 @@ fn an_optional_unreadable_file_fails_the_attempt() {
     raw.env.process_env_files = vec![EnvFile::Spec {
         path: PathBuf::from("./in-the-way"),
         optional: true,
+        prefix: String::new(),
     }];
     let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
     assert!(matches!(err, SpawnError::EnvFile { .. }), "{err:?}");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE PREFIXED NAME IS THE NAME: a `prefix` entry renames at load —
+/// every variable the file defines joins under prefix + its own name,
+/// and under NO other. The prefixed form feeds every later expansion;
+/// the raw name is nowhere.
+#[test]
+fn a_prefixed_file_defines_only_the_prefixed_names() {
+    let dir = std::env::temp_dir().join(format!("necro133-prefix-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(dir.join("app.env"), "APP_NAME=necro\n").expect("write the env file");
+
+    let mut raw = instruction("${P_APP_NAME}-bin", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./app.env"),
+        optional: false,
+        prefix: String::from("P_"),
+    }];
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the plan builds");
+    assert_eq!(
+        plan.process_file,
+        BTreeMap::from([("P_APP_NAME".to_string(), "necro".to_string())]),
+        "the prefixed name is the only name defined"
+    );
+    assert_eq!(
+        plan.cmd, "necro-bin",
+        "the prefixed form feeds later expansions"
+    );
+
+    // THE RAW NAME IS NOWHERE: a field referencing it refuses, the
+    // variable named.
+    let mut raw = instruction("$APP_NAME", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./app.env"),
+        optional: false,
+        prefix: String::from("P_"),
+    }];
+    let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
+    match err {
+        SpawnError::MissingVar { var, .. } => assert_eq!(var, "APP_NAME"),
+        other => panic!("the raw name is never defined: {other:?}"),
+    }
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE CUTOFF LAW, SEEDED: a file line referencing a SIBLING's raw
+/// name refuses — the raw name is never defined, so `$A` under `P_`
+/// is as lost as any unset variable. `$P_A` (the prefixed form of an
+/// earlier line) is the way.
+#[test]
+fn a_sibling_referencing_the_raw_name_refuses_named() {
+    let dir = std::env::temp_dir().join(format!("necro133-cutoff-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(dir.join("app.env"), "A=first\nB=$A/tail\n").expect("write the env file");
+
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./app.env"),
+        optional: false,
+        prefix: String::from("P_"),
+    }];
+    let err = spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).unwrap_err();
+    match err {
+        SpawnError::MissingVar { var, field, .. } => {
+            assert_eq!(var, "A", "the RAW name refused — the prefixed one stands");
+            assert_eq!(field, "env file");
+        }
+        other => panic!("the sibling's raw reference refuses: {other:?}"),
+    }
+
+    // THE PREFIXED FORM IS THE WAY: the sibling referencing `$P_A`
+    // resolves, and the prefixed chain builds.
+    std::fs::write(dir.join("chained.env"), "A=first\nB=$P_A/tail\n").expect("rewrite");
+    let mut raw = instruction("${P_B}", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./chained.env"),
+        optional: false,
+        prefix: String::from("P_"),
+    }];
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the chain builds");
+    assert_eq!(
+        plan.process_file,
+        BTreeMap::from([
+            ("P_A".to_string(), "first".to_string()),
+            ("P_B".to_string(), "first/tail".to_string()),
+        ]),
+        "the prefixed chain builds in line order"
+    );
+    assert_eq!(plan.cmd, "first/tail");
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// TWO FILES OF ONE KEY UNDER TWO PREFIXES BOTH STAND: the rename is
+/// per entry — the keys collide in the file, never in the map.
+#[test]
+fn two_files_of_one_key_under_two_prefixes_both_stand() {
+    let dir = std::env::temp_dir().join(format!("necro133-pair-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("create the temp dir");
+    std::fs::write(dir.join("one.env"), "K=from-one\n").expect("write the first file");
+    std::fs::write(dir.join("two.env"), "K=from-two\n").expect("write the second file");
+
+    let mut raw = instruction("${X_K}-${Y_K}", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![
+        EnvFile::Spec {
+            path: PathBuf::from("./one.env"),
+            optional: false,
+            prefix: String::from("X_"),
+        },
+        EnvFile::Spec {
+            path: PathBuf::from("./two.env"),
+            optional: false,
+            prefix: String::from("Y_"),
+        },
+    ];
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the plan builds");
+    assert_eq!(
+        plan.process_file,
+        BTreeMap::from([
+            ("X_K".to_string(), "from-one".to_string()),
+            ("Y_K".to_string(), "from-two".to_string()),
+        ]),
+        "both prefixed names stand — the keys never collide"
+    );
+    assert_eq!(plan.cmd, "from-one-from-two");
+
+    // THE MAP AFTER THE FILES references the prefixed forms too —
+    // the map expands against everything beneath it.
+    let mut raw = instruction("/bin/true", &[]);
+    raw.config_dir = dir.clone();
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./one.env"),
+        optional: false,
+        prefix: String::from("X_"),
+    }];
+    raw.env.process_env.set("MAPPED", "${X_K}/tail");
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the plan builds");
+    assert_eq!(
+        plan.process_env.get("MAPPED").map(String::as_str),
+        Some("from-one/tail"),
+        "the map references the prefixed form"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A PREFIXED `PWD=` LINE TOUCHES NOTHING OF THE CHAIN'S: the rename
+/// isolates the write — the chain's `PWD` (the cwd step's product)
+/// stands, the prefixed name is just another variable.
+#[test]
+fn a_prefixed_pwd_line_never_touches_the_chain_s() {
+    let dir = std::env::temp_dir().join(format!("necro133-pwd-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("real")).expect("create the real directory");
+    std::fs::write(dir.join("pwd.env"), "PWD=/nowhere-at-all\n").expect("write the env file");
+
+    let mut raw = instruction("/bin/true", &["--cwd-check"]);
+    raw.config_dir = dir.clone();
+    raw.cwd = Some(PathBuf::from("."));
+    raw.env.process_env_files = vec![EnvFile::Spec {
+        path: PathBuf::from("./pwd.env"),
+        optional: false,
+        prefix: String::from("P_"),
+    }];
+    let plan =
+        spawn_plan_with(&raw, daemon_env(&[]), Some(dir.as_path())).expect("the plan builds");
+    assert_eq!(
+        plan.process_file,
+        BTreeMap::from([("P_PWD".to_string(), "/nowhere-at-all".to_string())]),
+        "the prefixed name lands, just another variable"
+    );
+    assert_eq!(
+        plan.cwd.as_deref(),
+        Some(dir.as_path()),
+        "the chain's own PWD (the cwd step's product) stands untouched"
+    );
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

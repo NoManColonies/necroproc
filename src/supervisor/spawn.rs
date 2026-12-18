@@ -772,7 +772,13 @@ pub(super) type EnvFileAnchor<'a> =
 /// next entry, the attempt standing; a file present but unreadable, or
 /// a malformed one, fails whatever `optional` says. A later file's
 /// value stands over an earlier's for one key — the returned map's own
-/// law.
+/// law. AN ENTRY'S `prefix` RENAMES AT LOAD: every variable the file
+/// defines joins under prefix + its own name, and under no other —
+/// the raw name is never defined, so a later layer (map, field)
+/// references the prefixed form, a sibling line referencing the raw
+/// one refuses named (the cutoff law), and a `PWD=` or `NECROPROC_*=`
+/// line under a prefix touches nothing of the chain's. The prefix is
+/// LITERAL — a key's part, never expanded.
 pub(super) fn load_env_layer(
     entries: &[crate::config::EnvFile],
     agg: &mut BTreeMap<String, String>,
@@ -797,6 +803,12 @@ pub(super) fn load_env_layer(
         };
         for (key, raw_value) in parsed.iter() {
             let value = expand_field("env file", raw_value, agg)?;
+            // THE PREFIXED NAME IS THE NAME: the entry's `prefix`
+            // joins every name the file defines, at the stroke itself
+            // — the raw name is never defined, so a sibling line
+            // referencing it refuses named (the cutoff law), and
+            // every later layer references the prefixed form.
+            let key = format!("{}{key}", entry.prefix());
             joined.insert(key.clone(), value.clone());
             agg.insert(key.clone(), value);
         }

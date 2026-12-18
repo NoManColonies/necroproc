@@ -531,8 +531,8 @@ pub struct Server {
     pub scrollback: Option<u32>,
     /// THE SERVER LAYER (122) — the daemon-wide env files, the rung
     /// between the daemon's inherited environment and every process's
-    /// own layers. Each entry is a path or a `{path, optional}` spec,
-    /// the process vocabulary's own shapes; the files are re-read
+    /// own layers. Each entry is a path or a `{path, optional, prefix}`
+    /// spec, the process vocabulary's own shapes; the files are re-read
     /// FRESH at every spawn attempt, every ending walk and every
     /// watcher re-resolution (never cached). The values expand
     /// sequentially, and a value's `$PWD` reads the ROOT config file's
@@ -624,10 +624,13 @@ pub struct Process {
     /// the list loads at its layer position, each file's contents
     /// joining the expansion agg as it loads (a later file's value
     /// stands over an earlier's for one key). Each entry is a path or
-    /// a `{path, optional}` table; `optional: true` excuses a file
+    /// a `{path, optional, prefix}` table; `optional: true` excuses a file
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
+    /// An entry's `prefix` renames at load: every variable the file
+    /// defines joins under prefix + its own name, and under no other
+    /// — the prefix is literal.
     /// A RELATIVE path resolves against the `PWD` the chain holds at
     /// the entry's position — the `cwd` step's resolution when
     /// declared (it expands FIRST in its layer); undeclared, the
@@ -849,10 +852,13 @@ pub struct Preset {
     /// the list loads at its layer position, each file's contents
     /// joining the expansion agg as it loads (a later file's value
     /// stands over an earlier's for one key). Each entry is a path or
-    /// a `{path, optional}` table; `optional: true` excuses a file
+    /// a `{path, optional, prefix}` table; `optional: true` excuses a file
     /// that DOES NOT EXIST — the walk skips to the next entry and the
     /// attempt stands — and NOTHING ELSE: a file present but
     /// unreadable, or a malformed one, fails whatever `optional` says.
+    /// An entry's `prefix` renames at load: every variable the file
+    /// defines joins under prefix + its own name, and under no other
+    /// — the prefix is literal.
     /// A RELATIVE path resolves against the `PWD` the chain holds at
     /// the entry's position — THIS preset's resolution when its
     /// `cwd` is declared (the step expands after the process `env`

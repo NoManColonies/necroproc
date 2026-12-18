@@ -453,6 +453,7 @@ fn the_server_layer_walks_files_then_map_in_order() {
             EnvFile::Spec {
                 path: dir.join("ghosts.env"),
                 optional: true,
+                prefix: String::new(),
             },
         ],
         env: EnvMap::from([("SHARED", "from-map"), ("MAP_ONLY", "yes")]),
@@ -471,6 +472,59 @@ fn the_server_layer_walks_files_then_map_in_order() {
         resolved.get("INHERITED").map(String::as_str),
         Some("yes"),
         "what the layer does not name survives"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE PREFIXED NAME IS THE NAME, SERVER-SIDE: an entry's `prefix`
+/// renames at load — the resolved layer carries `P_FOO` and never
+/// `FOO`, a sibling line referencing the raw name refuses named, and
+/// the section's `env` map references the prefixed form.
+#[test]
+fn a_prefixed_server_file_defines_only_the_prefixed_names() {
+    let dir = temp_dir("server-layer-prefix");
+    std::fs::write(dir.join("app.env"), "FOO=bar\nSIB=$FOO/tail\n").expect("write the file");
+    let layer = ServerLayer {
+        root_dir: dir.clone(),
+        env_files: vec![EnvFile::Spec {
+            path: PathBuf::from("./app.env"),
+            optional: false,
+            prefix: String::from("P_"),
+        }],
+        env: EnvMap::from([("MAPPED", "${P_FOO}/from-map")]),
+    };
+    let inherited = BTreeMap::new();
+    let err = resolve_server_layer(&layer, &inherited, None)
+        .expect_err("the sibling's raw reference refuses");
+    let message = err.to_string();
+    assert!(
+        message.contains("FOO") && !message.contains("P_FOO"),
+        "the RAW name refused — the prefixed one stands: {message}"
+    );
+
+    // THE PREFIXED SIBLING IS THE WAY, and the map after the files
+    // references the prefixed form.
+    std::fs::write(dir.join("app.env"), "FOO=bar\nSIB=$P_FOO/tail\n").expect("rewrite");
+    let resolved =
+        resolve_server_layer(&layer, &inherited, None).expect("the prefixed chain builds");
+    assert_eq!(
+        resolved.get("P_FOO").map(String::as_str),
+        Some("bar"),
+        "the prefixed name is the only name defined"
+    );
+    assert_eq!(
+        resolved.get("P_SIB").map(String::as_str),
+        Some("bar/tail"),
+        "the prefixed chain builds in line order"
+    );
+    assert_eq!(
+        resolved.get("MAPPED").map(String::as_str),
+        Some("bar/from-map"),
+        "the map references the prefixed form"
+    );
+    assert!(
+        !resolved.contains_key("FOO") && !resolved.contains_key("SIB"),
+        "the raw names are nowhere: {resolved:?}"
     );
     std::fs::remove_dir_all(&dir).ok();
 }

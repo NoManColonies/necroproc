@@ -345,7 +345,11 @@ pub fn current_server_layer() -> Option<ServerLayer> {
 /// position, a RELATIVE one anchored at the root directory — the
 /// section is root-only, the anchor `Loaded.dir`), each file's values
 /// expanding sequentially as they fold, then the `env` map in
-/// declaration order. The layers' values OVERWRITE inherited ones
+/// declaration order. An entry's `prefix` renames at load: every
+/// variable the file defines joins under prefix + its own name, and
+/// under no other — the raw name never defined, a sibling's reference
+/// to it refusing named.
+/// The layers' values OVERWRITE inherited ones
 /// (rule 6's letter — what `[server]` names, the children receive);
 /// what it does not name survives. A missing REQUIRED entry or a
 /// malformed one fails the walk (`SpawnError::EnvFile`) — the raise's
@@ -408,7 +412,11 @@ pub fn resolve_server_layer(
                 }
                 .build()
             })?;
-            agg.insert(key.clone(), value);
+            // THE PREFIXED NAME IS THE NAME (the load layer's own
+            // law): the raw name is never defined — a sibling's
+            // reference to it refuses, the variable named.
+            let key = format!("{}{key}", entry.prefix());
+            agg.insert(key, value);
         }
     }
     // THE MAP, sequential — the highest server rung, its values

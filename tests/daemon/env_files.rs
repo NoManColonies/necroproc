@@ -1,8 +1,9 @@
 //! The `env_files` list, end to end: the list's order law (the later
 //! file wins), the missing OPTIONAL file's spares-and-arrives cycle,
-//! and the malformed file's boot refusal — the load gate's reach at a
+//! the malformed file's boot refusal — the load gate's reach at a
 //! real boot (the gate checks under a declared, `$`-free `cwd`, so
-//! every fixture declares `cwd: .`).
+//! every fixture declares `cwd: .`) — and the entry's `prefix`, the
+//! rename at load, end to end.
 
 use std::time::Duration;
 
@@ -179,6 +180,228 @@ fn a_malformed_optional_file_still_refuses_the_boot() {
     let log = String::from_utf8_lossy(&log).to_string();
     assert!(log.contains("broken.env"), "the file is named: {log}");
     assert!(log.contains("line 2"), "the malformed line is named: {log}");
+
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE RENAME AT LOAD, end to end: a `prefix` entry renames every
+/// name its file defines — the child's env carries `P_FOO` and never
+/// `FOO`, whatever the file wrote.
+#[test]
+fn a_prefixed_file_renames_at_load() {
+    let dir = temp_e2e_dir("necro133-rename-");
+    std::fs::write(dir.join("app.env"), "FOO=renamed\n").expect("write the env file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: renamed\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files:\n      - path: ./app.env\n        prefix: P_\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["renamed"]}"#);
+    wait_for_process(&socket, "renamed", |p| p["state"] == "alive");
+
+    let dump = wait_for_dump(&socket, "renamed", "P_FOO=renamed");
+    assert!(
+        !dump.contains("\nFOO=renamed"),
+        "the raw name is never defined: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// A HOOK'S OWN PREFIXED FILE: the hook's entry renames for the
+/// hook's execution alone — the hook reads the prefixed name, the
+/// raw one is nowhere in the hook, and the prefixed name never
+/// reaches the process.
+#[test]
+fn a_hooks_own_prefixed_file_prefixes_its_names_alone() {
+    let dir = temp_e2e_dir("necro133-hook-");
+    std::fs::write(dir.join("hook.env"), "MARK=found\n").expect("write the hook's file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hooked\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook_sees=$H_MARK raw_sees=${{MARK:-none}}\"]\n        cwd: .\n        env_files:\n          - path: ./hook.env\n            prefix: H_\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["hooked"]}"#);
+    wait_for_process(&socket, "hooked", |p| p["state"] == "alive");
+
+    // THE HOOK'S LINE: its own prefixed name arrived, the raw one
+    // did not.
+    let dump = wait_for_dump(&socket, "hooked", "hook_sees=found raw_sees=none");
+    // THE ISOLATION: the hook's prefixed name never reaches the
+    // process's own env block.
+    assert!(
+        !dump.contains("\nH_MARK=found"),
+        "the hook's prefixed name is the hook's alone: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SERVER LAYER'S PREFIX: a `[server]` entry renames at the
+/// daemon-wide rung — every process's env carries the prefixed name,
+/// the raw one nowhere.
+#[test]
+fn the_server_layer_prefixes_its_files_names() {
+    let dir = temp_e2e_dir("necro133-server-");
+    std::fs::write(dir.join("daemon.env"), "FROM_SERVER=everywhere\n")
+        .expect("write the server file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env_files:\n    - path: ./daemon.env\n      prefix: S_\n\nprocesses:\n  - name: wide\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["wide"]}"#);
+    wait_for_process(&socket, "wide", |p| p["state"] == "alive");
+
+    let dump = wait_for_dump(&socket, "wide", "S_FROM_SERVER=everywhere");
+    assert!(
+        !dump.contains("\nFROM_SERVER=everywhere"),
+        "the raw name is nowhere at the rung: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE APPLY'S PREFIX LAW, end to end: editing the running body's
+/// entry `prefix` restarts IN PLACE under the `config-apply` banner
+/// — the fresh raise reads the renamed names, the old ones gone.
+#[test]
+fn an_apply_editing_a_prefix_restarts_in_place() {
+    let dir = temp_e2e_dir("necro133-apply-");
+    std::fs::write(dir.join("app.env"), "FOO=renamed\n").expect("write the env file");
+    let socket = dir.join("daemon.sock");
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config_path = dir.join("necroproc.yaml");
+    let write_config = |prefix: &str| {
+        std::fs::write(
+            &config_path,
+            format!(
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: restarter\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env_files:\n      - path: ./app.env\n        prefix: {prefix}\n",
+                socket.display()
+            ),
+        )
+        .expect("write the temp config");
+    };
+    write_config("P_");
+
+    let mut command = spawn_daemon(&config_path, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["restarter"]}"#);
+    wait_for_process(&socket, "restarter", |p| p["state"] == "alive");
+    wait_for_dump(&socket, "restarter", "P_FOO=renamed");
+
+    // THE EDIT: the prefix renamed — the watcher lands the pending,
+    // the apply consumes it (the apply.rs law).
+    write_config("Q_");
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(status.contains("200"), "the apply lands: {status} {body}");
+    wait_for_process(&socket, "restarter", |p| {
+        p["state"] == "alive" && p["restarts"] == 1
+    });
+
+    // THE SCREEN PERSISTS (the in-place law): the old attempt's env
+    // block still sits in the scrollback — the fresh attempt's block
+    // alone is the judge.
+    let dump = wait_for_dump(&socket, "restarter", "Q_FOO=renamed");
+    let fresh = match dump.split_once("spawn #2 (config-apply)") {
+        Some((_, after)) => after,
+        None => panic!("the fresh attempt's separator is on the glass: {dump}"),
+    };
+    assert!(
+        fresh.contains("Q_FOO=renamed"),
+        "the fresh attempt reads the renamed name: {fresh}"
+    );
+    assert!(
+        !fresh.contains("\nP_FOO=renamed"),
+        "the old name is gone from the fresh attempt: {fresh}"
+    );
+    assert!(
+        dump.contains("spawn #2 (config-apply)"),
+        "the restart speaks the apply voice: {dump}"
+    );
+
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE READER'S REFUSAL, end to end: a typo'd key in a spec table
+/// refuses the boot — the spec's open door closed, the key named in
+/// the daemon's own words.
+#[test]
+fn a_typoed_key_refuses_the_boot_naming_the_key() {
+    let dir = temp_e2e_dir("necro133-typo-");
+    std::fs::write(dir.join("app.env"), "FOO=renamed\n").expect("write the env file");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hasty\n    cmd: /bin/true\n    cwd: .\n    env_files:\n      - path: ./app.env\n        prefix: P_\n        prefx: Q_\n",
+            socket.display()
+        ),
+    )
+    .expect("write the temp config");
+
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    // THE REFUSAL: the boot fails fast at the parse — the socket
+    // never rises.
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(
+        !socket.exists(),
+        "a typo'd key refuses the boot: the socket never rose"
+    );
+    let _ = daemon.exited();
+
+    // THE WORDS: the daemon's own verdict names the key.
+    let mut log = daemon.stderr_log();
+    log.extend_from_slice(&daemon.stdout_log());
+    let log = String::from_utf8_lossy(&log).to_string();
+    assert!(log.contains("prefx"), "the key named: {log}");
 
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");

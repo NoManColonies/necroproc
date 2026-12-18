@@ -259,7 +259,7 @@ processes:
             "the row teaches the new key: {sighting:?}"
         );
         assert!(
-            sighting.message.contains("`{path, optional}`"),
+            sighting.message.contains("`{path, optional, prefix}`"),
             "{sighting:?}"
         );
     }

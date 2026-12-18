@@ -38,7 +38,7 @@ const TABLE: &[(&str, &str)] = &[
     (
         "env_file",
         "`env_file` is deprecated — write `env_files:` with the path as \
-         its one item (a list; each entry a path or `{path, optional}`)",
+         its one item (a list; each entry a path or `{path, optional, prefix}`)",
     ),
     // THE TOMBSTONE (127.2): the key parses on `[server]` and sets
     // nothing — this row is the only thing it still does.

@@ -119,7 +119,7 @@ plus the split key:
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
   and every process screen's birth geometry (24×80 floors stand beneath).
   Plus THE SERVER LAYER (122): `env_files` (a list — a path or a
-  `{path, optional}` spec; the `env_file` alias deprecated) and `env`
+  `{path, optional, prefix}` spec; the `env_file` alias deprecated) and `env`
   (the ordered map) — the daemon-wide env layer every process's own
   layers load beneath, resolved fresh at every spawn/ending/watch
   resolution. A RELATIVE entry anchors at the ROOT config's directory
@@ -212,8 +212,10 @@ plus the split key:
   itself — the daemon never wraps, never sources), with its own
   optional `cwd` (absent: the process's resolved cwd), `env`,
   `env_files` (the list loads in order, its layers shaping the hook's
-  execution only; each entry a path or a `{path, optional}` table —
+  execution only; each entry a path or a `{path, optional, prefix}` table —
   `optional: true` excuses a file that does not exist, nothing else;
+  an entry's `prefix` renames at load — every variable the file
+  defines joins under prefix + its own name, and under no other;
   the hook's own `cwd` expands FIRST of its layer — against the
   spawn-time base, the deltas and the context vars, never against the
   hook's own layers; a RELATIVE result anchors at the `PWD` the hook
@@ -267,12 +269,14 @@ plus the split key:
   - WITHOUT explicit presets (the shorthand): the daemon env loads ->
     the SERVER LAYER folds (122: `[server] env_files` in order — a
     RELATIVE entry anchored at the ROOT config's directory, a value's
-    `$PWD` reading that same directory — then `[server] env`, the
+    `$PWD` reading that same directory, an entry's `prefix` renaming
+    at load as everywhere — then `[server] env`, the
     section's values overwriting inherited ones) -> the chain OPENS
     (`PWD` at the declaring config's directory, `DAEMON_PWD` at the
     daemon's own) -> the `cwd` expands FIRST -> the `env_files` list
     expands and loads IN ORDER (each entry: path first, then
-    contents, one at a time) -> the `env` map expands and loads ->
+    contents, one at a time; an entry's `prefix` renaming every name
+    its file defines, the prefixed form the only one defined) -> the `env` map expands and loads ->
     `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE (the declared
     `secrets` read fresh from the keychain — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
@@ -285,9 +289,10 @@ plus the split key:
     top-level list rides BOTH shapes again, its relative entries
     anchored at the DECLARING file's directory — the `PWD` the
     second stroke wrote; the process layer has no `cwd` of its own
-    under presets) -> the process `env` map expands and loads -> the
+    under presets; an entry's `prefix` renaming at load, as always) -> the process `env` map expands and loads -> the
     preset's `cwd` expands FIRST of its own layer -> the preset's
-    `env_files` expand and load in order -> the preset's `env` map ->
+    `env_files` expand and load in order (the prefix renaming at
+    load, as always) -> the preset's `env` map ->
     the preset's `cmd` -> `args` -> `watchs` -> THE SECRETS' STROKE
     (THIS preset's list, the shorthand's law — isolated at the
     preset's site; the process-level shorthand list never merges
@@ -297,7 +302,8 @@ plus the split key:
     (against the base, the deltas and the context vars — never against
     the hook's own layers; a RELATIVE result anchors at the `PWD` the
     hook inherits — the process's effective directory, never the
-    config dir), then the hook's `env_files` in order, then the
+    config dir), then the hook's `env_files` in order (the prefix
+    renaming at load, as always), then the
     hook's `env` map, then the hook's `cmd` and `args`; a
     birth-walk hook's own `secrets` join at ITS spawn — the last
     pairs the hook is given, read fresh from the keychain (a read
@@ -330,10 +336,14 @@ plus the split key:
   `$VAR`. An `env_files` list loads IN ORDER at its layer position —
   each entry's path expands before its contents load (a file cannot
   feed its own path), a later file's value standing over an earlier's
-  for one key; each entry is a path or a `{path, optional}` table,
+  for one key; each entry is a path or a `{path, optional, prefix}` table,
   `optional: true` excusing a MISSING file (nothing else — a file
   present but unreadable, or a malformed one, fails whatever
-  `optional` says). A RELATIVE path anchors against the `PWD` the
+  `optional` says); an entry's `prefix` renames at load — every
+  variable the file defines joins under prefix + its own name, and
+  under no other (the raw name is never defined, so a sibling line
+  referencing it refuses, the variable named; the prefix itself is
+  literal). A RELATIVE path anchors against the `PWD` the
   chain holds at the entry's own position — `cwd: .` keeps the file
   beside the config. THE FALLBACK (121, rule 4): a layer without a
   `cwd` — process, preset or hook — runs where that `PWD` points
@@ -445,7 +455,7 @@ above rewrites it) and suggests the declarations: `.` pins the
 config's own directory, `"~"` (quoted) or `$HOME` for a process that
 does not care where it runs. The deprecated-key table's row:
 `env_file` is deprecated — write `env_files:` with the path as its
-one item (a list; each entry a path or `{path, optional}`); the
+one item (a list; each entry a path or `{path, optional, prefix}`); the
 old key beside the new one refuses the config (the alias shares
 its field's slot, serde's own `duplicate field` words).
 

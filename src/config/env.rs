@@ -1,10 +1,11 @@
 //! Process env resolution: the `env` map (declaration-order pairs —
 //! the sequential expansion's surface), env_file parsing, the
-//! `env_files` entry (a path or a `{path, optional}` spec), and the
-//! pure layer merge. The env_files themselves are re-read fresh at
-//! EVERY spawn attempt (the spawn path reads them, then calls
-//! [`resolve_env`]); this module keeps the parsing and merging split as
-//! pure functions — unit-testable without disk or process env.
+//! `env_files` entry (a path or a `{path, optional, prefix}` spec),
+//! and the pure layer merge. The env_files themselves are re-read
+//! fresh at EVERY spawn attempt (the spawn path reads them, then
+//! calls [`resolve_env`]); this module keeps the parsing and merging
+//! split as pure functions — unit-testable without disk or process
+//! env.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -117,25 +118,34 @@ pub fn schema_env_map(_gen: &mut SchemaGenerator) -> Schema {
     .expect("the env map leaf is a literal schema")
 }
 
-/// One entry of an `env_files` list — a path, or a `{path, optional}`
-/// spec. ONE TYPE for the config DTO and the instruction: the entry is
-/// carried AS WRITTEN, the way [`crate::entity::WatchLayers`] carries
-/// its paths. The two shapes co-exist in one list; the bare path form
-/// is required (`optional` defaulting false):
+/// One entry of an `env_files` list — a path, or a
+/// `{path, optional, prefix}` spec. ONE TYPE for the config DTO and
+/// the instruction: the entry is carried AS WRITTEN, the way
+/// [`crate::entity::WatchLayers`] carries its paths. The three shapes
+/// co-exist in one list; the bare path form is required
+/// (`optional` defaulting false, `prefix` defaulting empty):
 ///
 /// ```yaml
 /// env_files:
 ///   - ./one.env
 ///   - path: ./two.env
 ///     optional: true
+///   - path: ./three.env
+///     prefix: P_
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+///
+/// THE READER IS MANUAL: the spec form reads through a
+/// `deny_unknown_fields` mirror — a typo'd key refuses the parse, the
+/// key named; a table without `path` refuses `missing field`. The
+/// spec's open door (unknown keys silently ignored) closes here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(untagged)]
 pub enum EnvFile {
     /// The shortcut form — a bare path, required (`optional` defaults
-    /// false).
+    /// false, `prefix` empty).
     Path(PathBuf),
-    /// The spec form — the path plus its existence posture.
+    /// The spec form — the path, its existence posture, and the
+    /// rename at load.
     Spec {
         /// The env file's path — the same vocabulary the old
         /// `env_file` key spoke (relative, `$VAR` forms, `~`).
@@ -146,6 +156,16 @@ pub enum EnvFile {
         /// fails whatever this says.
         #[serde(default)]
         optional: bool,
+        /// THE RENAME AT LOAD: every variable the file defines joins
+        /// under `prefix` + its own name, and under no other — the
+        /// raw name is never defined, so a later layer references
+        /// `P_FOO` and a sibling line referencing `FOO` refuses, the
+        /// variable named. Empty (the default) is today: the names
+        /// pass through as written. The value is LITERAL — no `$VAR`
+        /// expansion (a key's part; the `env` map's keys are literal
+        /// too).
+        #[serde(default)]
+        prefix: String,
     },
 }
 
@@ -166,13 +186,78 @@ impl EnvFile {
             EnvFile::Spec { optional, .. } => *optional,
         }
     }
+
+    /// The entry's prefix — the rename at load; the bare path form
+    /// carries none (empty).
+    pub fn prefix(&self) -> &str {
+        match self {
+            EnvFile::Path(_) => "",
+            EnvFile::Spec { prefix, .. } => prefix,
+        }
+    }
+}
+
+/// The spec form's raw YAML face: every key as written, the mirror
+/// under `deny_unknown_fields` so a typo'd key refuses the parse (the
+/// key named) and a table without `path` refuses `missing field`.
+/// Translated through [`EnvFile`]'s manual [`Deserialize`] — the
+/// [`HookScript`](crate::entity::HookScript) precedent.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EnvFileSpecRaw {
+    path: PathBuf,
+    #[serde(default)]
+    optional: bool,
+    #[serde(default)]
+    prefix: String,
+}
+
+impl<'de> Deserialize<'de> for EnvFile {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = EnvFile;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("an env file entry (a path or a {path, optional, prefix} table)")
+            }
+
+            // The bare path form.
+            fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<EnvFile, E> {
+                Ok(EnvFile::Path(PathBuf::from(value)))
+            }
+
+            // The spec form — through the mirror, so the unknown-key
+            // refusal is the mirror's own (`deny_unknown_fields`).
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                access: A,
+            ) -> Result<EnvFile, A::Error> {
+                let raw = EnvFileSpecRaw::deserialize(
+                    serde::de::value::MapAccessDeserializer::new(access),
+                )?;
+                Ok(EnvFile::Spec {
+                    path: raw.path,
+                    optional: raw.optional,
+                    prefix: raw.prefix,
+                })
+            }
+        }
+
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// The `env_files` field's deserializer: a sequence is the list; a
 /// BARE entry (the old field's whole vocabulary — a path; and,
-/// symmetrically, a `{path, optional}` table) reads as ONE item. The
-/// deprecated `env_file` alias rides the same attribute line, so the
-/// old key folds into a one-item list before the field is ever seen.
+/// symmetrically, a `{path, optional, prefix}` table) reads as ONE
+/// item. The deprecated `env_file` alias rides the same attribute
+/// line, so the old key folds into a one-item list before the field
+/// is ever seen.
 pub fn one_or_many<'de, D>(deserializer: D) -> Result<Vec<EnvFile>, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -183,7 +268,7 @@ where
         type Value = Vec<EnvFile>;
 
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("a list of env file entries (a path or a {path, optional} table)")
+            f.write_str("a list of env file entries (a path or a {path, optional, prefix} table)")
         }
 
         fn visit_seq<A: serde::de::SeqAccess<'de>>(
@@ -560,19 +645,24 @@ EQ==inside=
         let entry: EnvFile = yaml_serde::from_str("./one.env").expect("the path form parses");
         assert_eq!(entry.path(), Path::new("./one.env"));
         assert!(!entry.optional(), "the bare path form is required");
+        assert_eq!(entry.prefix(), "", "the bare path carries no prefix");
 
-        // THE SPEC FORM: the `{path, optional}` table.
+        // THE SPEC FORM: the `{path, optional, prefix}` table.
         let entry: EnvFile = yaml_serde::from_str("{path: ./two.env, optional: true}")
             .expect("the spec form parses");
         assert_eq!(entry.path(), Path::new("./two.env"));
         assert!(entry.optional(), "the spec carries the flag");
+        assert_eq!(entry.prefix(), "", "`prefix` defaults empty");
 
         // An entry that is NEITHER — a number, a bool — speaks the
-        // untagged enum's generic words.
+        // reader's own words (the manual reader's expecting; the old
+        // untagged enum's generic words are gone with the derive).
         let err = yaml_serde::from_str::<EnvFile>("7").expect_err("a number is no entry");
         assert!(
-            err.to_string().contains("untagged enum"),
-            "the generic shape words: {err}"
+            err.to_string().contains(
+                "expected an env file entry (a path or a {path, optional, prefix} table)"
+            ),
+            "the reader's own words: {err}"
         );
     }
 
@@ -586,6 +676,41 @@ EQ==inside=
     }
 
     #[test]
+    fn a_prefix_rides_the_spec_form_and_defaults_empty() {
+        // THE PREFIX WRITTEN: the key reads, LITERAL — no `$VAR`
+        // expansion at the key's seat.
+        let entry: EnvFile =
+            yaml_serde::from_str("{path: ./p.env, prefix: 'P_$N'}").expect("the prefix parses");
+        assert_eq!(
+            entry.prefix(),
+            "P_$N",
+            "the prefix is literal — a key's part, never expanded"
+        );
+        // THE BARE TABLE without the key: empty — today.
+        let entry: EnvFile =
+            yaml_serde::from_str("{path: ./p.env, optional: true}").expect("parses");
+        assert_eq!(entry.prefix(), "", "the key absent is empty");
+    }
+
+    #[test]
+    fn a_typoed_key_refuses_the_parse_naming_the_key() {
+        // THE SPEC'S OPEN DOOR CLOSES: an unknown key refuses — the
+        // mirror's own `deny_unknown_fields` words, the key named
+        // (`optional`'s typos refused with it).
+        let err = yaml_serde::from_str::<EnvFile>("{path: ./p.env, prefx: P_}")
+            .expect_err("a typo'd key refuses");
+        let words = err.to_string();
+        assert!(words.contains("unknown field"), "the refusal: {words}");
+        assert!(words.contains("prefx"), "the key named: {words}");
+
+        // A table without `path` refuses `missing field`.
+        let err = yaml_serde::from_str::<EnvFile>("{optional: true}").expect_err("no path refuses");
+        let words = err.to_string();
+        assert!(words.contains("missing field"), "the refusal: {words}");
+        assert!(words.contains("path"), "the field named: {words}");
+    }
+
+    #[test]
     fn one_or_many_reads_a_bare_entry_or_a_list() {
         // A BARE PATH under the field reads as one item — through a
         // Process parse, the field's own deserializer.
@@ -596,13 +721,13 @@ EQ==inside=
         assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
 
         // A BARE TABLE reads as one item too — symmetric with the
-        // alias (the same visitor).
-        let text =
-            "name: api\ncmd: /bin/true\ncwd: .\nenv_files: {path: ./two.env, optional: true}\n";
+        // alias (the same visitor), the prefix riding.
+        let text = "name: api\ncmd: /bin/true\ncwd: .\nenv_files: {path: ./two.env, optional: true, prefix: P_}\n";
         let process: super::super::Process =
             yaml_serde::from_str(text).expect("the bare table reads as one item");
         assert_eq!(process.env_files.len(), 1);
         assert!(process.env_files[0].optional());
+        assert_eq!(process.env_files[0].prefix(), "P_");
 
         // A SEQUENCE is the list — both shapes co-exist in one list.
         let text = "\
@@ -613,13 +738,14 @@ env_files:
   - ./one.env
   - path: ./two.env
     optional: true
-  - {path: ./three.env}
+  - {path: ./three.env, prefix: S_}
 ";
         let process: super::super::Process = yaml_serde::from_str(text).expect("the list parses");
         assert_eq!(process.env_files.len(), 3);
         assert_eq!(process.env_files[0].path(), Path::new("./one.env"));
         assert!(process.env_files[1].optional());
         assert!(!process.env_files[2].optional());
+        assert_eq!(process.env_files[2].prefix(), "S_");
     }
 
     #[test]

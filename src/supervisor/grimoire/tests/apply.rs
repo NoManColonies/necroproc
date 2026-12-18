@@ -623,6 +623,55 @@ processes:
     );
 }
 
+/// THE APPLY'S PREFIX LAW: an entry's `prefix` edited is an execution
+/// change — the derived compare carries the edit (no new clause), the
+/// running attempt restarts in place, the fresh raise reading the
+/// renamed names.
+#[test]
+fn a_prefix_edit_restarts_the_running_attempt_in_place() {
+    let prefixed = |name: &str| {
+        format!(
+            "
+processes:
+  - name: app
+    cmd: /usr/bin/true
+    env_files:
+      - path: ./app.env
+        prefix: {name}
+"
+        )
+    };
+    let grimoire = Arc::new(grimoire_from_yaml(&prefixed("P_")));
+    let meta = grimoire.metadata(&ProcessName::new("app")).unwrap();
+    let from = meta.default_pin();
+    meta.selection.send_replace(Some(from.clone()));
+    meta.state.send_replace(State::Alive);
+
+    // THE EDIT: the prefix renamed — the diff restarts in place.
+    let diff = grimoire.apply_diff(&resolved_from_yaml(&prefixed("Q_")), Duration::from_secs(1));
+    assert_eq!(
+        diff.restarted,
+        vec![ProcessName::new("app")],
+        "a prefix edit is an execution change"
+    );
+
+    // THE PIN'S CLOSURE: two bodies differing only in a prefix
+    // EXECUTE differently — a swap between them moves the attempt.
+    let body = |yaml: &str| -> ProcessInstruction {
+        resolved_from_yaml(yaml)
+            .processes
+            .get(&ProcessName::new("app"))
+            .and_then(|node| node.presets.get(&PresetName::new("default")))
+            .expect("the body")
+            .clone()
+    };
+    let to = body(&prefixed("Q_"));
+    assert!(
+        super::super::restart::bodies_differ(&from, &to),
+        "a prefix-only swap is an execution change"
+    );
+}
+
 /// CONCURRENT BIRTH-CLAIM RETRACTION: two racing `request_raise` callers
 /// seat independent tokens; the first caller losing `claim_spawn` and
 /// calling `retract_raise` must never strip the winner's token before

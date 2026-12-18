@@ -219,6 +219,7 @@ fn the_gate_passes_a_missing_optional_entry_and_still_refuses_a_malformed_one() 
     absent.env_files = vec![crate::config::EnvFile::Spec {
         path: PathBuf::from("./ghosts.env"),
         optional: true,
+        prefix: String::new(),
     }];
     let config = Config {
         processes: vec![absent],
@@ -253,6 +254,7 @@ fn the_gate_passes_a_missing_optional_entry_and_still_refuses_a_malformed_one() 
     broken.env_files = vec![crate::config::EnvFile::Spec {
         path: PathBuf::from("./broken.env"),
         optional: true,
+        prefix: String::new(),
     }];
     let config = Config {
         processes: vec![broken],

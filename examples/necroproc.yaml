@@ -82,7 +82,8 @@ processes:
     env_files:
       - path: ./examples/missing.env
         optional: true                    # missing file is skipped
-      - ./examples/common.env             # process-level file
+      - path: ./examples/common.env       # process-level file
+        prefix: REDIS_COMMON_
     env: { REDIS_ARGS: "--save 60 1000" } # process-level hardcoded
     secrets:
       - name: redis-secret

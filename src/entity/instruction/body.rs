@@ -189,8 +189,11 @@ pub struct HookScript {
     /// file then map, map wins (the main command's own convention),
     /// the list loading IN ORDER (a later file's value stands over an
     /// earlier's for one key). Each entry is a path or a
-    /// `{path, optional}` table; `optional: true` excuses a file that
-    /// does not exist (nothing else). A RELATIVE path resolves against
+    /// `{path, optional, prefix}` table; `optional: true` excuses a file that
+    /// does not exist (nothing else). An entry's `prefix` renames at
+    /// load: every variable the file defines joins under prefix + its
+    /// own name, and under no other — the prefix is literal. A
+    /// RELATIVE path resolves against
     /// the hook's effective `cwd` (its declared one, else the
     /// process's — the chain's `PWD`); an
     /// absolute or `~` path resolves as written. The path's inline
@@ -386,8 +389,11 @@ pub struct LifecycleHook {
     /// file then map, map wins (the main command's own convention),
     /// the list loading IN ORDER (a later file's value stands over an
     /// earlier's for one key). Each entry is a path or a
-    /// `{path, optional}` table; `optional: true` excuses a file that
-    /// does not exist (nothing else). A RELATIVE path resolves against
+    /// `{path, optional, prefix}` table; `optional: true` excuses a file that
+    /// does not exist (nothing else). An entry's `prefix` renames at
+    /// load: every variable the file defines joins under prefix + its
+    /// own name, and under no other — the prefix is literal. A
+    /// RELATIVE path resolves against
     /// the hook's effective `cwd` (its declared one, else the
     /// process's — the chain's `PWD`); an
     /// absolute or `~` path resolves as written. The path's inline

@@ -626,6 +626,7 @@ fn the_watchers_walk_continues_past_a_missing_optional_entry_naming_it() {
         crate::config::EnvFile::Spec {
             path: PathBuf::from("./ghosts.env"),
             optional: true,
+            prefix: String::new(),
         },
         crate::config::EnvFile::Path(PathBuf::from("./real.env")),
     ];

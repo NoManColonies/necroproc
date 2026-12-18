@@ -545,6 +545,7 @@ fn a_missing_optional_server_entry_is_skipped() {
         env_files: vec![EnvFile::Spec {
             path: PathBuf::from("./ghosts.env"),
             optional: true,
+            prefix: String::new(),
         }],
         env: crate::config::EnvMap::from([("PRESENT", "yes")]),
     };
