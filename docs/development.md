@@ -11,7 +11,7 @@ and the debugging idioms that the tree has already paid for.
   crate, its `vendored` feature on, downloads the engine's release
   source (sha256-checked) and compiles it with the `zig` on PATH (the
   first build fetches the engine's packages — network, as cargo's own
-  fetch needs it; the caches ride the rig's volumes). The rig's image
+  fetch needs it; the caches ride the rig's mounts). The rig's image
   carries it — the official aarch64 Linux tarball, its published
   sha256 checked. The engine's own build check refuses any other Zig
   minor, so the pin moves with the engine, at a seal. `just install`
@@ -49,8 +49,8 @@ the CLI's runtime alone).
   Space-free values by house law (our own namespace).
 - **The user face.** Every exec face runs as the non-root `rust` user
   (uid 1000) — the small committed Dockerfile creates it and seeds the
-  toolchain homes rust-owned, so the named volumes initialize that
-  way; the runtime's bind mapping presents the workspace as owned by
+  rustup home rust-owned, so its named volume initializes that way;
+  the runtime's bind mapping presents the workspace as owned by
   the container's own uid, so the user writes source files natively.
   The container itself starts as root only for the post-create; the
   fresh `target` volume is pre-owned host-side by the
@@ -58,9 +58,28 @@ the CLI's runtime alone).
   only root chowns). The uid stays 1000 — nothing needs the host's.
 - **The same-path mount.** The workspace bind-mounts at its own host
   absolute path (`${localWorkspaceFolder}` on both sides), so in-container
-  file URIs match the host byte-for-byte; the caches ride named volumes
-  (the nested `target/`, the cargo home, the rustup home) and survive
-  container churn.
+  file URIs match the host byte-for-byte; the caches survive container
+  churn. BOTH TOOLCHAIN HOMES live inside that same-path bind:
+  `CARGO_HOME` and `RUSTUP_HOME` (the containerEnv) point at
+  `.cache/cargo-home` and `.cache/rustup-home` under the project
+  root, so the registry's sources, the toolchains themselves, and
+  the rust-src tree are host paths — an editor's jump-to-definition
+  into a third-party crate OR into `std` opens the file instead of a
+  blank page (a seat that exists only in-container hands the host a
+  URI it cannot open). The post-create adds `rust-src` to the pinned
+  toolchain — the standard library's sources, riding the sysroot.
+  The initialize seeds the cargo home's
+  `bin/` with the image's rustup proxies at every `up` (rustup's
+  self-update check demands `$CARGO_HOME/bin/rustup`; a workspace dir
+  starts empty; the image's own `/usr/local/cargo/bin` keeps a PATH
+  seat and dispatches into the workspace rustup home). The nested
+  `target/` and the keyrings stay named volumes — the hot build IO
+  rides the volume, the source reads pay the bind. A mount-line
+  change never recreates a running rig: the new mount lands on the
+  rig's next recreation. The two retired volumes sit until hands
+  `docker volume rm` them; a rustup home can migrate instead of
+  re-fetching — one `docker run` copying the old volume into
+  `.cache/rustup-home/`.
 - **One toolchain truth, two seats.** `rust-toolchain.toml` rides the
   mount and rustup honors it inside; the post-create installs nightly
   rustfmt beside it (the fmt gate's tool) and clippy + rust-analyzer
@@ -118,7 +137,9 @@ the CLI's runtime alone).
   host-native — the nvim attach is one dynamic `cmd` in the global
   rustaceanvim config (a buffer's project carrying the rig's
   `.devcontainer/` is the consent; every other project attaches
-  natively), the recipe lives in CONTRIBUTING.md.
+  natively), the recipe lives in CONTRIBUTING.md. Definition jumps
+  into third-party crates open on the host for the same reason: the
+  registry's sources ride the repo-local cargo-home bind.
 
 ## The gate ritual
 

@@ -1,5 +1,6 @@
 /target
 /examples/dumps
 /.battery
+/.cache/
 /.nvim.lua
 .DS_Store

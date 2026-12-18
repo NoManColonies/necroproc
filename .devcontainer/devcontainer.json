@@ -15,8 +15,10 @@
 
   // The gate argued for `build` over `image`: the image ships no
   // non-root user, and the user must exist at container creation (the
-  // door execs as them). The Dockerfile seeds the toolchain homes
-  // rust-owned, so the named volumes initialize that way.
+  // door execs as them). The Dockerfile seeds the rustup home
+  // rust-owned, so its named volume initializes that way; the cargo
+  // home rides the repo-local bind below — its dir arrives as the
+  // workspace's own uid.
   "build": {
     "dockerfile": "Dockerfile",
     // The rig's name on the image: `necroproc-dev` follows every
@@ -42,15 +44,23 @@
   "workspaceFolder": "${localWorkspaceFolder}",
   "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind",
 
-  // The caches ride named volumes (they survive container churn):
-  // the nested `target/` and the toolchain/registry homes — macOS
-  // bind-mount build performance. The rustup volume caches the
-  // nightly fmt toolchain and the pinned stable with rust-analyzer,
-  // so a rebuild never re-downloads a toolchain.
+  // The caches survive container churn — and BOTH toolchain-adjacent
+  // homes live inside the workspace bind now, so every path the LSP
+  // can speak is a HOST path: the cargo home (`CARGO_HOME`, below)
+  // at `.cache/cargo-home` and the rustup home (`RUSTUP_HOME`,
+  // below) at `.cache/rustup-home` — the registry, the git
+  // checkouts, the toolchains themselves, and the rust-src tree the
+  // standard-library definitions resolve into. rust-analyzer
+  // resolves third-party definitions into `$CARGO_HOME/registry/src/…`
+  // and std definitions into the sysroot under `RUSTUP_HOME`; a seat
+  // that exists only inside the container (the old named volumes,
+  // then the container-standard `/usr/local/cargo`) hands the host's
+  // nvim a URI it cannot open — the blank page. The source reads pay
+  // the bind IO; the heavy build writes never do (they ride
+  // `target/`). The keyrings stay a volume: their bytes never reach
+  // a URI.
   "mounts": [
     "type=volume,source=necroproc-target,target=${localWorkspaceFolder}/target",
-    "type=volume,source=necroproc-cargo-home,target=/usr/local/cargo",
-    "type=volume,source=necroproc-rustup-home,target=/usr/local/rustup",
     // The keyrings ride their own named volume (131): the Secret
     // Service's collection files survive recreation, so a recreated
     // rig keeps its secrets. The initializeCommand chowns it
@@ -68,15 +78,41 @@
   // the container trades suite wall-time for determinism. The host
   // keeps its fast parallel suite; the gates' ×3 ritual runs serial
   // in the rig.
+  // BOTH TOOLCHAIN HOMES live in the workspace — the same-path law's
+  // whole point: `CARGO_HOME` at `.cache/cargo-home` (the registry,
+  // the git checkouts, rustup's proxies) and `RUSTUP_HOME` at
+  // `.cache/rustup-home` (the toolchains and the rust-src tree the
+  // standard-library definitions resolve into). rust-analyzer
+  // resolves third-party definitions into `$CARGO_HOME/registry/src/…`
+  // and std definitions into the sysroot under `RUSTUP_HOME`; a seat
+  // that exists only inside the container hands the host's nvim a
+  // URI it cannot open — the blank page. rustup's own gate stays
+  // satisfied (its self-update check demands only that
+  // `$CARGO_HOME/bin/rustup` EXIST — the initialize seeds it), and
+  // the image's `/usr/local/cargo` stays whole with a PATH seat —
+  // the proxies run from there and write their shims into the
+  // workspace cargo home. THE PATH IS SPELLED OUT: the
+  // containerEnv values substitute the spec's variables
+  // (`${localWorkspaceFolder}` — proven), but a reference to the
+  // container's own env (`${containerEnv:PATH}`) rides LITERALLY and
+  // a literal PATH kills the container's keep-alive (`sleep: not
+  // found`, the throwaway rig of 2026-12-18) — so the base image's
+  // PATH is restated here and the two hold hands with the pinned
+  // base; a base bump that moves its PATH fails the post-create's
+  // toolchain checks loudly.
   // ZIG_GLOBAL_CACHE_DIR parks Zig's package cache — the packages
-  // libghostty-vt's build fetches on its first run — on the cargo-home
-  // volume: the container's own home dies with the container, the
-  // named volume does not, so a recreated rig builds from what it
-  // already fetched.
+  // libghostty-vt's build fetches on its first run — beside the
+  // cargo home in the workspace: the container's own home dies with
+  // the container, the workspace does not, so a recreated rig builds
+  // from what it already fetched. The gitignored `.cache/` keeps
+  // every fetch out of git.
   "containerEnv": {
     "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs",
     "RUST_TEST_THREADS": "1",
-    "ZIG_GLOBAL_CACHE_DIR": "/usr/local/cargo/zig-global-cache",
+    "CARGO_HOME": "${localWorkspaceFolder}/.cache/cargo-home",
+    "RUSTUP_HOME": "${localWorkspaceFolder}/.cache/rustup-home",
+    "PATH": "${localWorkspaceFolder}/.cache/cargo-home/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "ZIG_GLOBAL_CACHE_DIR": "${localWorkspaceFolder}/.cache/cargo-home/zig-global-cache",
     // The session bus's address (131): ONE source — the start script
     // (the overrideCommand) raises the bus exactly here, and every
     // exec face inherits it (the door's cargo, the tests' daemons).
@@ -95,17 +131,32 @@
   // The lifecycle user is the remoteUser (rust), so root-owned things
   // get fixed where root actually lives: THE HOST. The
   // initializeCommand runs on the host before the container exists —
-  // it creates the target volume if missing and chowns it to the
-  // Dockerfile's uid (a named volume initializes root-owned; a mount
-  // of an empty volume never re-reads the image's ownership). Self-
-  // healing: a stale root-owned volume from an older rig is fixed on
-  // the next `up`. The 1000 here is the Dockerfile's uid — the two
-  // hold hands. The keyrings volume (131) joins the same law. ONE
-  // LINE, joined with `&&`: a host-side command's array form is ONE
-  // command's argv, never a list of command lines (the CLI spawns the
-  // first element as the program name — proven by the failed `just
-  // dev` of 2026-12-18).
-  "initializeCommand": "docker run --rm -v necroproc-target:/t rust:1.100.1-bookworm chown 1000:1000 /t && docker run --rm -v necroproc-keyrings:/k rust:1.100.1-bookworm chown 1000:1000 /k",
+  // its CWD the project dir. THE HEAD creates the cargo home's bind
+  // dir: docker auto-creates a missing bind source as ROOT, and the
+  // mkdir (host-side, the user's own hands) keeps it owned by the
+  // host user — the workspace mapping presents it as the container's
+  // own uid, so a bind needs NO chown (it keeps its source's
+  // ownership, unlike a named volume). THE SEED fills the cargo
+  // home's `bin/` with the image's rustup proxies: rustup's
+  // self-update check demands `$CARGO_HOME/bin/rustup` exist (the
+  // `rustup is not installed` error closing every toolchain install
+  // otherwise), and `CARGO_HOME` now lives in the workspace — a dir
+  // that starts EMPTY (a named volume USED to get its content copied
+  // from the image on first mount; the workspace never copies). The
+  // seed is that missing copy, host-side, as the Dockerfile's uid,
+  // re-run at every `up` (an image upgrade refreshes the proxies the
+  // same way). Then the volume laws: the target volume
+  // created if missing and chowned to the Dockerfile's uid (a named
+  // volume initializes root-owned; a mount of an empty volume never
+  // re-reads the image's ownership); self-healing — a stale
+  // root-owned volume from an older rig is fixed on the next `up`.
+  // The 1000 here is the Dockerfile's uid — the two hold hands. The
+  // keyrings volume (131) joins the same law. ONE LINE, joined with
+  // `&&`: a host-side command's array form is ONE command's argv,
+  // never a list of command lines (the CLI spawns the first element
+  // as the program name — proven by the failed `just dev` of
+  // 2026-12-18).
+  "initializeCommand": "mkdir -p .cache/cargo-home && docker run --rm -v \"$PWD/.cache/cargo-home\":/c rust:1.100.1-bookworm sh -c 'mkdir -p /c/bin && cp -a /usr/local/cargo/bin/. /c/bin/ && chown -R 1000:1000 /c' && docker run --rm -v necroproc-target:/t rust:1.100.1-bookworm chown 1000:1000 /t && docker run --rm -v necroproc-keyrings:/k rust:1.100.1-bookworm chown 1000:1000 /k",
 
   // The rig's keychain starts with the container (131): the start
   // script runs at EVERY successful start, as the remote user — one
@@ -124,8 +175,11 @@
   // stable pin, riding the mount) governs every build; the post-create
   // (as rust — the remoteUser) installs NIGHTLY beside it (the
   // fmt-only toolchain — never a build default) and rust-analyzer with
-  // clippy as the pinned toolchain's components (the LSP's
-  // in-container runtime, version-matched for free). The check line
+  // clippy AND rust-src as the pinned toolchain's components (the
+  // LSP's in-container runtime, version-matched for free; rust-src is
+  // the standard library's sources — riding the workspace-seat
+  // sysroot, a definition into std opens on the host like any
+  // third-party one). The check line
   // pins the C toolchain + pkg-config the tree needs (jemalloc).
-  "postCreateCommand": "rustup toolchain install nightly --profile minimal --component rustfmt && rustup component add clippy rust-analyzer && cc --version >/dev/null && pkg-config --version >/dev/null"
+  "postCreateCommand": "rustup toolchain install nightly --profile minimal --component rustfmt && rustup component add clippy rust-analyzer rust-src && cc --version >/dev/null && pkg-config --version >/dev/null"
 }

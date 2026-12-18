@@ -1,11 +1,12 @@
 # The rig's image: the Debian rust base, plus the one fact it lacks —
 # a non-root user. The gate argued for `build` over `image`+post-create
 # exactly here: the user must exist at container creation (the door
-# execs as them), and chowning the toolchain homes at BUILD time means
-# the named volumes initialize rust-owned on first mount — no chown
-# dance, ever. The container still STARTS as root (no USER directive —
-# the post-create chowns the fresh `target` volume), and every exec
-# face drops to `rust` via `remoteUser`.
+# execs as them). The toolchain homes ride the workspace
+# (devcontainer.json's containerEnv) — the image's own copies stay
+# rust-owned for the un-mounted face, and no named volume seeds from
+# this image anymore. The container still STARTS as root (no USER
+# directive — the post-create chowns the fresh `target` volume), and
+# every exec face drops to `rust` via `remoteUser`.
 FROM rust:1.100.1-bookworm
 
 # 1000: the Linux convention. The runtime's bind mapping presents the
@@ -13,9 +14,23 @@ FROM rust:1.100.1-bookworm
 # source files natively; the named volumes match the uid forever.
 RUN groupadd -g 1000 rust && useradd -m -u 1000 -g rust -s /bin/bash rust
 
-# The toolchain homes are the volumes' seed content: rust-owned at
-# first mount, because the image's own directories are.
+# The image's own toolchain homes stay rust-owned for the un-mounted
+# face only: BOTH homes ride the workspace now (CARGO_HOME and
+# RUSTUP_HOME in devcontainer.json's containerEnv — the dirs arrive
+# with the workspace's ownership, the initialize's seed runs
+# host-side as the host user), and no named volume seeds from this
+# image anymore. The proxies at `/usr/local/cargo/bin` keep their
+# PATH seat and dispatch into the workspace rustup home.
 RUN chown -R rust:rust /usr/local/cargo /usr/local/rustup
+
+# The rustup proxies are NOT copied to /usr/local/bin here: the cargo
+# home lives inside the workspace (`CARGO_HOME` in devcontainer.json's
+# containerEnv) and the initializeCommand seeds its `bin/` from this
+# image at every `up`. A stray rustup on a second PATH seat would
+# only mask the seed's failure with the worse `rustup is not
+# installed` error. This image's own `/usr/local/cargo/bin` keeps its
+# PATH seat — the proxies run from there and dispatch through
+# RUSTUP_HOME, writing their shims into the workspace cargo home.
 
 # The Secret Service — the rig's keychain (131): the `secret` verbs
 # and the daemon's reads speak the freedesktop Secret Service, and

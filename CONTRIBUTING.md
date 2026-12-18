@@ -67,7 +67,22 @@ vim.g.rustaceanvim = {
 
 The same-path mount keeps rust-analyzer's file URIs identical to the
 host buffers, so diagnostics, jump-to-definition, and rename land on
-real files. `devcontainer exec` auto-starts the rig when it is down.
+real files. Third-party definitions land the same way: the cargo home
+rides a repo-local bind (`.cache/cargo-home`, gitignored) at the same
+container path, so the registry's sources are host paths and a
+definition into a crate opens like a workspace one does (a named
+volume's path exists only in-container — the host opened the URI and
+found a blank page; that is why BOTH toolchain homes now live inside
+the workspace: `CARGO_HOME` points at `.cache/cargo-home` and
+`RUSTUP_HOME` at `.cache/rustup-home`, under the project root
+(gitignored), so the registry's sources, the toolchains themselves,
+and the rust-src tree are host paths — a definition into a crate or
+into `std` opens like a workspace one does. The initialize seeds the
+cargo home's `bin/` with the image's rustup proxies at every `up` —
+rustup's self-update check demands `$CARGO_HOME/bin/rustup` exist,
+and a workspace dir starts empty.
+`devcontainer exec` auto-starts the rig when it
+is down.
 The CLI rides the nvm-selected PATH — `nvm alias default 26` makes it
 visible to every editor. The consent is the project's own
 `.devcontainer/` directory: no rig, no door, no difference.
