@@ -32,8 +32,10 @@
 //! palette — ordered panel < stripe < page so the distinction never
 //! inverts.
 //!
-//! THE MODES: two, light and dark — the launch roster carries one
-//! palette per mode, the dark seat the tree's own Dracula cut, the
+//! THE MODES: two, light and dark — the roster carries the curated
+//! cuts per mode (`palettes.rs` the data home beside these laws),
+//! the launch pair leading and the Ghostty families following, the
+//! dark seat the tree's own Dracula cut, the
 //! light the family's light cut (`dracular-light`). The dialog lists
 //! the CURRENT mode's names only — a mode's other themes are a flip
 //! away, never a cross-family Enter. The accents ride the terminal's
@@ -51,6 +53,10 @@ use std::sync::RwLock;
 use ratatui::style::Color;
 use ratatui::style::Style;
 use ratatui::text::Span;
+
+/// The roster's whole body of cuts — one const per spoken name,
+/// data beside the laws.
+mod palettes;
 
 /// One palette of named roles: every color the interface speaks, one
 /// field each — data, not a diff. The session resolves one at boot
@@ -137,100 +143,6 @@ pub(crate) struct Palette {
     proc_deep: Color,
 }
 
-/// THE DARK SEAT — the tree's own Dracula cut, today's face verbatim.
-/// The surfaces the purple-leaning greys the family orders; the
-/// accents the terminal's ANSI slots; the backdrops Dracula's own
-/// RGB; the brand the ramp's third step.
-impl Palette {
-    #[allow(clippy::excessive_precision)]
-    pub(crate) const DRACULA: Palette = Palette {
-        page: Color::Rgb(0x28, 0x2a, 0x36),
-        panel: Color::Rgb(0x21, 0x22, 0x2c),
-        panel_stripe: Color::Rgb(0x26, 0x28, 0x37),
-        ramp: [
-            Color::Rgb(0xf5, 0xed, 0xff),
-            Color::Rgb(0xd9, 0xb8, 0xff),
-            Color::Rgb(0xbd, 0x93, 0xf9),
-            Color::Rgb(0x8f, 0x5f, 0xe8),
-            Color::Rgb(0x6a, 0x3f, 0xc0),
-            Color::Rgb(0x47, 0x2a, 0x85),
-        ],
-        desync_magenta: Color::Rgb(0xff, 0x79, 0xc6),
-        desync_cyan: Color::Rgb(0x8b, 0xe9, 0xfd),
-        alive: Color::Green,
-        working: Color::Cyan,
-        degraded: Color::Yellow,
-        crashed: Color::Red,
-        alive_backdrop: Color::Rgb(0x50, 0xfa, 0x7b),
-        working_backdrop: Color::Rgb(0x8b, 0xe9, 0xfd),
-        degraded_backdrop: Color::Rgb(0xf1, 0xfa, 0x8c),
-        crashed_backdrop: Color::Rgb(0xff, 0x55, 0x55),
-        warn: Color::Yellow,
-        error: Color::Red,
-        key: Color::White,
-        pin: Color::Blue,
-        caret: Color::Yellow,
-        dim_text: Color::Rgb(0x62, 0x72, 0xa4),
-        // The ramp's third step — the brand voice.
-        brand: Color::Rgb(0xbd, 0x93, 0xf9),
-        necro_light: Color::Rgb(0xd9, 0xb8, 0xff),
-        necro_deep: Color::Rgb(0x4b, 0x5a, 0x8c),
-        skull_light: Color::Rgb(0xf9, 0xf2, 0xe5),
-        skull_deep: Color::Rgb(0xa3, 0x92, 0x6f),
-        proc_light: Color::Rgb(0xc8, 0xcb, 0xd4),
-        proc_deep: Color::Rgb(0x56, 0x5b, 0x6b),
-    };
-}
-
-/// THE LIGHT SEAT — the family's light cut, hand-turned from the
-/// same voices: Dracula's own foreground as the wash, the surfaces
-/// the purple-leaning light greys ordered the same way, the accents
-/// the ANSI slots where the wash can carry them and re-cut where it
-/// cannot (the key's ink the dark seat's own wash, the yellow family
-/// a deepened gold — yellow on a light wash is a whisper), the
-/// brand the family purple deep enough to read. The logo ramps
-/// re-cut to inks that read on the light field.
-impl Palette {
-    pub(crate) const DRACULAR_LIGHT: Palette = Palette {
-        page: Color::Rgb(0xf8, 0xf8, 0xf2),
-        panel: Color::Rgb(0xe2, 0xe2, 0xdc),
-        panel_stripe: Color::Rgb(0xef, 0xef, 0xe8),
-        ramp: [
-            Color::Rgb(0xf2, 0xec, 0xff),
-            Color::Rgb(0xdc, 0xc8, 0xff),
-            Color::Rgb(0x9f, 0x79, 0xf2),
-            Color::Rgb(0x6c, 0x39, 0x92),
-            Color::Rgb(0x52, 0x2b, 0x77),
-            Color::Rgb(0x3a, 0x1d, 0x56),
-        ],
-        desync_magenta: Color::Rgb(0xff, 0x79, 0xc6),
-        desync_cyan: Color::Rgb(0x8b, 0xe9, 0xfd),
-        alive: Color::Green,
-        working: Color::Cyan,
-        degraded: Color::Rgb(0xb5, 0x89, 0x00),
-        crashed: Color::Red,
-        alive_backdrop: Color::Rgb(0x50, 0xfa, 0x7b),
-        working_backdrop: Color::Rgb(0x8b, 0xe9, 0xfd),
-        degraded_backdrop: Color::Rgb(0xf1, 0xfa, 0x8c),
-        crashed_backdrop: Color::Rgb(0xff, 0x55, 0x55),
-        warn: Color::Rgb(0xb5, 0x89, 0x00),
-        error: Color::Red,
-        key: Color::Rgb(0x28, 0x2a, 0x36),
-        pin: Color::Blue,
-        caret: Color::Rgb(0xb5, 0x89, 0x00),
-        dim_text: Color::Rgb(0x5b, 0x66, 0x90),
-        // The ramp's fourth step — the brand voice, deep enough to
-        // read on the light wash.
-        brand: Color::Rgb(0x6c, 0x39, 0x92),
-        necro_light: Color::Rgb(0x8b, 0x7f, 0xc7),
-        necro_deep: Color::Rgb(0x3b, 0x35, 0x68),
-        skull_light: Color::Rgb(0xa8, 0x98, 0x78),
-        skull_deep: Color::Rgb(0x55, 0x48, 0x3a),
-        proc_light: Color::Rgb(0x8a, 0x8f, 0xa0),
-        proc_deep: Color::Rgb(0x3a, 0x3e, 0x4c),
-    };
-}
-
 /// The interface's two modes — the dialog is mode-scoped, the roster
 /// per mode, the boot's default dark (no config at all boots today's
 /// face).
@@ -265,14 +177,36 @@ impl Mode {
     }
 }
 
-/// The launch roster: one palette per mode, each with its spoken
-/// name (kebab — the config's leaves and the dialog's rows say these
-/// exact words). The structure carries many per mode; the launch
-/// membership is the user's ruled pair.
+/// The launch roster: the mode's cuts in the dialog's own order —
+/// the ruled pair leading, the curated Ghostty families following
+/// (each name kebab, the config's leaves and the dialog's rows
+/// saying these exact words; each palette const its family's cut).
+/// Static per mode — the dialog builds its rows from it once at
+/// open.
 fn roster(mode: Mode) -> &'static [(&'static str, Palette)] {
     match mode {
-        Mode::Light => &[("dracular-light", Palette::DRACULAR_LIGHT)],
-        Mode::Dark => &[("dracula", Palette::DRACULA)],
+        Mode::Light => &[
+            ("dracular-light", Palette::DRACULAR_LIGHT),
+            ("gruvbox-light", Palette::GRUVBOX_LIGHT),
+            ("solarized-light", Palette::SOLARIZED_LIGHT),
+            ("catppuccin-latte", Palette::CATPPUCCIN_LATTE),
+            ("rose-pine-dawn", Palette::ROSE_PINE_DAWN),
+            ("everforest-light", Palette::EVERFOREST_LIGHT),
+            ("one-light", Palette::ONE_LIGHT),
+            ("flexoki-light", Palette::FLEXOKI_LIGHT),
+            ("github-light", Palette::GITHUB_LIGHT),
+        ],
+        Mode::Dark => &[
+            ("dracula", Palette::DRACULA),
+            ("gruvbox-dark", Palette::GRUVBOX_DARK),
+            ("nord", Palette::NORD),
+            ("tokyo-night", Palette::TOKYO_NIGHT),
+            ("catppuccin-mocha", Palette::CATPPUCCIN_MOCHA),
+            ("kanagawa", Palette::KANAGAWA),
+            ("rose-pine", Palette::ROSE_PINE),
+            ("everforest-dark", Palette::EVERFOREST_DARK),
+            ("one-dark", Palette::ONE_DARK),
+        ],
     }
 }
 
@@ -288,11 +222,32 @@ pub(crate) fn default_name(mode: Mode) -> &'static str {
 }
 
 /// The mode's roster, spoken — the theme dialog's own list (the
-/// mode-scoped snapshot's words).
+/// mode-scoped snapshot's words), the same cuts in the roster's own
+/// order.
 pub(crate) fn roster_names(mode: Mode) -> &'static [&'static str] {
     match mode {
-        Mode::Light => &["dracular-light"],
-        Mode::Dark => &["dracula"],
+        Mode::Light => &[
+            "dracular-light",
+            "gruvbox-light",
+            "solarized-light",
+            "catppuccin-latte",
+            "rose-pine-dawn",
+            "everforest-light",
+            "one-light",
+            "flexoki-light",
+            "github-light",
+        ],
+        Mode::Dark => &[
+            "dracula",
+            "gruvbox-dark",
+            "nord",
+            "tokyo-night",
+            "catppuccin-mocha",
+            "kanagawa",
+            "rose-pine",
+            "everforest-dark",
+            "one-dark",
+        ],
     }
 }
 

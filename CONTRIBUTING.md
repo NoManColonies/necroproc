@@ -764,6 +764,17 @@ a second swap while one flies supersedes it, never queues.
 
 Every surface wears the **theme**: one palette home (`tui/theme.rs`)
 speaks in roles — nothing outside the module names a raw color. The
+roster rides beside the laws in `theme/palettes.rs`: the launch pair
+leading (`dracula`, `dracular-light`) and the curated Ghostty
+families following — `gruvbox-dark`/`gruvbox-light`, `nord`,
+`tokyo-night`, `catppuccin-mocha`/`catppuccin-latte`, `kanagawa`,
+`rose-pine`/`rose-pine-dawn`, `everforest-dark`/`everforest-light`,
+`one-dark`/`one-light`, `flexoki-light`, `github-light` — each cut
+from its family's published theme (the surfaces the family's own
+background ramp, the accents its own RGB), the config's leaves and
+the dialog's rows saying these exact words. The pairing face: set
+the terminal to the family's theme and necroproc to the same-named
+preset, and chrome and child agree. The
 whole page washes in the splash's backdrop (the dark purple-grey the
 bare boot word stands on), and every section that renders its own floor
 recesses one shade darker onto the panel's tint — the monitor's

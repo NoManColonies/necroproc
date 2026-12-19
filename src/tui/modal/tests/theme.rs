@@ -23,7 +23,21 @@ fn the_theme_dialog_lists_its_mode_and_marks_the_active() {
     else {
         panic!("the dark dialog raises");
     };
-    assert_eq!(names, &["dracula"], "the dark mode's own roster");
+    assert_eq!(
+        names,
+        &[
+            "dracula",
+            "gruvbox-dark",
+            "nord",
+            "tokyo-night",
+            "catppuccin-mocha",
+            "kanagawa",
+            "rose-pine",
+            "everforest-dark",
+            "one-dark",
+        ],
+        "the dark mode's own roster, the head leading"
+    );
     assert_eq!(*cursor, 0, "the cursor anchors on the active row");
     assert_eq!(
         name(&rows[0]),
@@ -41,41 +55,53 @@ fn the_theme_dialog_lists_its_mode_and_marks_the_active() {
     else {
         panic!("the light dialog raises");
     };
-    assert_eq!(names, &["dracular-light"], "the light mode's own roster");
+    assert_eq!(
+        names,
+        &[
+            "dracular-light",
+            "gruvbox-light",
+            "solarized-light",
+            "catppuccin-latte",
+            "rose-pine-dawn",
+            "everforest-light",
+            "one-light",
+            "flexoki-light",
+            "github-light",
+        ],
+        "the light mode's own roster, the head leading"
+    );
     assert_eq!(*cursor, 0);
     assert_eq!(name(&rows[0]), "dracular-light · active");
 }
 
 /// THE WRAP WALK: the arrows step the cursor and wrap the roster's
-/// ends — pinned on a FABRICATED three-name glass (the launch
-/// roster's per-mode count is one; the walk's law is the
-/// structure's).
+/// ends — pinned on the REAL curated glass (the constructor's own
+/// build, the caret anchored on the active head): down steps
+/// through the nine and wraps past the last to the first, up wraps
+/// past the first to the last.
 #[test]
 fn the_theme_dialog_walks_and_wraps() {
-    let mut kind = Kind::Themes {
-        mode: crate::tui::theme::Mode::Dark,
-        names: vec!["a", "b", "c"],
-        rows: vec![Line::from("a"), Line::from("b"), Line::from("c")],
-        cursor: 0,
-        hover: None,
-        glass: None,
+    let mut kind = Kind::themes(crate::tui::theme::Mode::Dark, "dracula");
+    let count = match &kind {
+        Kind::Themes { names, cursor, .. } => {
+            assert_eq!(names.len(), 9, "the curated roster rides");
+            assert_eq!(*cursor, 0, "the caret anchors on the active head");
+            names.len()
+        }
+        _ => panic!("the dialog stands"),
     };
-    kind.down(&[]);
-    let Kind::Themes { cursor, .. } = &kind else {
-        panic!("the dialog stands");
-    };
-    assert_eq!(*cursor, 1, "down steps");
-    kind.down(&[]);
-    kind.down(&[]);
-    let Kind::Themes { cursor, .. } = &kind else {
-        panic!("the dialog stands");
-    };
-    assert_eq!(*cursor, 0, "down wraps past the last to the first");
+    for step in 1..=count {
+        kind.down(&[]);
+        let Kind::Themes { cursor, .. } = &kind else {
+            panic!("the dialog stands");
+        };
+        assert_eq!(*cursor, step % count, "down steps and wraps: {step}");
+    }
     kind.up(&[]);
     let Kind::Themes { cursor, .. } = &kind else {
         panic!("the dialog stands");
     };
-    assert_eq!(*cursor, 2, "up wraps past the first to the last");
+    assert_eq!(*cursor, count - 1, "up wraps past the first to the last");
 }
 
 /// THE PREVIEW FOLLOWS THE CARET: the glass's palette is the CARET

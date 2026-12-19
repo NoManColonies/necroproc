@@ -16,12 +16,21 @@ fn weight(color: ratatui::style::Color) -> u32 {
     }
 }
 
+/// Every cut on the roster, both modes — the structural laws walk
+/// the whole body of [`super::palettes`], not just the launch pair.
+fn all_palettes() -> impl Iterator<Item = &'static Palette> {
+    super::roster(Mode::Light)
+        .iter()
+        .chain(super::roster(Mode::Dark).iter())
+        .map(|(_, palette)| palette)
+}
+
 /// THE SURFACES' ORDER, PER PALETTE: the panel recesses BELOW the
 /// page, the stripe sits between floor and page — the
 /// distinction never inverts, every shade its own.
 #[test]
 fn the_surfaces_order_per_palette() {
-    for palette in [Palette::DRACULA, Palette::DRACULAR_LIGHT] {
+    for palette in all_palettes() {
         assert!(
             weight(palette.panel) < weight(palette.panel_stripe),
             "the floor is lowest: {palette:?}"
@@ -51,7 +60,7 @@ fn the_ramps_fall_per_palette() {
             );
         }
     };
-    for palette in [Palette::DRACULA, Palette::DRACULAR_LIGHT] {
+    for palette in all_palettes() {
         assert_eq!(palette.ramp.len(), 6, "one ramp, six steps");
         fall(&palette.ramp);
         fall(&[
@@ -301,10 +310,10 @@ fn the_desync_tints_carry_their_exact_shades_and_all_differ() {
 }
 
 /// THE ROSTER'S LAW: the launch pair speaks its names (kebab,
-/// the config's and the rows' own words), one palette per mode;
-/// an unknown name is the layer absent — the default serves;
-/// the resolution's own ladder is pick > snapshot > default,
-/// per mode.
+/// the config's and the rows' own words), the curated families
+/// following; an unknown name is the layer absent — the default
+/// serves; the resolution's own ladder is pick > snapshot >
+/// default, per mode.
 #[test]
 fn the_roster_resolves_leniently_and_the_ladder_holds() {
     use super::default_name;
@@ -314,10 +323,10 @@ fn the_roster_resolves_leniently_and_the_ladder_holds() {
     use super::resolve_name;
     use super::roster;
 
-    // The launch roster: one seat per mode, the names the user
-    // ruled.
-    assert_eq!(roster(Mode::Dark).len(), 1, "one dark seat at launch");
-    assert_eq!(roster(Mode::Light).len(), 1, "one light seat at launch");
+    // The launch pair leads, the curated cuts follow: nine seats
+    // per mode, the heads the user ruled.
+    assert_eq!(roster(Mode::Dark).len(), 9, "the dark seat's body");
+    assert_eq!(roster(Mode::Light).len(), 9, "the light seat's body");
     assert_eq!(default_name(Mode::Dark), "dracula");
     assert_eq!(default_name(Mode::Light), "dracular-light");
     assert_eq!(default_palette(Mode::Dark), Palette::DRACULA);
@@ -346,6 +355,120 @@ fn the_roster_resolves_leniently_and_the_ladder_holds() {
         Palette::DRACULAR_LIGHT,
         "the pick outranks the snapshot"
     );
+}
+
+/// THE ROSTER'S SHAPE: the curated membership per mode — the ruled
+/// pair leading, the Ghostty families following — the heads the
+/// launch seats, every name kebab and unique, and `roster_names`
+/// speaking exactly `roster`'s words in the roster's own order (the
+/// dialog's rows and the config's leaves say these words and no
+/// others).
+#[test]
+fn the_roster_carries_the_curated_membership_per_mode() {
+    use super::default_name;
+    use super::roster;
+    use super::roster_names;
+
+    for (mode, head) in [(Mode::Dark, "dracula"), (Mode::Light, "dracular-light")] {
+        let table = roster(mode);
+        let names = roster_names(mode);
+        assert_eq!(
+            names.len(),
+            table.len(),
+            "the spoken list and the table agree: {mode:?}"
+        );
+        for ((spoken, _), name) in table.iter().zip(names.iter()) {
+            assert_eq!(spoken, name, "the same word in the same order: {mode:?}");
+            assert!(
+                spoken.chars().all(|c| c.is_ascii_lowercase() || c == '-'),
+                "kebab only: {spoken}"
+            );
+        }
+        let mut sorted = names.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), names.len(), "the names are unique: {mode:?}");
+        assert_eq!(names[0], head, "the head leads: {mode:?}");
+        assert_eq!(default_name(mode), head, "the default is the head");
+    }
+    // And a name never serves both modes — the pairing face is one
+    // cut per family per mode.
+    let mut both = roster_names(Mode::Dark).to_vec();
+    both.extend_from_slice(roster_names(Mode::Light));
+    both.sort_unstable();
+    let before = both.len();
+    both.dedup();
+    assert_eq!(both.len(), before, "no name serves both modes");
+}
+
+/// THE CURATED NAMES RESOLVE: every roster name finds its own
+/// palette in its own mode, and a name in the WRONG mode's leaf
+/// reads the mode's head — the mode-scoped leniency, a mode's
+/// other themes a flip away, never a cross-family resolve.
+#[test]
+fn every_curated_name_resolves_in_its_mode_alone() {
+    use super::palette_of;
+    use super::roster;
+
+    for (mode, head) in [
+        (Mode::Dark, Palette::DRACULA),
+        (Mode::Light, Palette::DRACULAR_LIGHT),
+    ] {
+        for (spoken, palette) in roster(mode) {
+            assert_eq!(
+                palette_of(mode, spoken),
+                *palette,
+                "{spoken} resolves to its own cut in {mode:?}"
+            );
+        }
+        // The wrong-mode probe: every OTHER roster's name reads the
+        // head in this mode.
+        let other = match mode {
+            Mode::Dark => Mode::Light,
+            Mode::Light => Mode::Dark,
+        };
+        for (foreign, _) in roster(other) {
+            assert_eq!(
+                palette_of(mode, foreign),
+                head,
+                "{foreign} is not {mode:?}'s word — the head serves"
+            );
+        }
+    }
+}
+
+/// THE BACKDROPS' FOUR VOICES AND THE BRAND'S INVERSION, PER
+/// PALETTE: the ripple's backdrop twins are pairwise distinct (each
+/// state family tints toward its own body) and the brand reads as
+/// the theme's inversion of the field — the corner blocks'
+/// background differing from every surface the page speaks.
+#[test]
+fn the_backdrops_differ_and_the_brand_inverts_the_field_per_palette() {
+    for palette in all_palettes() {
+        let backdrops = [
+            palette.alive_backdrop,
+            palette.working_backdrop,
+            palette.degraded_backdrop,
+            palette.crashed_backdrop,
+        ];
+        for (i, a) in backdrops.iter().enumerate() {
+            for b in backdrops.iter().skip(i + 1) {
+                assert_ne!(a, b, "the backdrops differ: {palette:?}");
+            }
+        }
+        assert_ne!(
+            palette.brand, palette.page,
+            "the brand inverts: {palette:?}"
+        );
+        assert_ne!(
+            palette.brand, palette.panel,
+            "the brand inverts: {palette:?}"
+        );
+        assert_ne!(
+            palette.brand, palette.panel_stripe,
+            "the brand inverts: {palette:?}"
+        );
+    }
 }
 
 /// THE MODE'S ARITHMETIC: the flip is the other mode, the index

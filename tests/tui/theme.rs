@@ -322,3 +322,63 @@ fn the_env_source_overrides_the_config_leaf() {
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
+#[test]
+fn the_curated_roster_boots_and_lists_nine() {
+    let dir = temp_dir("theme-curated");
+    let socket = dir.join("daemon.sock");
+    // THE CURATED BOOT: the dark leaf names a Ghostty family cut —
+    // the boot resolves it (the same leniency ladder, the name now
+    // ON the roster), the moon rides the strip (a dark seat is a
+    // dark seat — the palette's face, not the mode's). The light
+    // leaf stays silent: this proof is the dark mode's alone.
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    cmd: /bin/sleep\n    args: [300]\n\nui:\n  theme:\n    dark: tokyo-night\n",
+            socket.display()
+        ),
+    )
+    .expect("write the curated config");
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_paint(&captured, DARK_KEY);
+    wait_until(&captured, &["☾"]);
+
+    // THE GLASS LISTS THE CURATED ROSTER: nine rows per mode, the
+    // head leading, the boot's own cut carrying the active marker.
+    type_keys!(&mut writer, b"t");
+    wait_until(&captured, &[" themes "]);
+    wait_until(&captured, &["dracula"]);
+    wait_until(&captured, &["gruvbox-dark"]);
+    wait_until(&captured, &["nord"]);
+    wait_until(&captured, &["tokyo-night · active"]);
+    wait_until(&captured, &["catppuccin-mocha"]);
+    wait_until(&captured, &["kanagawa"]);
+    wait_until(&captured, &["rose-pine"]);
+    wait_until(&captured, &["everforest-dark"]);
+    wait_until(&captured, &["one-dark"]);
+
+    // ESC ROLLS BACK: the glass closes, the boot's cut stands.
+    type_keys!(&mut writer, b"\x1b");
+    wait_until_gone(&captured, " themes ");
+
+    type_keys!(&mut writer, b"q");
+    wait_for_exit(&mut child, &captured);
+
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}

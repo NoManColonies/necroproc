@@ -235,9 +235,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   appearance once through the `dark-light` crate, dark the chain's
   fallback; the machine's ask lands beside the snapshot, the
   session's starting mode — two modes,
-  light and dark, each with its own roster of named palettes; the
-  launch pair the dark seat `dracula` and the family's light cut
-  `dracular-light`; an absent section or a name off the roster
+  light and dark, each with its own roster of named palettes —
+  the curated cuts data-homed in `theme/palettes.rs` beside the
+  laws, the launch pair the dark seat `dracula` and the family's
+  light cut `dracular-light` leading and the Ghostty families
+  following (gruvbox, nord, tokyo-night, catppuccin, kanagawa,
+  rose-pine, everforest, one, flexoki, github — each cut from its
+  family's published theme, the terminal wearing the same family's
+  theme completing the pairing); an absent section or a name off
+  the roster
   reads the mode's default — a cosmetic preference never fails a
   boot, no hot-reload, a config apply mid-session re-themes
   nothing and a mid-session appearance flip moves less) — the session's only palette movers are the theme
