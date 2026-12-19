@@ -165,11 +165,14 @@ pub fn read_ui_skip_intro(path: &Path) -> Result<Option<bool>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.skip_intro))
 }
 
-/// The `ui.theme` section — the per-mode theme names. Same parse
-/// rules, same "peek error is layer absent" leniency as the `ui`
-/// fields above: the TUI's boot resolution treats an unreadable
-/// layer as no section, and a name off the theme roster reads the
-/// mode's default (a cosmetic preference never fails a boot).
+/// The `ui.theme` section — the boot's mode source (`default`) and the
+/// per-mode theme names. Same parse rules, same "peek error is layer
+/// absent" leniency as the `ui` fields above: the TUI's boot
+/// resolution treats an unreadable layer as no section, an unknown
+/// enum value (a `default` off the chain or a name off the theme
+/// roster) fails the layer whole and reads absent — the `ui.glyphs`
+/// two-face law — and the mode's default serves (a cosmetic
+/// preference never fails a boot).
 pub fn read_ui_theme(path: &Path) -> Result<Option<UiTheme>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.theme))
 }

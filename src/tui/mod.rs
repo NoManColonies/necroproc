@@ -356,12 +356,14 @@ pub async fn run(
     // THE THEME'S BOOT INSTALL, before anything paints: the config's
     // `ui.theme` snapshot read ONCE (the same search the boot uses,
     // the peek's leniency — an absent section or an unknown name
-    // reads the mode's default), the dark mode resolved into the
-    // active palette. The splash is the palette's first reader; the
-    // session's movers (the dialog's Enter, the flip) take it from
-    // here. NO HOT-RELOAD: a config apply mid-session re-themes
-    // nothing — the dialog and the icon are the session's only
-    // palette movers.
+    // reads the mode's default), the boot's MODE resolved through
+    // the source chain (the env first, the config's `default` leaf,
+    // the machine's appearance asked once for `system`, dark the
+    // fallback) into the active palette. The splash is the palette's
+    // first reader; the session's movers (the dialog's Enter, the
+    // flip) take it from here. NO HOT-RELOAD: a config apply
+    // mid-session re-themes nothing — the dialog and the icon are
+    // the session's only palette movers.
     theme::install_boot(explicit_config);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
@@ -603,9 +605,9 @@ pub async fn run_tree(
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     // THE THEME'S BOOT INSTALL (the bare windows' own): the same
-    // read-once leniency, the dark mode's resolution — the splash
-    // the palette's first reader. No dialog, no icon here — the
-    // bare windows keep the boot's face.
+    // read-once leniency, the boot's mode resolved through the same
+    // source chain — the splash the palette's first reader. No
+    // dialog, no icon here — the bare windows keep the boot's face.
     theme::install_boot(explicit_config);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
@@ -716,9 +718,9 @@ pub async fn run_tabular(
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     // THE THEME'S BOOT INSTALL (the bare windows' own): the same
-    // read-once leniency, the dark mode's resolution — the splash
-    // the palette's first reader. No dialog, no icon here — the
-    // bare windows keep the boot's face.
+    // read-once leniency, the boot's mode resolved through the same
+    // source chain — the splash the palette's first reader. No
+    // dialog, no icon here — the bare windows keep the boot's face.
     theme::install_boot(explicit_config);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.

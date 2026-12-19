@@ -382,10 +382,10 @@ fn the_swap_restores_at_the_drop() {
 /// THE BOOT'S RESOLUTION: the snapshot read maps the config's
 /// strings through the roster — known names kept (as the
 /// roster's own), unknown and absent layers dropped — and the
-/// boot install points the active palette at the dark mode's
-/// resolution. The read rides an EXPLICIT config path (the
-/// whole search, the ambient home inert), so the pin is the
-/// file's own words alone.
+/// boot install points the active palette at the mode the source
+/// chain names (absent, the dark default). The read rides an
+/// EXPLICIT config path (the whole search, the ambient home
+/// inert), so the pin is the file's own words alone.
 #[test]
 fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
     let dir = std::env::temp_dir().join(format!("necroproc-theme-boot-{}", std::process::id()));
@@ -394,9 +394,9 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
     std::fs::write(&bare, "server:\n  socket: /tmp/t.sock\n\nprocesses: []\n")
         .expect("write the bare config");
     assert_eq!(
-        super::read_snapshot(Some(&bare)),
-        [None, None],
-        "no section, no layers"
+        super::read_boot(Some(&bare)),
+        ([None, None], None),
+        "no section, no layers, no source"
     );
 
     let named = dir.join("named.yaml");
@@ -406,12 +406,42 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
         )
         .expect("write the named config");
     assert_eq!(
-        super::read_snapshot(Some(&named)),
-        [Some("dracular-light"), None],
-        "the known name kept, the unknown dropped"
+        super::read_boot(Some(&named)),
+        ([Some("dracular-light"), None], None),
+        "the known name kept, the unknown dropped, the source unnamed"
     );
 
-    // The boot install: the DARK mode resolves (the boot's own
+    // THE SOURCE LEAF: the `default` word rides the same read —
+    // pinned values kept as the chain's vocabulary, an unknown word
+    // failing the layer WHOLE (the two-face law: the names ride the
+    // failing layer down, the mode's defaults serve).
+    let lit = dir.join("lit.yaml");
+    std::fs::write(
+            &lit,
+            "server:\n  socket: /tmp/t.sock\nui:\n  theme:\n    default: light\n    dark: dracula\n\nprocesses: []\n",
+        )
+        .expect("write the lit config");
+    assert_eq!(
+        super::read_boot(Some(&lit)),
+        (
+            [None, Some("dracula")],
+            Some(crate::config::DefaultMode::Light)
+        ),
+        "the source kept beside the names"
+    );
+    let unknown = dir.join("unknown.yaml");
+    std::fs::write(
+            &unknown,
+            "server:\n  socket: /tmp/t.sock\nui:\n  theme:\n    default: nonsense\n    dark: dracula\n\nprocesses: []\n",
+        )
+        .expect("write the unknown-source config");
+    assert_eq!(
+        super::read_boot(Some(&unknown)),
+        ([None, None], None),
+        "an unknown source word fails the layer whole"
+    );
+
+    // The boot install: the DARK mode resolves (the chain's own
     // default), the palette the roster's.
     super::install_boot(Some(&named));
     assert_eq!(
@@ -420,4 +450,54 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
         "the dark resolution serves the boot"
     );
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// THE SOURCE'S PARSE: the env layer's word — kebab, the three
+/// values, anything else (wrong word, empty, absent) skipped. The
+/// value rides in as a parameter: the process env is never
+/// touched, so parallel tests stay honest.
+#[test]
+fn the_mode_source_word_parses_kebab_or_skips() {
+    use super::parse_mode_word;
+    assert_eq!(
+        parse_mode_word(Some("system")),
+        Some(crate::config::DefaultMode::System),
+    );
+    assert_eq!(
+        parse_mode_word(Some("light")),
+        Some(crate::config::DefaultMode::Light),
+    );
+    assert_eq!(
+        parse_mode_word(Some("dark")),
+        Some(crate::config::DefaultMode::Dark),
+    );
+    assert_eq!(parse_mode_word(Some("nonsense")), None, "unknown skips");
+    assert_eq!(parse_mode_word(Some("")), None, "empty skips");
+    assert_eq!(parse_mode_word(None), None, "absent skips");
+}
+
+/// THE SOURCE CHAIN'S TABLE: the named source (env first, config
+/// second, the two OR'd at the install) picks the boot's mode —
+/// `light` and `dark` pin it, `system` trusts the machine's
+/// appearance, an unpinned chain or an unreadable machine reads
+/// the dark default. The appearance rides in as a parameter: the
+/// OS ask is the boot's own edge, never the pins'.
+#[test]
+fn the_source_chain_names_the_boot_mode() {
+    use super::resolve_mode;
+    use crate::config::DefaultMode;
+    let dark = Some(Mode::Dark);
+    let light = Some(Mode::Light);
+    let none = None;
+    // The pinned leaves speak themselves, appearance irrelevant.
+    assert_eq!(resolve_mode(Some(DefaultMode::Light), dark), Mode::Light);
+    assert_eq!(resolve_mode(Some(DefaultMode::Dark), light), Mode::Dark);
+    // `system` trusts the machine, and an unreadable machine (the
+    // headless, the unspecified) falls to dark.
+    assert_eq!(resolve_mode(Some(DefaultMode::System), light), Mode::Light);
+    assert_eq!(resolve_mode(Some(DefaultMode::System), dark), Mode::Dark);
+    assert_eq!(resolve_mode(Some(DefaultMode::System), none), Mode::Dark);
+    // The unpinned chain reads the dark default — the bare law.
+    assert_eq!(resolve_mode(None, light), Mode::Dark);
+    assert_eq!(resolve_mode(None, none), Mode::Dark);
 }

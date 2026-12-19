@@ -485,6 +485,26 @@
         "error"
       ]
     },
+    "DefaultMode": {
+      "description": "Where the TUI's boot mode comes from — the `[ui.theme]` section's\nsource leaf. A client-only presentation vocabulary: the daemon\nvalidates the value but never renders with it. The layer chain —\n`NECROPROC_THEME_DEFAULT` env > this setting > the dark default —\nand `system` asks the operating system's appearance once at boot\n(unreadable machine or unspecified answer reads dark; detection\nnever fails a boot).",
+      "oneOf": [
+        {
+          "description": "Derive the boot mode from the operating system's appearance.",
+          "type": "string",
+          "const": "system"
+        },
+        {
+          "description": "Boot into the light mode.",
+          "type": "string",
+          "const": "light"
+        },
+        {
+          "description": "Boot into the dark mode — the whole chain's fallback.",
+          "type": "string",
+          "const": "dark"
+        }
+      ]
+    },
     "DescribeResponse": {
       "title": "DescribeResponse",
       "description": "`GET /describe` — the catalog's self-description: every configured\nprocess with its prose, its categories, and its launch facts, in\nthe resolved map's own order (name-sorted). One route serves all —\nthe describe verb filters client-side; there is no per-name route.",
@@ -2733,7 +2753,7 @@
           ]
         },
         "theme": {
-          "description": "The per-mode theme names (the `[ui.theme]` sub-section): the\nlight and the dark mode each take a theme name. The TUI reads\nthe section ONCE at boot — no hot-reload — and a name off the\ntheme roster reads the mode's default (a cosmetic preference\nnever fails a client). The daemon validates the structure but\nnever renders with it.",
+          "description": "The per-mode theme names (the `[ui.theme]` sub-section): the\nboot's mode source (`default` — `system`, `light` or `dark`)\nand the light and dark modes' theme names each. The TUI reads\nthe section ONCE at boot — no hot-reload — and a name off the\ntheme roster reads the mode's default (a cosmetic preference\nnever fails a client). The daemon validates the structure but\nnever renders with it.",
           "anyOf": [
             {
               "$ref": "#/$defs/UiTheme"
@@ -2755,6 +2775,17 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "default": {
+          "description": "Where the boot's mode comes from: `system` derives it from the\noperating system's appearance (asked once at boot — no\nhot-reload — and an unreadable machine boots dark), `light` and\n`dark` pin it. The `NECROPROC_THEME_DEFAULT` env var overrides\nthis. Absent reads the dark default.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DefaultMode"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "light": {

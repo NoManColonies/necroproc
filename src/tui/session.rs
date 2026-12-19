@@ -380,7 +380,7 @@ impl Session {
             strip_note: None,
             strip_note_at: None,
             shutdown: None,
-            theme_mode: crate::tui::theme::Mode::DEFAULT,
+            theme_mode: crate::tui::theme::boot_mode(),
             theme_snapshot: *crate::tui::theme::boot_snapshot(),
             theme_pick: [None, None],
         }

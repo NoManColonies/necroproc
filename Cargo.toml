@@ -66,6 +66,13 @@ libc = "0.2"
 # `anyhow::Error` and do not re-export it, so snafu variants embed it to
 # preserve the cause chain. necroproc's own errors stay snafu-only.
 anyhow = "1"
+# The boot mode's OS ask (142): `ui.theme.default: system` reads the
+# machine's appearance through it — AppleInterfaceStyle on macOS, the
+# XDG color-scheme portal on Linux, the registry on Windows — one
+# blocking `detect()` at the boot's head and never again (no
+# hot-reload; the `subscribe`/`stream` watchers stay untouched).
+# `Unspecified` and any error read the dark fallback at the chain.
+dark-light = "3"
 # rt-multi-thread + net + signal serve the daemon's axum listener; io-util
 # drives the UDS client in tests; macros drives #[tokio::test]; time is
 # the rpc client's per-call timeouts and backoff sleeps; process is the

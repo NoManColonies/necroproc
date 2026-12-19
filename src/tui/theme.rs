@@ -348,14 +348,76 @@ pub(crate) fn boot_snapshot() -> &'static Snapshot {
     SNAPSHOT.get_or_init(|| [None, None])
 }
 
-/// The config read for the theme section — the same search the boot
-/// uses, the same leniency the glyph layer speaks: a missing file,
-/// an unreadable one, or an invalid value skips the layer whole (a
-/// cosmetic preference never fails a boot).
-fn read_snapshot(explicit_config: Option<&Path>) -> Snapshot {
+/// The boot mode's seat: installed once at boot beside the snapshot,
+/// the session's own starting mode (the flip's arithmetic, the
+/// dialog's scope and the icon's face all ride it).
+static BOOT_MODE: OnceLock<Mode> = OnceLock::new();
+
+/// The boot's resolved mode, as installed — never installed (the
+/// bare unit tests' world), the dark default answers.
+pub(crate) fn boot_mode() -> Mode {
+    *BOOT_MODE.get_or_init(|| Mode::DEFAULT)
+}
+
+/// The mode source's word parse — kebab, the three values, anything
+/// else absent. The env value rides in as a parameter so the pins
+/// never touch the process env.
+fn parse_mode_word(word: Option<&str>) -> Option<crate::config::DefaultMode> {
+    match word {
+        Some("system") => Some(crate::config::DefaultMode::System),
+        Some("light") => Some(crate::config::DefaultMode::Light),
+        Some("dark") => Some(crate::config::DefaultMode::Dark),
+        _ => None,
+    }
+}
+
+/// The source's env layer — `NECROPROC_THEME_DEFAULT`, the glyphs'
+/// ladder shape: the env overrides the config's `default` leaf, an
+/// unparsable or unknown value skips the layer (a cosmetic preference
+/// never fails a boot).
+fn env_source() -> Option<crate::config::DefaultMode> {
+    parse_mode_word(
+        std::env::var_os("NECROPROC_THEME_DEFAULT")
+            .map(|value| value.to_string_lossy().into_owned())
+            .as_deref(),
+    )
+}
+
+/// The machine's appearance, asked once — the OS's own mode mapped
+/// onto the palette's; `Unspecified` (no desktop opinion) and every
+/// error (headless, no portal) read absent, the chain's dark
+/// fallback serving both.
+fn appearance() -> Option<Mode> {
+    match dark_light::detect() {
+        Ok(dark_light::Mode::Dark) => Some(Mode::Dark),
+        Ok(dark_light::Mode::Light) => Some(Mode::Light),
+        Ok(dark_light::Mode::Unspecified) | Err(_) => None,
+    }
+}
+
+/// THE SOURCE CHAIN: the named source (the env first, then the
+/// config's `default` leaf) names the boot's mode — `light` and
+/// `dark` pin it, `system` trusts the machine's appearance, an
+/// unpinned chain or an unreadable machine reads the dark default.
+/// Pure, so the pins table the whole law.
+fn resolve_mode(source: Option<crate::config::DefaultMode>, appearance: Option<Mode>) -> Mode {
+    match source {
+        Some(crate::config::DefaultMode::Light) => Mode::Light,
+        Some(crate::config::DefaultMode::Dark) => Mode::Dark,
+        Some(crate::config::DefaultMode::System) => appearance.unwrap_or(Mode::DEFAULT),
+        None => Mode::DEFAULT,
+    }
+}
+
+/// The boot's config read: the per-mode name snapshot AND the mode's
+/// source leaf, one read for both (the boot reads the config once).
+/// The same search the boot uses, the same leniency the glyph layer
+/// speaks: a missing file, an unreadable one, or an invalid value
+/// skips the layer whole (a cosmetic preference never fails a boot).
+fn read_boot(explicit_config: Option<&Path>) -> (Snapshot, Option<crate::config::DefaultMode>) {
     let path = crate::config::resolve_path(explicit_config);
     if !path.exists() {
-        return [None, None];
+        return ([None, None], None);
     }
     let read = crate::config::read_ui_theme(&path).unwrap_or(None);
     let map = |name: Option<String>, mode: Mode| {
@@ -367,23 +429,27 @@ fn read_snapshot(explicit_config: Option<&Path>) -> Snapshot {
         })
     };
     match read {
-        Some(theme) => [map(theme.light, Mode::Light), map(theme.dark, Mode::Dark)],
-        None => [None, None],
+        Some(theme) => (
+            [map(theme.light, Mode::Light), map(theme.dark, Mode::Dark)],
+            theme.default,
+        ),
+        None => ([None, None], None),
     }
 }
 
-/// THE BOOT INSTALL: resolve the dark mode (the boot's own default —
-/// the mode is session-only from here) and point the active palette
-/// at it. The TUI calls this once at the raise's head, before the
-/// splash paints — the splash is the palette's first reader.
+/// THE BOOT INSTALL: resolve the boot's mode through the source
+/// chain (the env first, then the config's `default`, then the
+/// machine's appearance, then dark), install it beside the snapshot,
+/// and point the active palette at that mode's resolution. The TUI
+/// calls this once at the raise's head, before the splash paints —
+/// the splash is the palette's first reader, the session reads the
+/// mode through [`boot_mode`].
 pub(crate) fn install_boot(explicit_config: Option<&Path>) {
-    let snapshot = read_snapshot(explicit_config);
+    let (snapshot, source) = read_boot(explicit_config);
     let _ = SNAPSHOT.set(snapshot);
-    set_active(resolve(
-        Mode::DEFAULT,
-        None,
-        snapshot[Mode::DEFAULT.index()],
-    ));
+    let mode = resolve_mode(env_source().or(source), appearance());
+    let _ = BOOT_MODE.set(mode);
+    set_active(resolve(mode, None, snapshot[mode.index()]));
 }
 
 /// THE ACTIVE PALETTE: the one the accessors read, swapped whole.

@@ -34,6 +34,7 @@ ui:
   theme:
     light: "dracula-light"
     dark: "dracula"
+    default: system
 
 categories:
   - gateway

@@ -22,13 +22,19 @@ use crate::helpers::*;
 /// The dir's config: the socket and one process — plus the config's
 /// `ui.theme` section written only when asked (the bare boot's
 /// layers absent, the leniency boot's layer naming a theme off the
-/// roster).
-fn write_config(dir: &Path, socket: &Path, theme: Option<&str>) -> PathBuf {
+/// roster, the source boot's layer naming the mode's source).
+fn write_config(dir: &Path, socket: &Path, theme: Option<&str>, source: Option<&str>) -> PathBuf {
     let config = dir.join("necroproc.yaml");
-    let section = match theme {
-        Some(name) => format!("\nui:\n  theme:\n    dark: {}\n    light: {}\n", name, name),
-        None => String::new(),
-    };
+    let mut section = String::new();
+    if theme.is_some() || source.is_some() {
+        section.push_str("\nui:\n  theme:\n");
+        if let Some(source) = source {
+            section.push_str(&format!("    default: {source}\n"));
+        }
+        if let Some(name) = theme {
+            section.push_str(&format!("    dark: {name}\n    light: {name}\n"));
+        }
+    }
     std::fs::write(
         &config,
         format!(
@@ -90,7 +96,7 @@ macro_rules! type_keys {
 fn the_mode_flip_and_the_dialog_speak_the_palette() {
     let dir = temp_dir("theme-arc");
     let socket = dir.join("daemon.sock");
-    let config = write_config(&dir, &socket, None);
+    let config = write_config(&dir, &socket, None, None);
 
     let mut command = spawn_daemon(&config, &[]);
     let daemon = Daemon::spawn(&mut command);
@@ -171,7 +177,7 @@ fn the_config_theme_boots_lenient() {
     // The leaf names a theme NO roster carries: the resolution
     // reads the mode's default — the boot never refuses, a
     // cosmetic preference never fails a client.
-    let config = write_config(&dir, &socket, Some("an-unknown-theme"));
+    let config = write_config(&dir, &socket, Some("an-unknown-theme"), None);
 
     let mut command = spawn_daemon(&config, &[]);
     let daemon = Daemon::spawn(&mut command);
@@ -208,7 +214,7 @@ fn the_config_theme_boots_lenient() {
 fn the_probe_keys() {
     let dir = temp_dir("theme-probe");
     let socket = dir.join("daemon.sock");
-    let config = write_config(&dir, &socket, None);
+    let config = write_config(&dir, &socket, None, None);
     let mut command = spawn_daemon(&config, &[]);
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots");
@@ -230,6 +236,86 @@ fn the_probe_keys() {
     wait_until(&captured, &["☾"]);
     type_keys!(&mut writer, b"q");
     wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+#[test]
+fn the_default_source_names_the_boot_mode() {
+    let dir = temp_dir("theme-default-light");
+    let socket = dir.join("daemon.sock");
+    // THE SOURCE PINNED: `default: light` — the boot's face is the
+    // light cut (the sun rides the strip, the key cell wears the
+    // light ink), and the flip's arithmetic starts from it (`0`
+    // lands dark, the moon).
+    let config = write_config(&dir, &socket, None, Some("light"));
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_paint(&captured, LIGHT_KEY);
+    wait_until(&captured, &["☀"]);
+    wait_until_gone(&captured, "☾");
+
+    // THE FLIP RIDES THE BOOT'S MODE: dark serves, the moon.
+    type_keys!(&mut writer, b"0");
+    wait_paint(&captured, DARK_KEY);
+    wait_until(&captured, &["☾"]);
+    wait_until_gone(&captured, "☀");
+
+    type_keys!(&mut writer, b"q");
+    wait_for_exit(&mut child, &captured);
+
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+#[test]
+fn the_env_source_overrides_the_config_leaf() {
+    let dir = temp_dir("theme-default-env");
+    let socket = dir.join("daemon.sock");
+    // THE ENV LAYER: the config pins dark, the env says light — the
+    // glyphs' ladder shape, the env overriding the config leaf.
+    let config = write_config(&dir, &socket, None, Some("dark"));
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[("NECROPROC_THEME_DEFAULT", "light")]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_paint(&captured, LIGHT_KEY);
+    wait_until(&captured, &["☀"]);
+
+    // And the session's movers answer from the env-named boot: the
+    // flip lands dark.
+    type_keys!(&mut writer, b"0");
+    wait_paint(&captured, DARK_KEY);
+    wait_until(&captured, &["☾"]);
+
+    type_keys!(&mut writer, b"q");
+    wait_for_exit(&mut child, &captured);
+
     reader_thread
         .join()
         .expect("the reader thread survives the run");

@@ -228,13 +228,19 @@ util · entity → error → config + schema + wire → supervisor → server �
   floor, the alive green) and the module alone decides what each
   looks like, so a re-theme revises one file — the roles live on a
   RUNTIME palette behind the same names, one active table resolved
-  ONCE at boot from the config's `ui.theme` snapshot (two modes,
+  ONCE at boot from the config's `ui.theme` snapshot (the boot's
+  mode resolved through the source chain — the
+  `NECROPROC_THEME_DEFAULT` env first, then the config's
+  `ui.theme.default` leaf, `system` asking the operating system's
+  appearance once through the `dark-light` crate, dark the chain's
+  fallback; the machine's ask lands beside the snapshot, the
+  session's starting mode — two modes,
   light and dark, each with its own roster of named palettes; the
   launch pair the dark seat `dracula` and the family's light cut
   `dracular-light`; an absent section or a name off the roster
   reads the mode's default — a cosmetic preference never fails a
   boot, no hot-reload, a config apply mid-session re-themes
-  nothing) — the session's only palette movers are the theme
+  nothing and a mid-session appearance flip moves less) — the session's only palette movers are the theme
   dialog (`t`: the current mode's roster, the page behind the
   glass previewing the caret's row in the hovered palette — one
   frame's breath, restored at the drop; Enter keeps one for the

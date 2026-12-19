@@ -209,6 +209,25 @@ pub enum GlyphTheme {
     NerdFont,
 }
 
+/// Where the TUI's boot mode comes from — the `[ui.theme]` section's
+/// source leaf. A client-only presentation vocabulary: the daemon
+/// validates the value but never renders with it. The layer chain —
+/// `NECROPROC_THEME_DEFAULT` env > this setting > the dark default —
+/// and `system` asks the operating system's appearance once at boot
+/// (unreadable machine or unspecified answer reads dark; detection
+/// never fails a boot).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DefaultMode {
+    /// Derive the boot mode from the operating system's appearance.
+    System,
+    /// Boot into the light mode.
+    Light,
+    /// Boot into the dark mode — the whole chain's fallback.
+    #[default]
+    Dark,
+}
+
 /// Client presentation preferences (the `[ui]` section).
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -229,7 +248,8 @@ pub struct Ui {
     /// overrides this.
     pub skip_intro: Option<bool>,
     /// The per-mode theme names (the `[ui.theme]` sub-section): the
-    /// light and the dark mode each take a theme name. The TUI reads
+    /// boot's mode source (`default` — `system`, `light` or `dark`)
+    /// and the light and dark modes' theme names each. The TUI reads
     /// the section ONCE at boot — no hot-reload — and a name off the
     /// theme roster reads the mode's default (a cosmetic preference
     /// never fails a client). The daemon validates the structure but
@@ -241,6 +261,12 @@ pub struct Ui {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UiTheme {
+    /// Where the boot's mode comes from: `system` derives it from the
+    /// operating system's appearance (asked once at boot — no
+    /// hot-reload — and an unreadable machine boots dark), `light` and
+    /// `dark` pin it. The `NECROPROC_THEME_DEFAULT` env var overrides
+    /// this. Absent reads the dark default.
+    pub default: Option<DefaultMode>,
     /// The light mode's theme: a theme name from the TUI's light
     /// roster. Unknown or absent reads the light mode's default.
     pub light: Option<String>,

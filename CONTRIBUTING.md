@@ -160,7 +160,12 @@ plus the split key:
   themeless set every surface speaks), `ring_capacity` (the TUI
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it),
-  `theme` (the per-mode theme names — a `light` and a `dark` leaf,
+  `theme` (the per-mode theme names — a `default` leaf naming the
+  boot's mode (`system` derives it from the operating system's
+  appearance, asked once at boot through the `dark-light` crate,
+  an unreadable machine boots dark; `light` and `dark` pin it;
+  the `NECROPROC_THEME_DEFAULT` env overrides the leaf), plus a
+  `light` and a `dark` leaf,
   each a theme name from the TUI's roster for its mode; read ONCE
   at boot, no hot-reload, and a name off the roster reads the
   mode's default — a cosmetic preference never fails a client; the
