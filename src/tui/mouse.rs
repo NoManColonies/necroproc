@@ -202,6 +202,18 @@ pub(super) fn handle_mouse(
                 mouse.column,
                 mouse.row,
             );
+        } else if state.active == Tab::Logs {
+            // THE LOG FILTER'S HOVER: the same hit-test the clicks
+            // ride maps the pointer's cell to a box (the boxes' rects
+            // recorded at the render, the strip_hits law; off the
+            // boxes clears). Pure sight — the box's hugging teeth
+            // speak the working cyan; it seats nothing, dispatches
+            // nothing.
+            state.filter_hover = state
+                .filter_hits
+                .iter()
+                .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
+                .map(|(_, index)| *index);
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
         // hint, never both (a row's match clears the hover whole).
@@ -316,6 +328,24 @@ pub(super) fn handle_mouse(
             monitor_driver,
             dashboard_driver,
         );
+    }
+    // THE LOG FILTER'S CLICKS: a LEFT press on a checkbox's rect
+    // walks the filter's cursor to it and flips it — the click IS
+    // the space on the box it chose (the eye's seat follows, the
+    // next space answers the same box). The direct verb, the tab
+    // strip's own law; the right press stays unmapped; a modal owns
+    // the clicks as it owns the keys; other pages' registries are
+    // empty (the rects refill only on the log page's render).
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && state.modal.is_none()
+        && state.active == Tab::Logs
+    {
+        for (rect, index) in &state.filter_hits {
+            if rect_covers(rect, mouse.column, mouse.row) {
+                state.logs.click_box(*index);
+                return Flow::Continue;
+            }
+        }
     }
     // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
     // that tab. A modal owns the clicks as it owns the keys; the

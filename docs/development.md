@@ -394,7 +394,9 @@ which a per-chunk cost reads as a per-byte one.
   stays the monitor's. The severity filter narrows the flood: four
   checkboxes at the page's top (all checked at boot), `←/→` focusing a box
   and space toggling it — view-only, the ring keeps recording everything,
-  and TRACE rides Debug's box.
+  and TRACE rides Debug's box. The mouse answers the strip too: motion
+  over a box calls the cyan teeth out, and a click on a box is the space
+  on the box it chose (the cursor walks there and the box flips).
 - A daemon that won't bind: check for a stale socket corpse at the tagged
   path and for summoned daemons loitering from earlier runs (their autoexec
   pids are harmless but noisy in `ps`).

@@ -16,12 +16,25 @@ use super::*;
 
 /// The page drawn whole over the test glass — the rows read back
 /// one String per row (the render-path proofs: frames compared,
-/// never predicted).
-fn rows_of(page: &mut LogPage, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
+/// never predicted). The filter's hover passes through (the hover
+/// pins render the cyan teeth through the same door).
+fn rows_of(
+    page: &mut LogPage,
+    terminal: &mut Terminal<TestBackend>,
+    filter_hover: Option<usize>,
+) -> Vec<String> {
     let frame = terminal
         .draw(|frame| {
             let area = frame.area();
-            page.render(frame.buffer_mut(), area, None, false, &mut Vec::new());
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                filter_hover,
+                false,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
         })
         .expect("the page renders");
     let screen = frame.buffer;
@@ -54,12 +67,12 @@ fn the_detached_page_holds_its_content_while_lines_land() {
 
     // The open frame: the ledger advances to the ring's present
     // (25 lines seen) — from here the pin has something to hold.
-    rows_of(&mut page, &mut terminal);
+    rows_of(&mut page, &mut terminal, None);
 
     // Three rows up from the live edge — mid-ring, where the
     // CLAMP holds nothing: the pin alone must hold the window.
     page.scroll_up(3);
-    let pinned = rows_of(&mut page, &mut terminal);
+    let pinned = rows_of(&mut page, &mut terminal, None);
     let rule = &pinned[23];
     assert!(
         rule.contains("history ↑ 3"),
@@ -75,7 +88,7 @@ fn the_detached_page_holds_its_content_while_lines_land() {
             writeln!(writer, "line {i:02}").expect("the ring accepts the line");
         }
     }
-    let still = rows_of(&mut page, &mut terminal);
+    let still = rows_of(&mut page, &mut terminal, None);
     assert!(
         pinned[23].contains("history ↑ 3") && still[23].contains("history ↑ 8"),
         "the seat grew by exactly the landed rows: {:?} → {:?}",
@@ -95,7 +108,7 @@ fn the_detached_page_holds_its_content_while_lines_land() {
     // `G` releases the seat: the tail returns and the newest line
     // surfaces without a reopen.
     page.key(crossterm::event::KeyCode::Char('G'));
-    let live = rows_of(&mut page, &mut terminal);
+    let live = rows_of(&mut page, &mut terminal, None);
     assert!(
         live[23].contains("live tail"),
         "the released seat rides the live edge: {:?}",
@@ -125,7 +138,7 @@ fn the_page_scroll_clamps_at_the_oldest_row_and_the_live_edge() {
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
 
     page.scroll_up(1000);
-    let top = rows_of(&mut page, &mut terminal);
+    let top = rows_of(&mut page, &mut terminal, None);
     assert!(
         top[2..23].iter().any(|row| row.contains("row 00")),
         "the oldest retained row is the window's top"
@@ -137,7 +150,7 @@ fn the_page_scroll_clamps_at_the_oldest_row_and_the_live_edge() {
     );
 
     page.scroll_down(1000);
-    let live = rows_of(&mut page, &mut terminal);
+    let live = rows_of(&mut page, &mut terminal, None);
     assert!(
         live[2..23].iter().any(|row| row.contains("row 29")),
         "the live edge seats on the newest line"
@@ -149,7 +162,7 @@ fn the_page_scroll_clamps_at_the_oldest_row_and_the_live_edge() {
     );
 
     page.scroll_down(4);
-    let steady = rows_of(&mut page, &mut terminal);
+    let steady = rows_of(&mut page, &mut terminal, None);
     assert_eq!(&live[2..23] as &[String], &steady[2..23]);
     assert_eq!(live[23], steady[23]);
 }
@@ -169,12 +182,12 @@ fn the_page_pages_by_the_body_and_holds_across_landings() {
         }
     }
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    rows_of(&mut page, &mut terminal); // the open frame: settles view = 22
+    rows_of(&mut page, &mut terminal, None); // the open frame: settles view = 22
 
     // One page: 21 rows demanded, but the retained depth is 9 —
     // the clamp seats the window on the first rows.
     page.key(crossterm::event::KeyCode::PageUp);
-    let paged = rows_of(&mut page, &mut terminal);
+    let paged = rows_of(&mut page, &mut terminal, None);
     assert!(
         paged[23].contains("history ↑ 9"),
         "a page past the depth lands on the clamp: {:?}",
@@ -186,14 +199,14 @@ fn the_page_pages_by_the_body_and_holds_across_landings() {
     page.key(crossterm::event::KeyCode::Char('j'));
     page.key(crossterm::event::KeyCode::Char('j'));
     page.key(crossterm::event::KeyCode::Char('j'));
-    let held = rows_of(&mut page, &mut terminal);
+    let held = rows_of(&mut page, &mut terminal, None);
     assert!(held[23].contains("history ↑ 6"), "{:?}", held[23]);
     {
         let mut writer = tee.make_writer();
         writeln!(writer, "row 30").expect("the ring accepts the line");
         writeln!(writer, "row 31").expect("the ring accepts the line");
     }
-    let still = rows_of(&mut page, &mut terminal);
+    let still = rows_of(&mut page, &mut terminal, None);
     assert_eq!(
         &held[2..23] as &[String],
         &still[2..23],
@@ -207,7 +220,7 @@ fn the_page_pages_by_the_body_and_holds_across_landings() {
 
     // A page down past the live edge saturates there.
     page.key(crossterm::event::KeyCode::PageDown);
-    let live = rows_of(&mut page, &mut terminal);
+    let live = rows_of(&mut page, &mut terminal, None);
     assert!(
         live[23].contains("live tail"),
         "the page down released the seat: {:?}",
@@ -228,7 +241,7 @@ fn the_page_pages_by_the_body_and_holds_across_landings() {
 fn the_page_wears_its_rules() {
     let mut page = LogPage::new(RingTee::new(8));
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    let screen = rows_of(&mut page, &mut terminal);
+    let screen = rows_of(&mut page, &mut terminal, None);
 
     assert!(
         screen[1].starts_with("─══ logging (capacity 8) "),
@@ -258,7 +271,15 @@ fn the_widget_rule_names_exactly_its_four_legs_in_the_template_face() {
     let frame = terminal
         .draw(|frame| {
             let area = frame.area();
-            page.render(frame.buffer_mut(), area, None, false, &mut Vec::new());
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                None,
+                false,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
         })
         .expect("the page renders");
     let screen = &frame.buffer;
@@ -353,7 +374,7 @@ fn the_page_keys_step_page_snap_and_the_twins_walk_the_boxes() {
         }
     }
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    rows_of(&mut page, &mut terminal); // view settles at 21
+    rows_of(&mut page, &mut terminal, None); // view settles at 21
 
     page.key(crossterm::event::KeyCode::Char('k'));
     assert_eq!(page.offset(), 1, "k climbs one row");
@@ -410,7 +431,15 @@ fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
     let frame = terminal
         .draw(|frame| {
             let area = frame.area();
-            page.render(frame.buffer_mut(), area, None, false, &mut Vec::new());
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                None,
+                false,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
         })
         .expect("the page renders");
     let screen = &frame.buffer;
@@ -419,13 +448,19 @@ fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
         .collect();
 
     assert!(
-        row.starts_with("> [x] Debug  [x] Info  [x] Warning  [x] Error"),
-        "the strip boots all-checked in the user's order: {row:?}"
+        row.starts_with("> [x] Debug <  [x] Info  [x] Warning  [x] Error"),
+        "the strip boots all-checked in the user's order, the walked box hugged: {row:?}"
     );
     assert_eq!(
         screen[(0, 0)].style().fg,
         Some(theme::caret()),
-        "the cursor's mark is the yellow `>`"
+        "the opening tooth is the yellow `>`"
+    );
+    let close_at = row.find(" <  [x] Info").expect("the closing tooth") + 1;
+    assert_eq!(
+        screen[(close_at as u16, 0)].style().fg,
+        Some(theme::caret()),
+        "the closing tooth hugs in the same yellow"
     );
 
     let dim_at = row.find("[x] Debug").expect("Debug's box");
@@ -493,27 +528,25 @@ fn the_walk_circles_the_boxes_and_space_flips_the_walked_one() {
     assert_eq!(page.cursor(), INFO_BOX);
 
     // THE MARK RIDES THE WALKED BOX: seated on Info, the strip
-    // speaks the caret beside it; walked on to Error, the caret
-    // moves and the older slot releases.
+    // hugs it — `> [x] Info <` — and the older teeth release; walked
+    // on to Error, the hug moves whole.
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    let seated = rows_of(&mut page, &mut terminal);
+    let seated = rows_of(&mut page, &mut terminal, None);
     assert!(
-        seated[0].starts_with("[x] Debug  > [x] Info"),
-        "the caret rides the walked box: {:?}",
+        seated[0].starts_with("[x] Debug  > [x] Info <"),
+        "the teeth hug the walked box: {:?}",
         seated[0]
     );
     page.key(crossterm::event::KeyCode::Right);
     page.key(crossterm::event::KeyCode::Right);
-    let far = rows_of(&mut page, &mut terminal);
-    let error_at = far[0].find("[x] Error").expect("Error's box");
-    let mark_at = far[0].rfind('>').expect("the caret's seat");
+    let far = rows_of(&mut page, &mut terminal, None);
     assert!(
-        mark_at + 2 == error_at,
-        "the caret rides beside the walked box: {:?}",
+        far[0].contains("> [x] Error <"),
+        "the hug rides beside the walked box: {:?}",
         far[0]
     );
     assert!(
-        !far[0].contains("> [x] Info"),
+        !far[0].contains("> [x] Info <"),
         "the older slot released: {:?}",
         far[0]
     );
@@ -530,6 +563,79 @@ fn the_walk_circles_the_boxes_and_space_flips_the_walked_one() {
         page.offset(),
         0,
         "the walk and the toggle never touch the scroll seat"
+    );
+}
+
+/// THE HOVER'S TEETH: the pointer's box speaks the working cyan —
+/// an unwalked box's hug appears for the hover (the teeth wait out
+/// of view until the hover calls them, the dialogs' law), and on
+/// coincide the cyan wins over the walk's yellow.
+#[test]
+fn the_hover_hugs_the_pointed_box_in_cyan_and_wins_the_coincide() {
+    let mut page = LogPage::new(RingTee::new(8));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+
+    // The pointer on Info — unwalked: its hug appears in the cyan,
+    // the walked Debug keeps the yellow.
+    let frame = terminal
+        .draw(|frame| {
+            let area = frame.area();
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                Some(INFO_BOX),
+                false,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
+        })
+        .expect("the page renders");
+    let screen = &frame.buffer;
+    let row: String = (0..screen.area.width)
+        .map(|x| screen[(x, 0)].symbol())
+        .collect();
+    assert!(
+        row.contains("> [x] Info <"),
+        "the hover calls the unwalked box's teeth: {row:?}"
+    );
+    let cyan_at = row.find("> [x] Info <").expect("the cyan hug") as u16;
+    assert_eq!(
+        screen[(cyan_at, 0)].style().fg,
+        Some(theme::working()),
+        "the hover's teeth speak the working cyan"
+    );
+    let yellow_at = row.find("> [x] Debug <").expect("the yellow hug") as u16;
+    assert_eq!(
+        screen[(yellow_at, 0)].style().fg,
+        Some(theme::caret()),
+        "the walked box keeps the caret yellow"
+    );
+
+    // THE COINCIDE: the pointer on the walked box — the cyan wins.
+    let frame = terminal
+        .draw(|frame| {
+            let area = frame.area();
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                Some(DEBUG_BOX),
+                false,
+                &mut Vec::new(),
+                &mut Vec::new(),
+            );
+        })
+        .expect("the page renders");
+    let screen = &frame.buffer;
+    let row: String = (0..screen.area.width)
+        .map(|x| screen[(x, 0)].symbol())
+        .collect();
+    let at = row.find("> [x] Debug <").expect("the coincident hug") as u16;
+    assert_eq!(
+        screen[(at, 0)].style().fg,
+        Some(theme::working()),
+        "cyan wins on coincide: {row:?}"
     );
 }
 
@@ -551,7 +657,7 @@ fn the_debug_box_gates_debug_and_trace_and_the_record_stays_whole() {
         writeln!(writer, "0 TRACE quiet row").expect("the ring accepts the line");
     }
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    let all = rows_of(&mut page, &mut terminal);
+    let all = rows_of(&mut page, &mut terminal, None);
     for needle in [
         "alarm row",
         "caution row",
@@ -570,7 +676,7 @@ fn the_debug_box_gates_debug_and_trace_and_the_record_stays_whole() {
     page.key(crossterm::event::KeyCode::Right);
     page.key(crossterm::event::KeyCode::Right);
     page.key(crossterm::event::KeyCode::Char(' '));
-    let no_error = rows_of(&mut page, &mut terminal);
+    let no_error = rows_of(&mut page, &mut terminal, None);
     assert!(
         no_error[2..23].iter().all(|row| !row.contains("alarm row")),
         "the alarm hides: {:?}",
@@ -587,7 +693,7 @@ fn the_debug_box_gates_debug_and_trace_and_the_record_stays_whole() {
     // together, INFO standing.
     page.key(crossterm::event::KeyCode::Right); // wraps to Debug
     page.key(crossterm::event::KeyCode::Char(' '));
-    let no_debug = rows_of(&mut page, &mut terminal);
+    let no_debug = rows_of(&mut page, &mut terminal, None);
     assert!(
         no_debug[2..23]
             .iter()
@@ -606,7 +712,7 @@ fn the_debug_box_gates_debug_and_trace_and_the_record_stays_whole() {
 
     // The flip back returns the flood without a reopen.
     page.key(crossterm::event::KeyCode::Char(' '));
-    let back = rows_of(&mut page, &mut terminal);
+    let back = rows_of(&mut page, &mut terminal, None);
     for needle in ["verbose row", "quiet row"] {
         assert!(
             back[2..23].iter().any(|row| row.contains(needle)),
@@ -631,10 +737,10 @@ fn the_pin_measures_the_filtered_truth_while_a_filter_stands() {
         }
     }
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    rows_of(&mut page, &mut terminal); // the open frame
+    rows_of(&mut page, &mut terminal, None); // the open frame
 
     page.scroll_up(3);
-    let pinned = rows_of(&mut page, &mut terminal);
+    let pinned = rows_of(&mut page, &mut terminal, None);
     assert!(
         pinned[23].contains("history ↑ 3"),
         "the detached seat: {:?}",
@@ -666,7 +772,7 @@ fn the_pin_measures_the_filtered_truth_while_a_filter_stands() {
         writeln!(writer, "0 DEBUG hidden two").expect("the ring accepts the line");
         writeln!(writer, "0 DEBUG hidden three").expect("the ring accepts the line");
     }
-    let still = rows_of(&mut page, &mut terminal);
+    let still = rows_of(&mut page, &mut terminal, None);
     assert!(
         still[23].contains("history ↑ 5"),
         "the seat grew by the visible landings alone: {:?}",
@@ -686,7 +792,7 @@ fn the_pin_measures_the_filtered_truth_while_a_filter_stands() {
     // The clamp re-seats: with Debug off the visible depth is
     // 27 rows, and a page past it lands there.
     page.scroll_up(1000);
-    let narrowed = rows_of(&mut page, &mut terminal);
+    let narrowed = rows_of(&mut page, &mut terminal, None);
     assert!(
         narrowed[23].contains("history ↑ 6"),
         "the clamp seats on the filtered depth: 27 − 21: {:?}",
@@ -697,10 +803,48 @@ fn the_pin_measures_the_filtered_truth_while_a_filter_stands() {
     // grows with the visible truth.
     page.key(crossterm::event::KeyCode::Char(' ')); // Debug back on
     page.scroll_up(1000);
-    let wider = rows_of(&mut page, &mut terminal);
+    let wider = rows_of(&mut page, &mut terminal, None);
     assert!(
         wider[23].contains("history ↑ 9"),
         "the clamp re-seats on the returned flood: 30 − 21: {:?}",
         wider[23]
     );
+}
+
+/// THE RECTS' HARVEST (the probe): the render's recorded boxes cover
+/// exactly the cells the E2E points at — Info's rect swallows the
+/// pointer's decoded cell, the strip's row rides the content band's
+/// first row.
+#[test]
+fn the_harvested_rects_cover_the_painted_cells() {
+    let mut page = LogPage::new(RingTee::new(8));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
+    let mut hits = Vec::new();
+    terminal
+        .draw(|frame| {
+            let area = frame.area();
+            page.render(
+                frame.buffer_mut(),
+                area,
+                None,
+                None,
+                false,
+                &mut Vec::new(),
+                &mut hits,
+            );
+        })
+        .expect("the page renders");
+    let info = hits
+        .iter()
+        .find(|(_, index)| *index == 1)
+        .expect("Info's rect");
+    let covers = |column: u16, row: u16| {
+        info.0.x <= column
+            && column < info.0.x + info.0.width
+            && info.0.y <= row
+            && row < info.0.y + info.0.height
+    };
+    assert!(covers(16, 0), "the pointer's cell sits inside: {:?}", info);
+    assert!(covers(15, 0) && covers(22, 0), "the whole group routes");
+    assert!(!covers(14, 0), "the gap is not Info's");
 }

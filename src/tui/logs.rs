@@ -249,6 +249,15 @@ impl LogPage {
         self.boxes[self.cursor] = !self.boxes[self.cursor];
     }
 
+    /// The mouse's click: the cursor walks to the clicked box and
+    /// the box flips — the click IS the space on the box it chose
+    /// (the eye's seat follows, the next space answers the same
+    /// box). The scroll seat untouched; the ring's record whole.
+    pub(super) fn click_box(&mut self, index: usize) {
+        self.cursor = index;
+        self.boxes[index] = !self.boxes[index];
+    }
+
     /// The page's own keys — the arrows' behaviors and their
     /// un-advertised twins: the up/down arrows and `j`/`k` step the
     /// scroll one row, the left/right arrows and `h`/`l` walk the
@@ -291,38 +300,74 @@ impl LogPage {
     /// tail` at the edge, `history ↑ N` once the seat has climbed N
     /// rows). The strip paints the four checkboxes in the user's
     /// order, each label wearing its severity's own voice, the
-    /// walked box speaking its seat with the menu cursor's own
-    /// idiom (the yellow `>`). The body recesses onto the panel's
+    /// WALKED box hugged by the cursor's own teeth — `> box <` in
+    /// the caret yellow — and the HOVERED box's teeth speaking the
+    /// working cyan (the dialogs' hover law: cyan wins on coincide,
+    /// and an unwalked box's teeth wait out of view until the hover
+    /// calls them). Each box's group records its click rect (the
+    /// strip_hits law — a press walks the cursor to the box and
+    /// toggles it). The body recesses onto the panel's
     /// shade like the monitor's; the rows are the ring's tail
     /// severity-styled through the filter's gate — the live tail at
     /// offset 0, a straight window out of the wrapped grid once
     /// detached. The settle runs first: the pin's reconciliation and
     /// both clamps ride the render, over the filtered truth.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn render(
         &mut self,
         buf: &mut ratatui::buffer::Buffer,
         area: Rect,
         hint_hover: Option<(HintSurface, usize)>,
+        filter_hover: Option<usize>,
         modal_up: bool,
         hits: &mut Vec<(Rect, HintHit)>,
+        filter_hits: &mut Vec<(Rect, usize)>,
     ) {
         let strip_row = Rect { height: 1, ..area };
         let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut column = strip_row.x;
         for (index, checked) in self.boxes.iter().enumerate() {
             if index > 0 {
                 spans.push(Span::raw("  "));
+                column += 2;
             }
             // THE WALKED BOX SPEAKS ITS SEAT with the menu cursor's
-            // own idiom — the yellow `>` riding before it, no
-            // inverted bar (the rows' own faces stand untouched).
-            if index == self.cursor {
-                spans.push(Span::styled(">", Style::new().fg(theme::caret())));
+            // own idiom, HUGGING the label — `> box <`, the teeth in
+            // the caret yellow — and the hovered box's teeth speak
+            // the working cyan, cyan winning on coincide (the
+            // dialogs' hover law). An unwalked, unhovered box's
+            // teeth wait out of view: no gutter, no inverted bar,
+            // the rows' own faces standing untouched.
+            let hovered = filter_hover == Some(index);
+            let walked = index == self.cursor;
+            let teeth = if hovered {
+                theme::working()
+            } else {
+                theme::caret()
+            };
+            if walked || hovered {
+                spans.push(Span::styled(">", Style::new().fg(teeth)));
                 spans.push(Span::raw(" "));
+                column += 2;
             }
+            let start = column;
             let mark = if *checked { "[x]" } else { "[ ]" };
-            spans.push(Span::styled(
-                format!("{mark} {}", box_label(index)),
-                box_face(index),
+            let label = format!("{mark} {}", box_label(index));
+            column += Span::raw(label.as_str()).width() as u16;
+            spans.push(Span::styled(label, box_face(index)));
+            if walked || hovered {
+                spans.push(Span::raw(" "));
+                spans.push(Span::styled("<", Style::new().fg(teeth)));
+                column += 2;
+            }
+            filter_hits.push((
+                Rect {
+                    x: start,
+                    y: strip_row.y,
+                    width: column - start,
+                    height: 1,
+                },
+                index,
             ));
         }
         ratatui::widgets::Paragraph::new(Line::from(spans)).render(strip_row, buf);

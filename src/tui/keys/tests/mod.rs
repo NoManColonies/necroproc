@@ -882,6 +882,7 @@ mod catalog;
 mod choosers;
 mod confirm;
 mod dash;
+mod filter;
 mod hints;
 mod hover;
 mod menu;

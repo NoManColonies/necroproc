@@ -100,6 +100,18 @@ pub(super) struct Session {
     // (the leg's spans wear BOLD). Pure sight: it seats nothing and
     // dispatches nothing.
     pub(super) hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
+    // THE LOG FILTER'S CLICK TARGETS: one rect per checkbox, written
+    // at every render of the log page (the strip_hits law — the
+    // geometry settles at the one site that always runs), cleared and
+    // refilled each frame — a MouseDown on a rect walks the filter's
+    // cursor to the box and toggles it. Empty before the first frame
+    // and on every other page (a click routed nowhere).
+    pub(super) filter_hits: Vec<(Rect, usize)>,
+    // THE LOG FILTER'S HOVER: the box under the pointer, set by the
+    // mouse's Moved arm, read by the render (the box's hugging marks
+    // speak the working cyan). Pure sight: it seats nothing and
+    // dispatches nothing.
+    pub(super) filter_hover: Option<usize>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by
     // the resize arm — the only thing that can move it.
@@ -373,6 +385,8 @@ impl Session {
             mode_hit: None,
             hint_hits: Vec::new(),
             hint_hover: None,
+            filter_hits: Vec::new(),
+            filter_hover: None,
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             control_quiet: false,

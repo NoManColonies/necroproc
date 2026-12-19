@@ -240,6 +240,10 @@ processes:
         path: './examples/temp-uds.socket'
         timeout: "1500ms"
         frequency: "1s"
+    postmortem:
+      - cmd: rm
+        args:
+          - ./examples/temp-uds.socket
 
   # Share the same dependency as api2 to test out the tree-render
   - name: api3

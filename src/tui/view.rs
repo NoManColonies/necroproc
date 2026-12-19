@@ -287,6 +287,8 @@ pub(super) fn draw<B: Backend>(
         // cursor claim.
         if state.shutdown.is_some() {
             state.hint_hits.clear();
+            state.filter_hits.clear();
+            state.filter_hover = None;
             if let Some(page) = state.shutdown.as_mut() {
                 super::shutdown::paint(frame.buffer_mut(), area, page, monitor, dashboard);
             }
@@ -299,6 +301,13 @@ pub(super) fn draw<B: Backend>(
         // one site that always runs). Every hint site below records
         // through its sink.
         state.hint_hits.clear();
+        // THE LOG FILTER'S TARGETS ride the same law: the boxes'
+        // rects refill at the log page's own render; on every other
+        // page the registry stays empty and the hover reads cleared.
+        state.filter_hits.clear();
+        if state.active != crate::tui::driver::Tab::Logs {
+            state.filter_hover = None;
+        }
         // THE SEARCH CARET'S CLAIM beside them: the rule slot's own
         // cell cleared whole each frame (the dashboard's renders
         // re-set it while the mode edits; a retired span leaves None
@@ -444,6 +453,7 @@ pub(super) fn draw<B: Backend>(
                 // keeps the wash, never the terminal's default. The
                 // camera blits the clean slices.
                 let mut scratch = Vec::new();
+                let mut scratch_filter = Vec::new();
                 let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
                 outgoing.set_style(content_area, Style::new().bg(theme::page()));
                 render_page(
@@ -454,8 +464,10 @@ pub(super) fn draw<B: Backend>(
                     dashboard,
                     &mut state.logs,
                     state.hint_hover,
+                    state.filter_hover,
                     state.modal.is_some(),
                     &mut scratch,
+                    &mut scratch_filter,
                 );
                 let mut incoming = ratatui::buffer::Buffer::empty(content_area);
                 incoming.set_style(content_area, Style::new().bg(theme::page()));
@@ -467,8 +479,10 @@ pub(super) fn draw<B: Backend>(
                     dashboard,
                     &mut state.logs,
                     state.hint_hover,
+                    state.filter_hover,
                     state.modal.is_some(),
                     &mut scratch,
+                    &mut scratch_filter,
                 );
                 // THE CAMERA'S CLEAR: the wash's shade back over the
                 // content band before the slices land (the blits tile
@@ -488,8 +502,10 @@ pub(super) fn draw<B: Backend>(
                 dashboard,
                 &mut state.logs,
                 state.hint_hover,
+                state.filter_hover,
                 state.modal.is_some(),
                 &mut state.hint_hits,
+                &mut state.filter_hits,
             ),
         }
 
@@ -698,8 +714,10 @@ fn render_page(
     dashboard: &mut DashboardDriver,
     logs: &mut crate::tui::logs::LogPage,
     hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
+    filter_hover: Option<usize>,
     modal_up: bool,
     hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
+    filter_hits: &mut Vec<(Rect, usize)>,
 ) {
     match tab {
         Tab::Monitor => {
@@ -847,7 +865,15 @@ fn render_page(
         // THE LOG PAGE: the ring's tail over the content band — the
         // seat's own render (the rules, the severity-styled rows, the
         // settle), the whole face living in its own module.
-        Tab::Logs => logs.render(buf, area, hint_hover, modal_up, hits),
+        Tab::Logs => logs.render(
+            buf,
+            area,
+            hint_hover,
+            filter_hover,
+            modal_up,
+            hits,
+            filter_hits,
+        ),
     }
 }
 

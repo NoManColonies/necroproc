@@ -368,10 +368,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   whole render site, the diary's seat moved here from the retired modal
   (the end-anchored offset, the seen/view ledger, the settle running in
   the render), the severity filter — four checkboxes on their own strip
-  above the bordered body, the cursor's yellow `>` walking them, space
-  toggling, the gate hiding rows at render (the record stays whole;
-  TRACE riding Debug's box), the monitor's rule grammar carrying the
-  title and the
+  above the bordered body, the cursor's teeth hugging the walked box
+  (`> box <`, the yellow caret) and the pointer's box speaking the
+  working cyan (cyan wins on coincide), space toggling, the mouse
+  routing a click through the render-written rects (a click IS the
+  space on the box it chose), the gate hiding rows at render (the
+  record stays whole; TRACE riding Debug's box), the monitor's rule
+  grammar carrying the title and the
   widget's own hints, the plain chrome footer,
   `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
@@ -482,7 +485,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   is row or hint, never both) and a left press on a recorded hint
   target firing the leg's keybind through the REAL dispatch — a
   synthesized key event fed to [`keys::handle_key`], every law
-  riding free —, a press outside ANY
+  riding free —, the log filter's arms beside them: a motion over a
+  checkbox seating the filter's hover (the cyan teeth's sight) and a
+  left press on a box walking the cursor to it and flipping it (the
+  click IS the space on the box it chose) — a modal owning the
+  clicks as it owns the keys —, a press outside ANY
   modal's glass dismisses it, and every bare control verb (`p` `r`
   `R` `a` `d` `s`) pauses at the confirm glass before its wire — the
   dispatch mapping each action back to the exact flow the bare key

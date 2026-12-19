@@ -180,6 +180,24 @@ fn the_severity_boxes_walk_and_toggle_on_the_live_page() {
     writer.write_all(b" ").expect("type space into the window");
     wait_until(&captured, &["[ ] Debug"]);
 
+    // THE MOUSE: a click on Info IS the space on the box it chose —
+    // the cursor walks there and the box flips (the strip rides the
+    // content band's first row, the boxes' cells the render's own
+    // arithmetic pinned at lib) — and a motion over a box calls its
+    // teeth out (the cyan hug beside the walk's yellow). THE WAIT:
+    // the slide's flight composes both pages into scratch (mid-flight
+    // the page content answers nothing — both pages would claim the
+    // same strip row), so the mouse waits out the flight before it
+    // speaks to the settled page's own rects.
+    std::thread::sleep(Duration::from_millis(300));
+    click_at(&mut writer, 17, 3);
+    wait_until(&captured, &["[ ] Debug  > [ ] Info <"]);
+
+    // THE HOVER: motion over an unwalked box calls its teeth out —
+    // the cyan hug beside the walk's yellow staying home.
+    move_at(&mut writer, 28, 3);
+    wait_until(&captured, &["[ ] Info <  > [x] Warning <"]);
+
     let decoded = screen_text(&captured);
     assert!(
         decoded.contains("[ ] Debug") && decoded.contains("[ ] Error"),
