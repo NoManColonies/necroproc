@@ -1,6 +1,7 @@
 //! The log page: `3` lands it, the borders and the widget rule wear
 //! it, the cycle walks all three stops, the severity styles and the
-//! filter's gate, the ring-capacity layering, and ctrl-c's reflex
+//! filter's gate, the strip's walk and toggle through the real
+//! dispatch, the ring-capacity layering, and ctrl-c's reflex
 //! exit.
 
 use std::io::Write as _;
@@ -121,6 +122,76 @@ fn the_log_page_lands_on_three_and_the_cycle_walks_three_stops() {
         screen.contains("\u{1b}[?1049l"),
         "the window must restore the shell's view: {screen:?}"
     );
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// The severity filter walks and toggles on the LIVE page: the
+/// strip boots all four boxes checked (the walked seat on the first
+/// box, the yellow `>` mark its own), the arrows circle the four
+/// (the wrap both ends), and space flips the walked box through the
+/// real dispatch — the strip speaking `[ ]` for the quieted
+/// severity. The gate's row truth is the unit pins'; this walk owns
+/// the keys' dispatch and the strip's face through the pty.
+#[test]
+fn the_severity_boxes_walk_and_toggle_on_the_live_page() {
+    let dir = temp_dir("filter");
+    let (_daemon, _config) = raise_daemon(&dir);
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    open_log_page(&mut writer, &captured);
+
+    // THE STRIP BOOTS ALL-CHECKED — and the filter's legs ride the
+    // page's own rule beside the scrollback's.
+    wait_until(
+        &captured,
+        &[
+            "> [x] Debug",
+            "[x] Info",
+            "[x] Warning",
+            "[x] Error",
+            "←/→ focus · space toggle",
+        ],
+    );
+
+    // THE WALK: three rights seat the mark on Error.
+    for _ in 0..3 {
+        writer
+            .write_all(b"\x1b[C")
+            .expect("type right into the window");
+    }
+    wait_until(&captured, &["Warning  > [x] Error"]);
+
+    // SPACE quiets the walked box: the strip speaks it bare.
+    writer.write_all(b" ").expect("type space into the window");
+    wait_until(&captured, &["[ ] Error"]);
+
+    // THE WRAP: one more right rides home to Debug — space quiets
+    // the verbose gate's box (TRACE riding it in the unit pins).
+    writer
+        .write_all(b"\x1b[C")
+        .expect("type right into the window");
+    writer.write_all(b" ").expect("type space into the window");
+    wait_until(&captured, &["[ ] Debug"]);
+
+    let decoded = screen_text(&captured);
+    assert!(
+        decoded.contains("[ ] Debug") && decoded.contains("[ ] Error"),
+        "both quieted boxes speak bare: {decoded:?}"
+    );
+
+    // The page quits whole (`q` — the plain chrome's own leg).
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 

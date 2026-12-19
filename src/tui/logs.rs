@@ -8,12 +8,20 @@
 //! — the title riding the top rule, the widget's own hint legs and
 //! the scroll state the bottom one — and the global footer is the
 //! page's plain chrome face. No summaries, no driver: the ring is
-//! already alive, so the page's arrival re-syncs nothing.
+//! already alive, so the page's arrival re-syncs nothing. The page's
+//! one control is the severity filter: a strip of four checkboxes
+//! between the horde line and the bordered body, the flood narrowed
+//! to the severities the eye wants — VIEW-ONLY (the ring keeps
+//! recording everything; the filter hides rows at render and never
+//! drops a line), TRACE riding Debug's box (one verbose gate).
 
 use ratatui::layout::Rect;
+use ratatui::style::Modifier;
+use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
 use ratatui::widgets::Widget;
+use tracing::Level;
 
 use crate::tui::hint::HintHit;
 use crate::tui::hint::HintSink;
@@ -25,10 +33,47 @@ use crate::util::logging::LogLine;
 use crate::util::logging::RingTee;
 
 /// The body's own hint legs — the widget footer's home (the user's
-/// word: never the global footer). The wheel scrolls too, and the
-/// motions ride their arrows' twins un-advertised; the rule names
-/// exactly the advertised pair.
-const BODY_LEGS: [(&str, &str); 2] = [("↑/↓", "scroll"), ("G", "tail")];
+/// word: never the global footer). The wheel and the motions ride
+/// their arrows' twins un-advertised; the rule names exactly the
+/// advertised pairs — the scrollback's and the filter's.
+const BODY_LEGS: [(&str, &str); 4] = [
+    ("↑/↓", "scroll"),
+    ("G", "tail"),
+    ("←/→", "focus"),
+    ("space", "toggle"),
+];
+
+/// The filter's four boxes' seats: the flags' slots in the array and
+/// the cursor's stops, in the user's order — Debug first (TRACE
+/// riding its gate), Info, Warning, Error.
+const DEBUG_BOX: usize = 0;
+const INFO_BOX: usize = 1;
+const WARNING_BOX: usize = 2;
+const ERROR_BOX: usize = 3;
+const BOX_COUNT: usize = 4;
+
+/// The walked box's label — the user's word.
+fn box_label(index: usize) -> &'static str {
+    match index {
+        DEBUG_BOX => "Debug",
+        INFO_BOX => "Info",
+        WARNING_BOX => "Warning",
+        _ => "Error",
+    }
+}
+
+/// The box's voice: each label wearing its severity's own face — the
+/// lines' faces (the filter labels the flood, it never restyles it):
+/// Debug dim, Info the plain foreground, Warning the transit yellow,
+/// Error the alarm red.
+fn box_face(index: usize) -> Style {
+    match index {
+        DEBUG_BOX => Style::new().add_modifier(Modifier::DIM),
+        INFO_BOX => Style::new(),
+        WARNING_BOX => Style::new().fg(theme::warn()),
+        _ => Style::new().fg(theme::error()),
+    }
+}
 
 /// The log page's live source and its scrollback seat: the ring
 /// itself, plus the END-ANCHORED scroll offset — wrapped rows
@@ -46,6 +91,13 @@ pub(super) struct LogPage {
     offset: usize,
     seen: usize,
     view: usize,
+    /// The severity filter: which boxes stand checked (the flags in
+    /// the [`DEBUG_BOX`] order) and which box the cursor walks —
+    /// page-scoped state, born all-checked each boot (no config
+    /// leaf; gone when the session ends). View-only: the gate hides
+    /// rows at render, the ring's record stays whole beneath it.
+    boxes: [bool; BOX_COUNT],
+    cursor: usize,
 }
 
 impl LogPage {
@@ -62,6 +114,8 @@ impl LogPage {
             offset: 0,
             seen: 0,
             view: 0,
+            boxes: [true; BOX_COUNT],
+            cursor: 0,
         }
     }
 
@@ -72,6 +126,18 @@ impl LogPage {
         self.offset
     }
 
+    /// The filter's cursor seat — the tests' read.
+    #[cfg(test)]
+    pub(super) fn cursor(&self) -> usize {
+        self.cursor
+    }
+
+    /// The filter's checked flags — the tests' read.
+    #[cfg(test)]
+    pub(super) fn boxes(&self) -> [bool; BOX_COUNT] {
+        self.boxes
+    }
+
     /// Reconcile the scroll seat against the ring's CURRENT truth at
     /// the render width — THE END-ANCHOR PIN. The lines that landed
     /// since the last render add rows BELOW the detached window, so
@@ -79,16 +145,21 @@ impl LogPage {
     /// content stands still while the tail moves beneath it; at the
     /// live edge the bump is skipped (the tail follows anyway, and
     /// the ledger still advances so the NEXT detach pins from the
-    /// fresh truth). The offset then clamps at both ends: 0, and the
-    /// oldest retained row — fallen lines are gone, the window never
-    /// climbs into the void, and a ring smaller than the body has no
-    /// scrollback at all. Returns the ring's snapshot for the render
-    /// to wrap.
+    /// fresh truth). The ledger measures the FILTERED truth while a
+    /// filter stands — hidden landings add no rows below the window
+    /// (the gate hides at render, it never moves the seat), and the
+    /// offset clamps over the visible rows, re-seating after a
+    /// toggle shrank the flood. The offset clamps at both ends: 0,
+    /// and the oldest retained VISIBLE row — fallen lines are gone,
+    /// the window never climbs into the void, and a ring smaller
+    /// than the body has no scrollback at all. Returns the VISIBLE
+    /// lines for the render to wrap.
     fn settle(&mut self, width: u16, view: usize) -> Vec<LogLine> {
         let lines = self.tee.lines();
         let start = self.seen.min(lines.len());
         let landed: usize = lines[start..]
             .iter()
+            .filter(|line| self.shows(line.level))
             .map(|line| crate::tui::text::wrap_chunks(&line.text, width).len())
             .sum();
         if self.offset > 0 {
@@ -96,12 +167,16 @@ impl LogPage {
         }
         self.seen = lines.len();
         self.view = view;
-        let total: usize = lines
+        let visible: Vec<LogLine> = lines
+            .into_iter()
+            .filter(|line| self.shows(line.level))
+            .collect();
+        let total: usize = visible
             .iter()
             .map(|line| crate::tui::text::wrap_chunks(&line.text, width).len())
             .sum();
         self.offset = self.offset.min(total.saturating_sub(view));
-        lines
+        visible
     }
 
     /// Climb toward the older lines — `offset += rows` (the render's
@@ -145,13 +220,45 @@ impl LogPage {
         }
     }
 
+    /// The filter's gate: whether a line's severity passes the
+    /// boxes — TRACE riding Debug's box (the ring parses a fifth
+    /// severity the boxes never name, and Debug's flag shows and
+    /// hides both together, one verbose gate). The unknown floor is
+    /// INFO, so every line answers one box.
+    fn shows(&self, level: Level) -> bool {
+        match level {
+            Level::ERROR => self.boxes[ERROR_BOX],
+            Level::WARN => self.boxes[WARNING_BOX],
+            Level::DEBUG | Level::TRACE => self.boxes[DEBUG_BOX],
+            Level::INFO => self.boxes[INFO_BOX],
+        }
+    }
+
+    /// The filter's walk: one step along the boxes, WRAPPING both
+    /// ends (the dialog walk's law). The cursor never touches the
+    /// scroll seat.
+    fn walk(&mut self, step: isize) {
+        self.cursor = ((self.cursor as isize + step).rem_euclid(BOX_COUNT as isize)) as usize;
+    }
+
+    /// The toggle: the walked box flips — the gate hides its
+    /// severity at the next render, the clamp re-seating the scroll
+    /// seat if the visible flood shrank beneath it. The ring's
+    /// record is untouched (the filter is view-only).
+    fn toggle(&mut self) {
+        self.boxes[self.cursor] = !self.boxes[self.cursor];
+    }
+
     /// The page's own keys — the arrows' behaviors and their
-    /// un-advertised twins (the user's word: mapped, never
-    /// advertised): the arrows and `j`/`k` step the scroll one row,
-    /// PgUp/PgDn page a body height, `End`/`G` snap home. `h`/`l`
-    /// are the arrows' horizontal twins — inert on this page until
-    /// the filter's walk lands, consumed all the same (their voice
-    /// is the silence: no catalog row, no hint leg names them).
+    /// un-advertised twins: the up/down arrows and `j`/`k` step the
+    /// scroll one row, the left/right arrows and `h`/`l` walk the
+    /// filter's boxes (wrapping both ends — the filter's cursor
+    /// rides left/right alone, never stealing the scrollback's
+    /// keys), space toggles the walked one, PgUp/PgDn page a body
+    /// height, `End`/`G` snap home — `G` never consults the filter
+    /// (the tail shows the chosen flood). The `h`/`l` twins stay
+    /// un-advertised (no hint leg names them; their voice is the
+    /// silence).
     pub(super) fn key(&mut self, code: crossterm::event::KeyCode) {
         match code {
             crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Char('k') => {
@@ -160,6 +267,13 @@ impl LogPage {
             crossterm::event::KeyCode::Down | crossterm::event::KeyCode::Char('j') => {
                 self.scroll_down(1);
             }
+            crossterm::event::KeyCode::Left | crossterm::event::KeyCode::Char('h') => {
+                self.walk(-1);
+            }
+            crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Char('l') => {
+                self.walk(1);
+            }
+            crossterm::event::KeyCode::Char(' ') => self.toggle(),
             crossterm::event::KeyCode::PageUp => self.page_up(),
             crossterm::event::KeyCode::PageDown => self.page_down(),
             crossterm::event::KeyCode::End | crossterm::event::KeyCode::Char('G') => {
@@ -169,16 +283,21 @@ impl LogPage {
         }
     }
 
-    /// The page's body over the content area: the top rule names the
-    /// ring (the title's capacity), the bottom rule carries the
-    /// widget's own hint legs and the scroll state — `live tail` at
-    /// the edge, `history ↑ N` once the seat has climbed N rows (the
-    /// monitor's own grammar, the offset as the scrollback). The
-    /// body recesses onto the panel's shade like the monitor's; the
-    /// rows are the ring's tail severity-styled — the live tail at
+    /// The page's body over the content area: THE FILTER STRIP first
+    /// — the page's own row between the horde line and the bordered
+    /// content, never inside the borders — then the top rule (the
+    /// title's capacity), the recessed body, and the bottom rule
+    /// (the widget's own hint legs and the scroll state — `live
+    /// tail` at the edge, `history ↑ N` once the seat has climbed N
+    /// rows). The strip paints the four checkboxes in the user's
+    /// order, each label wearing its severity's own voice, the
+    /// walked box speaking its seat with the menu cursor's own
+    /// idiom (the yellow `>`). The body recesses onto the panel's
+    /// shade like the monitor's; the rows are the ring's tail
+    /// severity-styled through the filter's gate — the live tail at
     /// offset 0, a straight window out of the wrapped grid once
     /// detached. The settle runs first: the pin's reconciliation and
-    /// both clamps ride the render.
+    /// both clamps ride the render, over the filtered truth.
     pub(super) fn render(
         &mut self,
         buf: &mut ratatui::buffer::Buffer,
@@ -187,14 +306,39 @@ impl LogPage {
         modal_up: bool,
         hits: &mut Vec<(Rect, HintHit)>,
     ) {
+        let strip_row = Rect { height: 1, ..area };
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        for (index, checked) in self.boxes.iter().enumerate() {
+            if index > 0 {
+                spans.push(Span::raw("  "));
+            }
+            // THE WALKED BOX SPEAKS ITS SEAT with the menu cursor's
+            // own idiom — the yellow `>` riding before it, no
+            // inverted bar (the rows' own faces stand untouched).
+            if index == self.cursor {
+                spans.push(Span::styled(">", Style::new().fg(theme::caret())));
+                spans.push(Span::raw(" "));
+            }
+            let mark = if *checked { "[x]" } else { "[ ]" };
+            spans.push(Span::styled(
+                format!("{mark} {}", box_label(index)),
+                box_face(index),
+            ));
+        }
+        ratatui::widgets::Paragraph::new(Line::from(spans)).render(strip_row, buf);
+        let top_row = Rect {
+            y: area.y.saturating_add(1),
+            height: 1,
+            ..area
+        };
         let top =
             crate::tui::monitor::top_border(Some(&[Span::raw(self.title.clone())]), area.width);
-        ratatui::widgets::Paragraph::new(top).render(area, buf);
+        ratatui::widgets::Paragraph::new(top).render(top_row, buf);
         let body = Rect {
             x: area.x,
-            y: area.y.saturating_add(1),
+            y: area.y.saturating_add(2),
             width: area.width,
-            height: area.height.saturating_sub(2),
+            height: area.height.saturating_sub(3),
         };
         // THE PAGE'S FLOOR: the body recessed one shade below the
         // page — the monitor's own distinction.
@@ -275,383 +419,4 @@ impl LogPage {
 }
 
 #[cfg(test)]
-mod tests {
-    use ratatui::Terminal;
-    use ratatui::backend::TestBackend;
-    use ratatui::style::Color;
-    use ratatui::style::Modifier;
-    use std::io::Write as _;
-    use tracing_subscriber::fmt::MakeWriter as _;
-
-    use super::*;
-
-    /// The page drawn whole over the test glass — the rows read back
-    /// one String per row (the render-path proofs: frames compared,
-    /// never predicted).
-    fn rows_of(page: &mut LogPage, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
-        let frame = terminal
-            .draw(|frame| {
-                let area = frame.area();
-                page.render(frame.buffer_mut(), area, None, false, &mut Vec::new());
-            })
-            .expect("the page renders");
-        let screen = frame.buffer;
-        (0..screen.area.height)
-            .map(|y| {
-                (0..screen.area.width)
-                    .map(|x| screen[(x, y)].symbol())
-                    .collect::<String>()
-            })
-            .collect()
-    }
-
-    /// THE END-ANCHOR PIN (the diary's law, moved): a detached
-    /// window's content stands still while lines land beneath it —
-    /// the offset grows by exactly the rows the new lines added, the
-    /// body is unchanged, the newest line stays below the window,
-    /// and `G` releases the seat back to the tail. Render-path
-    /// proof via TestBackend.
-    #[test]
-    fn the_detached_page_holds_its_content_while_lines_land() {
-        let tee = RingTee::new(100);
-        let mut page = LogPage::new(tee.clone());
-        {
-            let mut writer = tee.make_writer();
-            for i in 0..25 {
-                writeln!(writer, "line {i:02}").expect("the ring accepts the line");
-            }
-        }
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-
-        // The open frame: the ledger advances to the ring's present
-        // (25 lines seen) — from here the pin has something to hold.
-        rows_of(&mut page, &mut terminal);
-
-        // Three rows up from the live edge — mid-ring, where the
-        // CLAMP holds nothing: the pin alone must hold the window.
-        page.scroll_up(3);
-        let pinned = rows_of(&mut page, &mut terminal);
-        let rule = &pinned[23];
-        assert!(
-            rule.contains("history ↑ 3"),
-            "the rule names the distance: {rule:?}"
-        );
-
-        // Five lines land while detached: the body holds, the seat's
-        // distance grows by the rows they added (five one-row lines),
-        // and the newest line stays below the window.
-        {
-            let mut writer = tee.make_writer();
-            for i in 25..30 {
-                writeln!(writer, "line {i:02}").expect("the ring accepts the line");
-            }
-        }
-        let still = rows_of(&mut page, &mut terminal);
-        assert!(
-            pinned[23].contains("history ↑ 3") && still[23].contains("history ↑ 8"),
-            "the seat grew by exactly the landed rows: {:?} → {:?}",
-            pinned[23],
-            still[23],
-        );
-        assert_eq!(
-            &pinned[1..23] as &[String],
-            &still[1..23],
-            "the window's content stood still"
-        );
-        assert!(
-            still[1..23].iter().all(|row| !row.contains("line 29")),
-            "the newest line stayed below the window"
-        );
-
-        // `G` releases the seat: the tail returns and the newest line
-        // surfaces without a reopen.
-        page.key(crossterm::event::KeyCode::Char('G'));
-        let live = rows_of(&mut page, &mut terminal);
-        assert!(
-            live[23].contains("live tail"),
-            "the released seat rides the live edge: {:?}",
-            live[23]
-        );
-        assert!(
-            live[1..23].iter().any(|row| row.contains("line 29")),
-            "the live tail follows again"
-        );
-    }
-
-    /// The seat clamps at BOTH ends: over-scrolling up seats the
-    /// window on the first rows (the oldest line surfaces, the rule
-    /// names the whole retained depth), over-scrolling down releases
-    /// to the live tail, and a down-scroll at the live edge stays
-    /// there (saturating — no underflow, no wrap).
-    #[test]
-    fn the_page_scroll_clamps_at_the_oldest_row_and_the_live_edge() {
-        let tee = RingTee::new(100);
-        let mut page = LogPage::new(tee.clone());
-        {
-            let mut writer = tee.make_writer();
-            for i in 0..30 {
-                writeln!(writer, "row {i:02}").expect("the ring accepts the line");
-            }
-        }
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-
-        page.scroll_up(1000);
-        let top = rows_of(&mut page, &mut terminal);
-        assert!(
-            top[1..23].iter().any(|row| row.contains("row 00")),
-            "the oldest retained row is the window's top"
-        );
-        assert!(
-            top[23].contains("history ↑ 8"),
-            "the clamp IS the retained depth: 30 rows − 22: {:?}",
-            top[23]
-        );
-
-        page.scroll_down(1000);
-        let live = rows_of(&mut page, &mut terminal);
-        assert!(
-            live[1..23].iter().any(|row| row.contains("row 29")),
-            "the live edge seats on the newest line"
-        );
-        assert!(
-            live[23].contains("live tail"),
-            "the live edge wears no distance: {:?}",
-            live[23]
-        );
-
-        page.scroll_down(4);
-        let steady = rows_of(&mut page, &mut terminal);
-        assert_eq!(&live[1..23] as &[String], &steady[1..23]);
-        assert_eq!(live[23], steady[23]);
-    }
-
-    /// The page step is a bodyful (the settled view), and the pin
-    /// cooperates with the clamp: a page past the retained depth
-    /// lands ON the clamp, scrolled distance holds across new lines,
-    /// and a page down past the live edge saturates there.
-    #[test]
-    fn the_page_pages_by_the_body_and_holds_across_landings() {
-        let tee = RingTee::new(100);
-        let mut page = LogPage::new(tee.clone());
-        {
-            let mut writer = tee.make_writer();
-            for i in 0..30 {
-                writeln!(writer, "row {i:02}").expect("the ring accepts the line");
-            }
-        }
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-        rows_of(&mut page, &mut terminal); // the open frame: settles view = 22
-
-        // One page: 22 rows demanded, but the retained depth is 8 —
-        // the clamp seats the window on the first rows.
-        page.key(crossterm::event::KeyCode::PageUp);
-        let paged = rows_of(&mut page, &mut terminal);
-        assert!(
-            paged[23].contains("history ↑ 8"),
-            "a page past the depth lands on the clamp: {:?}",
-            paged[23]
-        );
-
-        // Three rows down, then two lines land: the body holds and
-        // the seat grows by exactly those rows.
-        page.key(crossterm::event::KeyCode::Char('j'));
-        page.key(crossterm::event::KeyCode::Char('j'));
-        page.key(crossterm::event::KeyCode::Char('j'));
-        let held = rows_of(&mut page, &mut terminal);
-        assert!(held[23].contains("history ↑ 5"), "{:?}", held[23]);
-        {
-            let mut writer = tee.make_writer();
-            writeln!(writer, "row 30").expect("the ring accepts the line");
-            writeln!(writer, "row 31").expect("the ring accepts the line");
-        }
-        let still = rows_of(&mut page, &mut terminal);
-        assert_eq!(
-            &held[1..23] as &[String],
-            &still[1..23],
-            "the pin holds a scrolled window too"
-        );
-        assert!(
-            still[23].contains("history ↑ 7"),
-            "the seat grew by the landed rows: {:?}",
-            still[23]
-        );
-
-        // A page down past the live edge saturates there.
-        page.key(crossterm::event::KeyCode::PageDown);
-        let live = rows_of(&mut page, &mut terminal);
-        assert!(
-            live[23].contains("live tail"),
-            "the page down released the seat: {:?}",
-            live[23]
-        );
-        assert!(
-            live[1..23].iter().any(|row| row.contains("row 31")),
-            "the live tail shows the newest line"
-        );
-    }
-
-    /// THE PAGE WEARS ITS RULES: the top rule names the ring (the
-    /// title's capacity riding the left slot), the bottom rule
-    /// carries the widget's own hint legs and the scroll state —
-    /// `live tail` at the edge.
-    #[test]
-    fn the_page_wears_its_rules() {
-        let mut page = LogPage::new(RingTee::new(8));
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-        let screen = rows_of(&mut page, &mut terminal);
-
-        assert!(
-            screen[0].starts_with("─══ logging (capacity 8) "),
-            "the title rides the top rule: {:?}",
-            screen[0]
-        );
-        assert!(
-            screen[23].starts_with("─══ ↑/↓ scroll · G tail "),
-            "the legs ride the bottom rule's left slot: {:?}",
-            screen[23]
-        );
-        assert!(
-            screen[23].contains(" live tail "),
-            "the scroll state rides the right slot: {:?}",
-            screen[23]
-        );
-    }
-
-    /// THE WIDGET RULE'S FACE: the legs speak the house template —
-    /// key white, action dim — and NOTHING else: the wheel and the
-    /// motions stay unadvertised (the user's word), the rule names
-    /// exactly the two legs.
-    #[test]
-    fn the_widget_rule_names_exactly_its_two_legs_in_the_template_face() {
-        let mut page = LogPage::new(RingTee::new(8));
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-        let frame = terminal
-            .draw(|frame| {
-                let area = frame.area();
-                page.render(frame.buffer_mut(), area, None, false, &mut Vec::new());
-            })
-            .expect("the page renders");
-        let screen = &frame.buffer;
-        let row: String = (0..screen.area.width)
-            .map(|x| screen[(x, 23)].symbol())
-            .collect();
-
-        let at = row.find("↑/↓ scroll").expect("the scroll leg");
-        let x = row[..at].chars().count() as u16;
-        assert_eq!(
-            screen[(x, 23)].style().fg,
-            Some(Color::White),
-            "the key speaks white"
-        );
-        let action = x + "↑/↓ ".chars().count() as u16;
-        assert!(
-            screen[(action, 23)]
-                .style()
-                .add_modifier
-                .contains(Modifier::DIM),
-            "the action recedes dim"
-        );
-        assert!(
-            !row.contains("wheel") && !row.contains("esc") && !row.contains("j"),
-            "the rule is exactly the two legs: {row:?}"
-        );
-    }
-
-    /// THE FOOTER IS THE PLAIN CHROME: the five legs in the user's
-    /// settled order, nothing else — no process verbs, no `z
-    /// freeze`, no `g category` — and `R revive` joins under its
-    /// gate (crashed corpses exist), dropping when the row cannot
-    /// hold it.
-    #[test]
-    fn the_log_footer_is_the_plain_chrome_face() {
-        let mut hits = Vec::new();
-        let mut sink = HintSink::new(HintSurface::LogsFooter, None, false, &mut hits);
-        let line = LogPage::footer_line(0, 200, 0, 0, &mut sink);
-        let text: String = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
-        assert_eq!(
-            text, " q quit · ? hint · s shutdown · c rescan · t theme ",
-            "the five legs, the settled order: {text:?}"
-        );
-
-        let mut hits = Vec::new();
-        let mut sink = HintSink::new(HintSurface::LogsFooter, None, false, &mut hits);
-        let line = LogPage::footer_line(2, 200, 0, 0, &mut sink);
-        let text: String = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
-        assert_eq!(
-            text, " q quit · R revive · ? hint · s shutdown · c rescan · t theme ",
-            "the batch rite joins under its gate: {text:?}"
-        );
-
-        let mut hits = Vec::new();
-        let mut sink = HintSink::new(HintSurface::LogsFooter, None, false, &mut hits);
-        let line = LogPage::footer_line(2, 60, 0, 0, &mut sink);
-        let text: String = line
-            .spans
-            .iter()
-            .map(|span| span.content.as_ref())
-            .collect();
-        assert_eq!(
-            text, " q quit · ? hint · s shutdown · c rescan · t theme ",
-            "the rite yields to the row's width: {text:?}"
-        );
-    }
-
-    /// THE KEYS AND THEIR TWINS: `k`/`j` ride the arrows' step, PgUp
-    /// pages a bodyful, `End` and `G` both snap home — and `h`/`l`
-    /// are consumed inertly (the arrows' horizontal twins: no walk
-    /// exists on this page, the silence is the law until the
-    /// filter's walk lands).
-    #[test]
-    fn the_page_keys_step_page_and_snap_and_the_twins_stay_silent() {
-        let tee = RingTee::new(100);
-        let mut page = LogPage::new(tee.clone());
-        {
-            let mut writer = tee.make_writer();
-            for i in 0..30 {
-                writeln!(writer, "row {i:02}").expect("the ring accepts the line");
-            }
-        }
-        let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-        rows_of(&mut page, &mut terminal); // view settles at 22
-
-        page.key(crossterm::event::KeyCode::Char('k'));
-        assert_eq!(page.offset(), 1, "k climbs one row");
-        page.key(crossterm::event::KeyCode::Up);
-        assert_eq!(page.offset(), 2, "the arrow rides the same step");
-        page.key(crossterm::event::KeyCode::PageUp);
-        assert_eq!(page.offset(), 24, "PgUp pages a bodyful");
-        page.key(crossterm::event::KeyCode::Char('j'));
-        assert_eq!(page.offset(), 23, "j returns one row");
-        page.key(crossterm::event::KeyCode::End);
-        assert_eq!(page.offset(), 0, "End snaps home");
-
-        page.key(crossterm::event::KeyCode::Up);
-        page.key(crossterm::event::KeyCode::Char('h'));
-        page.key(crossterm::event::KeyCode::Char('l'));
-        assert_eq!(page.offset(), 1, "the horizontal twins stay silent");
-        page.key(crossterm::event::KeyCode::PageDown);
-        assert_eq!(page.offset(), 0, "PgDown saturates at the live edge");
-    }
-
-    /// THE WHEEL KEEPS THE RAW SIGN: the seat scrolls from the
-    /// bottom — wheel-up climbs toward the older lines, wheel-down
-    /// returns (the pane's own law).
-    #[test]
-    fn the_wheel_climbs_on_up_and_returns_on_down() {
-        let mut page = LogPage::new(RingTee::new(8));
-        page.wheel(3);
-        assert_eq!(page.offset(), 3, "wheel-up climbs");
-        page.wheel(-2);
-        assert_eq!(page.offset(), 1, "wheel-down returns");
-        page.wheel(-5);
-        assert_eq!(page.offset(), 0, "the return saturates at the edge");
-    }
-}
+mod tests;

@@ -391,7 +391,10 @@ which a per-chunk cost reads as a per-byte one.
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
   client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
   `G` home to the live tail, the wheel riding too — the frozen pane's `z`
-  stays the monitor's.
+  stays the monitor's. The severity filter narrows the flood: four
+  checkboxes at the page's top (all checked at boot), `←/→` focusing a box
+  and space toggling it — view-only, the ring keeps recording everything,
+  and TRACE rides Debug's box.
 - A daemon that won't bind: check for a stale socket corpse at the tagged
   path and for summoned daemons loitering from earlier runs (their autoexec
   pids are harmless but noisy in `ps`).

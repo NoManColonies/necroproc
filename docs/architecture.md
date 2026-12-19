@@ -367,7 +367,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   the strip's `[3] log`, `3`/`H`/`L` riding the same ring): the ring's
   whole render site, the diary's seat moved here from the retired modal
   (the end-anchored offset, the seen/view ledger, the settle running in
-  the render), the monitor's rule grammar carrying the title and the
+  the render), the severity filter — four checkboxes on their own strip
+  above the bordered body, the cursor's yellow `>` walking them, space
+  toggling, the gate hiding rows at render (the record stays whole;
+  TRACE riding Debug's box), the monitor's rule grammar carrying the
+  title and the
   widget's own hints, the plain chrome footer,
   `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
@@ -571,7 +575,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   word keeping the right; the table half's slot hiding whole under
   a modal — the keys it names answer the modal),
   `logs.rs` the log page (the ring's render site — the scroll seat
-  where the diary's laws moved, the top rule naming the capacity, the
+  where the diary's laws moved, the severity filter's strip and its
+  view-only gate, the top rule naming the capacity, the
   bottom rule carrying the widget's hints and the scroll word),
   `modal/` the modal kinds (`glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the

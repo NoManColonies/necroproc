@@ -145,6 +145,8 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("↑/↓", "Scroll the log"),
                     ("PgUp/PgDn", "Page the log"),
                     ("G", "Bring the log back to its live tail"),
+                    ("←/→", "Focus a severity checkbox"),
+                    ("space", "Toggle the focused severity"),
                 ],
             ),
             (
