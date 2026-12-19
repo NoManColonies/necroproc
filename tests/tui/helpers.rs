@@ -510,6 +510,21 @@ pub(crate) fn open_log_page(writer: &mut dyn std::io::Write, captured: &Arc<Mute
     wait_until(captured, &["logging (capacity"]);
 }
 
+/// The migration glass's dismissal — a boot whose yaml carries the
+/// `[ui]` section and no setting file prompts after the first
+/// paint, and the modal owns the keys until it is gone. Esc closes
+/// it. ONLY for worlds that prompt (the fixture carries the
+/// section): a config without `ui` never shows the glass, and a
+/// wait here would hang on its absence.
+pub(crate) fn dismiss_migration_glass(
+    writer: &mut dyn std::io::Write,
+    captured: &Arc<Mutex<Vec<u8>>>,
+) {
+    wait_until(captured, &["migrate settings to necroproc-setting.toml?"]);
+    writer.write_all(b"\x1b").expect("type esc into the window");
+    wait_until_gone(captured, "migrate settings");
+}
+
 /// The splash's single-cell needle — the skull's left tooth
 /// (U+259D). ONE cell on purpose: the grain gives every inked cell
 /// its own true-color shade, so SGR codes stand between any two

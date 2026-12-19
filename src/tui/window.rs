@@ -81,6 +81,7 @@ pub(super) async fn window(
     seat_token: SeatToken,
     aimed: bool,
     strip_note_rx: tokio::sync::watch::Receiver<Option<crate::entity::ProcessName>>,
+    migration: Option<super::modal::Kind>,
     herdr: &mut super::herdr::Reporter,
 ) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
@@ -168,6 +169,15 @@ pub(super) async fn window(
     .context(tui::IoSnafu {
         action: "draw the first frame",
     })?;
+
+    // THE MIGRATION'S GLASS: the boot stage raised it (the yaml's
+    // `[ui]` set, the client's own file absent) — the world's first
+    // paint done, the glass asks its question over it. A boot-time
+    // glass already holding the seat (the version dialog) keeps it:
+    // the offer stands, it asks again next boot.
+    if state.modal.is_none() {
+        state.modal = migration;
+    }
 
     // THE GOODBYE: set only by the shutdown settle — the line `run`
     // prints on the ordinary terminal after the shell restores (the

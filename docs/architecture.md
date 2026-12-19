@@ -33,7 +33,25 @@ util · entity → error → config + schema + wire → supervisor → server �
   targets and their visibility; cyclic dependencies are allowed and
   marked on the union graph, while cycles containing any `deferred: true`
   process are refused at normalize time). `necroproc.schema.json` is
-  generated from these DTOs.
+  generated from these DTOs. Beside the daemon's yaml lives the
+  client's own settings file (`config/setting.rs`): the `[ui]`
+  section's fields transplanted whole into their own TOML document
+  (`necroproc-setting.toml` — the same field names, the same DTO),
+  the future interactive settings page's write target. The setting
+  path rides the config path's own resolution — the `--setting`
+  flag forces outright, `NECROPROC_SETTING` names the file beneath
+  it, the config's sibling the inference (both files live in the
+  same directory). The DETECTION LAW: the file's presence is the
+  whole switch — present, it owns the client's whole face and the
+  yaml's `[ui]` moves nothing (no per-field merging, ever; its
+  missing fields read their defaults, and a present-but-unparsable
+  file warns once and reads defaults — a cosmetic preference never
+  fails a client); absent, the yaml's `[ui]` still speaks the
+  legacy read. The migration prompt: a boot whose yaml carries the
+  section while the file is absent asks after the first paint —
+  confirming writes the file (the yaml keeps its dead weight, byte
+  for byte) and the offer stands until the file exists. The daemon
+  never reads the file, never validates it, never knows its name.
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so
   server and rpc never import each other.
@@ -228,10 +246,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   floor, the alive green) and the module alone decides what each
   looks like, so a re-theme revises one file — the roles live on a
   RUNTIME palette behind the same names, one active table resolved
-  ONCE at boot from the config's `ui.theme` snapshot (the boot's
+  ONCE at boot from the client's layered theme read (the setting
+  file detected owns it, the yaml's `ui.theme` the legacy read
+  beneath; the boot's
   mode resolved through the source chain — the
-  `NECROPROC_THEME_DEFAULT` env first, then the config's
-  `ui.theme.default` leaf, `system` asking the operating system's
+  `NECROPROC_THEME_DEFAULT` env first, then the read's `default`
+  leaf, `system` asking the operating system's
   appearance once through the `dark-light` crate, dark the chain's
   fallback; the machine's ask lands beside the snapshot, the
   session's starting mode — two modes,

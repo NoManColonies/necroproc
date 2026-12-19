@@ -37,6 +37,7 @@ mod ritual;
 mod screen;
 mod search;
 mod seats;
+mod settings;
 mod shutdown;
 mod splash;
 mod tabs;

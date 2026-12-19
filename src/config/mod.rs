@@ -106,8 +106,13 @@ fn resolve_layered(explicit: Option<&Path>, env: Option<&std::ffi::OsStr>) -> Pa
 
 pub mod client;
 pub mod reload;
+pub mod setting;
 
 pub use client::ClientTarget;
+pub use client::read_client_glyphs;
+pub use client::read_client_ring_capacity;
+pub use client::read_client_skip_intro;
+pub use client::read_client_theme;
 pub use client::read_integration_herdr_app_enabled;
 pub use client::read_integration_herdr_enabled;
 pub use client::read_ui_glyphs;
@@ -229,7 +234,7 @@ pub enum DefaultMode {
 }
 
 /// Client presentation preferences (the `[ui]` section).
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Ui {
     /// Glyph set for CLI client lines: `ascii` (the default) or
@@ -258,7 +263,7 @@ pub struct Ui {
 }
 
 /// The per-mode theme selections (the `[ui.theme]` sub-section).
-#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct UiTheme {
     /// Where the boot's mode comes from: `system` derives it from the

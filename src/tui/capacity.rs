@@ -3,7 +3,6 @@
 
 use std::path::Path;
 
-use crate::config;
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 
 /// The ceiling of the valid capacity range: a fat-fingered knob must not
@@ -19,10 +18,14 @@ const RING_CAPACITY_CEILING: usize = 1_000_000;
 /// a missing file, an unparsable config, or a bad value is a layer
 /// absent, because a cosmetic knob never fails a window. (The flag
 /// itself is typed, so clap still rejects non-numeric spellings.)
-pub fn resolve_capacity(flag: Option<usize>, explicit_config: Option<&Path>) -> usize {
+pub fn resolve_capacity(
+    flag: Option<usize>,
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> usize {
     let env = std::env::var_os("NECROPROC_RING_CAPACITY")
         .map(|value| value.to_string_lossy().into_owned());
-    let config = read_config_capacity(explicit_config);
+    let config = read_config_capacity(explicit_config, explicit_setting);
     pick(flag, env.as_deref(), config)
 }
 
@@ -49,15 +52,16 @@ fn parse_capacity(value: &str) -> Option<usize> {
     value.trim().parse().ok()
 }
 
-/// The config layer of [`resolve_capacity`]: the same config search the
-/// boot uses, read for `ui.ring_capacity` only; any failure means the
-/// layer is absent.
-fn read_config_capacity(explicit_config: Option<&Path>) -> Option<usize> {
-    let path = config::resolve_path(explicit_config);
-    if !path.exists() {
-        return None;
-    }
-    config::read_ui_ring_capacity(&path).unwrap_or(None)
+/// The config layer of [`resolve_capacity`]: the setting file
+/// detected owns the knob (the detection law), the yaml's `[ui]` the
+/// legacy read beneath — one layered read, any failure a layer
+/// absent.
+fn read_config_capacity(
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> Option<usize> {
+    let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
+    crate::config::client::read_client_ring_capacity(&setting, explicit_config)
 }
 
 #[cfg(test)]

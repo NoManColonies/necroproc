@@ -297,6 +297,15 @@ CLI uses. The hard-won rules:
   file (`tests/tui/splash.rs`) spawns through the door —
   `spawn_window_at`, the raw spawn whose args ride as given —
   unskipped, naming its dwell in `env_overrides`.
+- **The ui-carrying world prompts.** A fixture whose yaml carries
+  the `[ui]` section and no setting file raises the migration glass
+  after the first paint, and the modal owns the keys until it is
+  gone — `dismiss_migration_glass` (wait for the glass, esc, wait
+  it gone) speaks before the test's own verbs. A config without the
+  section never prompts, and the helper must not be called there
+  (its wait would hang on the glass's absence). The section rides
+  the fixture BEFORE the daemon boots — a post-boot yaml edit lands
+  a pending change and gates every window the test spawns.
 
 ## The bench target
 

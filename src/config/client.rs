@@ -24,6 +24,7 @@ use serde::Deserialize;
 use snafu::prelude::*;
 
 use crate::config::GlyphTheme;
+use crate::config::Ui;
 use crate::config::UiTheme;
 use crate::error::config::ConfigError;
 use crate::error::config::ParseSnafu;
@@ -88,29 +89,23 @@ fn target_from(
     }
 }
 
-/// The `server.socket`, `ui.glyphs`, `ui.ring_capacity`, and
-/// `ui.skip_intro` fields and nothing else — the client's entire config
-/// readership. Deliberately
+/// The `server.socket`, `ui`, and `integration.herdr` fields and
+/// nothing else — the client's entire config readership.
+/// Deliberately
 /// NOT `deny_unknown_fields`: a rich, valid config must be peekable
-/// without the client learning its catalog.
+/// without the client learning its catalog. The `ui` arm IS the
+/// shared DTO (the daemon's own vocabulary — no value drift, the
+/// unknown-leaf strictness included).
 #[derive(Debug, Deserialize)]
 struct ClientPeek {
     server: Option<ServerPeek>,
-    ui: Option<UiPeek>,
+    ui: Option<Ui>,
     integration: Option<IntegrationPeek>,
 }
 
 #[derive(Debug, Deserialize)]
 struct ServerPeek {
     socket: Option<PathBuf>,
-}
-
-#[derive(Debug, Deserialize)]
-struct UiPeek {
-    glyphs: Option<GlyphTheme>,
-    ring_capacity: Option<usize>,
-    skip_intro: Option<bool>,
-    theme: Option<UiTheme>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -143,16 +138,14 @@ fn read_socket(path: &Path) -> Result<Option<PathBuf>, ConfigError> {
     Ok(peek(path)?.server.and_then(|server| server.socket))
 }
 
-/// The `ui.glyphs` field — the presentation half. The same parse
-/// rules as the daemon's DTO (no value drift); the theme resolver treats
-/// a peek error as "layer absent" — cosmetic preference, never worth
-/// failing a verb over.
+/// The `ui.glyphs` field — the presentation half. The daemon's own
+/// vocabulary (the shared DTO), so config and clients never drift.
 pub fn read_ui_glyphs(path: &Path) -> Result<Option<GlyphTheme>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.glyphs))
 }
 
-/// The `ui.ring_capacity` field — the TUI logging window's knob. Same
-/// parse rules, same "peek error is layer absent"
+/// The `ui.ring_capacity` field — the TUI logging window's knob.
+/// Same parse rules, same "peek error is layer absent"
 /// leniency as the glyphs field above.
 pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.ring_capacity))
@@ -175,6 +168,63 @@ pub fn read_ui_skip_intro(path: &Path) -> Result<Option<bool>, ConfigError> {
 /// preference never fails a boot).
 pub fn read_ui_theme(path: &Path) -> Result<Option<UiTheme>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.theme))
+}
+
+/// The client's layered glyph read — the detection law's whole
+/// switch: the setting file PRESENT at its resolved path owns the
+/// knob (the yaml's `[ui]` moves nothing, a stale or divergent
+/// section included; the file's missing fields read their defaults —
+/// no per-field merging, ever); absent, the yaml's `[ui]` still
+/// speaks the legacy read beneath. Both legs are LENIENT — a
+/// cosmetic preference never fails a client — and the setting file's
+/// own unusable sighting warns once (its louder silence) on the way.
+pub fn read_client_glyphs(setting: &Path, config: Option<&Path>) -> Option<GlyphTheme> {
+    if setting.exists() {
+        return crate::config::setting::load(setting).and_then(|ui| ui.glyphs);
+    }
+    yaml_leg(config, read_ui_glyphs)
+}
+
+/// The client's layered ring read — the same detection law
+/// ([`read_client_glyphs`]).
+pub fn read_client_ring_capacity(setting: &Path, config: Option<&Path>) -> Option<usize> {
+    if setting.exists() {
+        return crate::config::setting::load(setting).and_then(|ui| ui.ring_capacity);
+    }
+    yaml_leg(config, read_ui_ring_capacity)
+}
+
+/// The client's layered intro read — the same detection law
+/// ([`read_client_glyphs`]).
+pub fn read_client_skip_intro(setting: &Path, config: Option<&Path>) -> Option<bool> {
+    if setting.exists() {
+        return crate::config::setting::load(setting).and_then(|ui| ui.skip_intro);
+    }
+    yaml_leg(config, read_ui_skip_intro)
+}
+
+/// The client's layered theme read — the same detection law
+/// ([`read_client_glyphs`]).
+pub fn read_client_theme(setting: &Path, config: Option<&Path>) -> Option<UiTheme> {
+    if setting.exists() {
+        return crate::config::setting::load(setting).and_then(|ui| ui.theme);
+    }
+    yaml_leg(config, read_ui_theme)
+}
+
+/// The legacy leg beneath the detection law: the config search's
+/// file, read for one `[ui]` field — a missing file or an unreadable
+/// layer is the layer absent (the peek's own leniency, the four
+/// readers' one shape).
+fn yaml_leg<T>(
+    config: Option<&Path>,
+    read: fn(&Path) -> Result<Option<T>, ConfigError>,
+) -> Option<T> {
+    let yaml = resolve_path(config);
+    if !yaml.exists() {
+        return None;
+    }
+    read(&yaml).unwrap_or(None)
 }
 
 /// The `integration.herdr.enabled` field — the Herdr integration's
@@ -452,6 +502,117 @@ mod tests {
         assert!(
             read_socket(&path).is_err(),
             "unparsable yaml fails the client"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// THE DETECTION LAW, all four knobs at once: the setting file
+    /// PRESENT owns the face — a stale, divergent yaml `[ui]` moves
+    /// nothing.
+    #[test]
+    fn the_setting_file_present_owns_the_whole_face() {
+        let dir = std::env::temp_dir().join(format!("necroproc-layer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let yaml = dir.join("necroproc.yaml");
+        std::fs::write(
+            &yaml,
+            "ui:\n  glyphs: ascii\n  ring_capacity: 7\n  skip_intro: false\n  theme:\n    light: nothing-light\n",
+        )
+        .expect("write the legacy yaml");
+        let setting = dir.join(super::super::setting::FILE_NAME);
+        std::fs::write(
+            &setting,
+            "glyphs = \"nerd-font\"\nring_capacity = 4321\nskip_intro = true\n\n[theme]\ndefault = \"light\"\n",
+        )
+        .expect("write the setting file");
+
+        assert_eq!(
+            super::read_client_glyphs(&setting, Some(&yaml)),
+            Some(crate::config::GlyphTheme::NerdFont),
+            "the file's glyph, not the yaml's"
+        );
+        assert_eq!(
+            super::read_client_ring_capacity(&setting, Some(&yaml)),
+            Some(4321),
+            "the file's knob, not the yaml's"
+        );
+        assert_eq!(
+            super::read_client_skip_intro(&setting, Some(&yaml)),
+            Some(true),
+            "the file's switch, not the yaml's"
+        );
+        assert_eq!(
+            super::read_client_theme(&setting, Some(&yaml))
+                .expect("the file's theme")
+                .default,
+            Some(crate::config::DefaultMode::Light),
+            "the file's source, not the yaml's"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The other face of the switch: the setting file ABSENT — the
+    /// yaml's `[ui]` still speaks the legacy read; and where no file
+    /// exists anywhere, the defaults whole.
+    #[test]
+    fn the_yaml_speaks_while_the_file_is_absent() {
+        let dir = std::env::temp_dir().join(format!("necroproc-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let yaml = dir.join("necroproc.yaml");
+        std::fs::write(
+            &yaml,
+            "ui:\n  glyphs: nerd-font\n  ring_capacity: 99\n  skip_intro: true\n  theme:\n    dark: dracula\n",
+        )
+        .expect("write the legacy yaml");
+        let setting = dir.join(super::super::setting::FILE_NAME);
+
+        assert_eq!(
+            super::read_client_glyphs(&setting, Some(&yaml)),
+            Some(crate::config::GlyphTheme::NerdFont),
+            "the legacy read, while the file is absent"
+        );
+        assert_eq!(
+            super::read_client_ring_capacity(&setting, Some(&yaml)),
+            Some(99)
+        );
+        assert_eq!(
+            super::read_client_skip_intro(&setting, Some(&yaml)),
+            Some(true)
+        );
+        assert_eq!(
+            super::read_client_theme(&setting, Some(&yaml))
+                .expect("the legacy theme")
+                .dark
+                .as_deref(),
+            Some("dracula")
+        );
+
+        // No setting file, no yaml: the defaults whole.
+        let nowhere = dir.join("nowhere");
+        assert_eq!(super::read_client_glyphs(&setting, Some(&nowhere)), None);
+        assert_eq!(
+            super::read_client_ring_capacity(&setting, Some(&nowhere)),
+            None
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A PRESENT-but-unparsable setting file still owns the switch:
+    /// the defaults serve (the louder silence warns, unasserted
+    /// here) and the divergent yaml beneath moves NOTHING.
+    #[test]
+    fn an_unparsable_setting_file_reads_defaults_and_ignores_the_yaml() {
+        let dir = std::env::temp_dir().join(format!("necroproc-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let yaml = dir.join("necroproc.yaml");
+        std::fs::write(&yaml, "ui:\n  glyphs: nerd-font\n").expect("write the legacy yaml");
+        let setting = dir.join(super::super::setting::FILE_NAME);
+        std::fs::write(&setting, "glyphs = [unclosed").expect("write the garbage");
+
+        assert_eq!(
+            super::read_client_glyphs(&setting, Some(&yaml)),
+            None,
+            "the broken file owns the switch; the yaml moves nothing"
         );
         std::fs::remove_dir_all(&dir).ok();
     }

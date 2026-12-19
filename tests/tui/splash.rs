@@ -221,6 +221,9 @@ fn the_flag_skips_the_intro_over_the_config_s_false() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
     let mut writer = master.take_writer().expect("take the pty writer");
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
 
     // THE PAGE IS THE FIRST SIGHT: the window lives (the footer
     // speaks with no splash seen before it — `wait_until` reads the
@@ -291,6 +294,9 @@ fn the_config_s_skip_intro_drops_the_splash() {
         reader_thread,
     } = spawn_window_at(&dir, 24, 80, &["--config", config_arg], &[]);
     let mut writer = master.take_writer().expect("take the pty writer");
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
 
     // THE PAGE IS THE FIRST SIGHT — the same walk home, the capture
     // through EOF, the absence over the whole life.

@@ -72,8 +72,6 @@ use anstyle::Color;
 
 use crate::cli::throb;
 use crate::config::GlyphTheme;
-use crate::config::read_ui_glyphs;
-use crate::config::resolve_path;
 use crate::entity::State;
 
 /// One spinner template: the glyph arc it spins while the walk runs
@@ -383,22 +381,26 @@ fn pick(flag: bool, env: Option<&str>, config: Option<GlyphTheme>) -> &'static G
 /// one resolution point: `main` calls it once per invocation and hands
 /// the result to the verb AND the error path, so a run's chrome always
 /// agrees with itself.
-pub fn resolve_theme(flag: bool, explicit_config: Option<&Path>) -> &'static Glyphs {
+pub fn resolve_theme(
+    flag: bool,
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> &'static Glyphs {
     let env =
         std::env::var_os("NECROPROC_GLYPHS").map(|value| value.to_string_lossy().into_owned());
-    let config = read_config_theme(explicit_config);
+    let config = read_config_theme(explicit_config, explicit_setting);
     pick(flag, env.as_deref(), config)
 }
 
-/// The config layer of [`resolve_theme`]: the same config search the boot
-/// uses, read for `ui.glyphs` only; any failure means the layer is
-/// absent.
-fn read_config_theme(explicit_config: Option<&Path>) -> Option<GlyphTheme> {
-    let path = resolve_path(explicit_config);
-    if !path.exists() {
-        return None;
-    }
-    read_ui_glyphs(&path).unwrap_or(None)
+/// The config layer of [`resolve_theme`]: the setting file detected
+/// owns the knob (the detection law), the yaml's `[ui]` the legacy
+/// read beneath — one layered read, any failure a layer absent.
+fn read_config_theme(
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> Option<GlyphTheme> {
+    let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
+    crate::config::client::read_client_glyphs(&setting, explicit_config)
 }
 
 #[cfg(test)]

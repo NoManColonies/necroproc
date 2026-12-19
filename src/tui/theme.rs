@@ -366,15 +366,17 @@ fn resolve_mode(source: Option<crate::config::DefaultMode>, appearance: Option<M
 
 /// The boot's config read: the per-mode name snapshot AND the mode's
 /// source leaf, one read for both (the boot reads the config once).
-/// The same search the boot uses, the same leniency the glyph layer
-/// speaks: a missing file, an unreadable one, or an invalid value
-/// skips the layer whole (a cosmetic preference never fails a boot).
-fn read_boot(explicit_config: Option<&Path>) -> (Snapshot, Option<crate::config::DefaultMode>) {
-    let path = crate::config::resolve_path(explicit_config);
-    if !path.exists() {
-        return ([None, None], None);
-    }
-    let read = crate::config::read_ui_theme(&path).unwrap_or(None);
+/// The setting file detected owns the read (the detection law), the
+/// yaml's `[ui]` the legacy read beneath — and the same leniency the
+/// glyph layer speaks: a missing file, an unreadable one, or an
+/// invalid value skips the layer whole (a cosmetic preference never
+/// fails a boot).
+fn read_boot(
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> (Snapshot, Option<crate::config::DefaultMode>) {
+    let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
+    let read = crate::config::client::read_client_theme(&setting, explicit_config);
     let map = |name: Option<String>, mode: Mode| {
         name.and_then(|spoken| {
             roster(mode)
@@ -393,14 +395,14 @@ fn read_boot(explicit_config: Option<&Path>) -> (Snapshot, Option<crate::config:
 }
 
 /// THE BOOT INSTALL: resolve the boot's mode through the source
-/// chain (the env first, then the config's `default`, then the
+/// chain (the env first, then the read's `default` leaf, then the
 /// machine's appearance, then dark), install it beside the snapshot,
 /// and point the active palette at that mode's resolution. The TUI
 /// calls this once at the raise's head, before the splash paints —
 /// the splash is the palette's first reader, the session reads the
 /// mode through [`boot_mode`].
-pub(crate) fn install_boot(explicit_config: Option<&Path>) {
-    let (snapshot, source) = read_boot(explicit_config);
+pub(crate) fn install_boot(explicit_config: Option<&Path>, explicit_setting: Option<&Path>) {
+    let (snapshot, source) = read_boot(explicit_config, explicit_setting);
     let _ = SNAPSHOT.set(snapshot);
     let mode = resolve_mode(env_source().or(source), appearance());
     let _ = BOOT_MODE.set(mode);

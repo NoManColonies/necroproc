@@ -1,0 +1,9 @@
+# necroproc's client settings — the TUI's presentation preferences. The daemon
+# reads only necroproc.yaml; the yaml's ui section is ignored while this file exists.
+glyphs = "nerd-font"
+ring_capacity = 2000
+
+[theme]
+default = "system"
+light = "dracula-light"
+dark = "dracula"

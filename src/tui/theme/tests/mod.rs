@@ -517,7 +517,7 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
     std::fs::write(&bare, "server:\n  socket: /tmp/t.sock\n\nprocesses: []\n")
         .expect("write the bare config");
     assert_eq!(
-        super::read_boot(Some(&bare)),
+        super::read_boot(Some(&bare), None),
         ([None, None], None),
         "no section, no layers, no source"
     );
@@ -529,7 +529,7 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
         )
         .expect("write the named config");
     assert_eq!(
-        super::read_boot(Some(&named)),
+        super::read_boot(Some(&named), None),
         ([Some("dracular-light"), None], None),
         "the known name kept, the unknown dropped, the source unnamed"
     );
@@ -545,7 +545,7 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
         )
         .expect("write the lit config");
     assert_eq!(
-        super::read_boot(Some(&lit)),
+        super::read_boot(Some(&lit), None),
         (
             [None, Some("dracula")],
             Some(crate::config::DefaultMode::Light)
@@ -559,14 +559,14 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
         )
         .expect("write the unknown-source config");
     assert_eq!(
-        super::read_boot(Some(&unknown)),
+        super::read_boot(Some(&unknown), None),
         ([None, None], None),
         "an unknown source word fails the layer whole"
     );
 
     // The boot install: the DARK mode resolves (the chain's own
     // default), the palette the roster's.
-    super::install_boot(Some(&named));
+    super::install_boot(Some(&named), None);
     assert_eq!(
         super::active(),
         Palette::DRACULA,

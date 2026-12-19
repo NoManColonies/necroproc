@@ -116,6 +116,30 @@ pub(in crate::tui) fn dispatch_modal(
                 // exist there to throb.
                 Tab::Logs => Flow::Control(monitor.revive()),
             },
+            ConfirmAction::Migrate { path, body } => {
+                // THE MIGRATION'S WRITE: the glass carried the exact
+                // bytes (the snapshot law — rendered at the boot
+                // stage from the yaml's live values), the confirm
+                // puts them at the resolved path. The write touches
+                // the toml only — the yaml keeps its dead weight,
+                // byte for byte. This boot continues uninterrupted
+                // (the values are identical, nothing visibly
+                // changes); the ring carries the receipt (or the
+                // refusal — a cosmetic write never fails a window,
+                // and the offer stands until the file exists).
+                match std::fs::write(&path, &body) {
+                    Ok(()) => tracing::info!(
+                        target: crate::tui::LOG_TARGET,
+                        "the settings migrate to {}",
+                        path.display()
+                    ),
+                    Err(error) => tracing::warn!(
+                        target: crate::tui::LOG_TARGET,
+                        "the settings' migration refuses: {error}"
+                    ),
+                }
+                Flow::Continue
+            }
         };
     }
     // THE THEME SELECTOR'S COMMIT: the caret's theme becomes the

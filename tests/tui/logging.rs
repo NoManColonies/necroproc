@@ -348,8 +348,11 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     let config_arg = config.to_str().expect("utf-8 temp dir");
 
     // One cycle: spawn, land the log page (`3`), read the bound off
-    // the top rule, walk home, quit, join the capture.
-    fn capacity_for(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
+    // the top rule, walk home, quit, join the capture. `prompted`
+    // says whether this world's yaml carries the `ui` section — the
+    // migration glass rises there, and the modal owns the keys until
+    // it is dismissed.
+    fn capacity_for(dir: &Path, args: &[&str], env: &[(&str, &str)], prompted: bool) -> String {
         let Window {
             mut child,
             captured,
@@ -357,6 +360,9 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             reader_thread,
         } = spawn_tui(dir, args, env);
         let mut writer = master.take_writer().expect("take the pty writer");
+        if prompted {
+            dismiss_migration_glass(&mut writer, &captured);
+        }
         open_log_page(&mut writer, &captured);
         // The top rule names the bound — read while the page stands,
         // polling until the digits land whole (the needle's wait
@@ -367,10 +373,14 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
         while capacity.is_empty() {
             let screen = screen_text(&captured);
             if let Some(bound) = screen.find("capacity ") {
-                capacity = screen[bound + "capacity ".len()..]
-                    .chars()
-                    .take_while(char::is_ascii_digit)
-                    .collect();
+                let rest = &screen[bound + "capacity ".len()..];
+                let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+                // The reading lands WHOLE: the digits run into the
+                // rule's closing paren — a mid-paint prefix keeps
+                // polling.
+                if !digits.is_empty() && rest[digits.len()..].starts_with(')') {
+                    capacity = digits;
+                }
             }
             assert!(
                 Instant::now() < deadline,
@@ -394,6 +404,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             &dir,
             &["--ring-capacity", "7", "--config", config_arg],
             &[("NECROPROC_RING_CAPACITY", "5")],
+            true,
         ),
         "7"
     );
@@ -403,18 +414,22 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             &dir,
             &["--config", config_arg],
             &[("NECROPROC_RING_CAPACITY", "5")],
+            true,
         ),
         "5"
     );
     // No flag, no env: the config's ui.ring_capacity.
-    assert_eq!(capacity_for(&dir, &["--config", config_arg], &[]), "9");
+    assert_eq!(
+        capacity_for(&dir, &["--config", config_arg], &[], true),
+        "9"
+    );
     // Nothing anywhere: the default bound. A separate dir — the first
     // dir still holds the test's own richer config — whose config names
     // ONLY the socket (no `ui` section), so the capacity chain ends at
     // the default while the pre-raised daemon answers discovery.
     let bare = temp_dir("ring-default");
     let (_bare_daemon, _bare_config) = raise_daemon(&bare);
-    assert_eq!(capacity_for(&bare, &[], &[]), "1000");
+    assert_eq!(capacity_for(&bare, &[], &[], false), "1000");
 
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
     std::fs::remove_dir_all(&bare).expect("clean the temp dir");

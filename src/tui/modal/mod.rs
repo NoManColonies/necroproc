@@ -128,12 +128,26 @@ pub(super) enum ConfirmAction {
     /// split.
     PinCategory(CategoryName),
     UnpinCategory(CategoryName),
-    /// the version dialog's restart — the mismatch remedy's first
+    /// The version dialog's restart — the mismatch remedy's first
     /// half: the shutdown wire under the session's restart mark (the
     /// settle ends the window with [`super::ending::Ending::Restart`],
     /// the boot re-runs above it), never the goodbye. The glass's
     /// rows speak the choice: `restart` / `cancel`.
     RestartDaemon,
+    /// The boot's migration glass — the yaml's `[ui]` set while the
+    /// client's own setting file is absent. The payload carries the
+    /// migration whole (the snapshot law): the resolved setting path
+    /// and the rendered document's exact bytes, computed at the boot
+    /// stage — the confirm writes them and the glass closes, this
+    /// boot uninterrupted (the values are identical, nothing visibly
+    /// changes; the next boot reads through the new file). The yaml
+    /// keeps its dead weight — the write touches the toml only; the
+    /// detection law ignores the legacy section from the next read
+    /// on. The rows speak the choice: `migrate` / `cancel`.
+    Migrate {
+        path: std::path::PathBuf,
+        body: String,
+    },
 }
 
 /// A modal on the glass — one variant per kind, each carrying only
@@ -822,8 +836,9 @@ impl Kind {
             // — the cursor's yellow and the hover's cyan carry the
             // face (the words themselves style nothing, the choice's
             // weight is the glass's own). The first row speaks the
-            // CHOICE: the version dialog's remedy is named (`restart`);
-            // every other confirm keeps the bare `confirm`.
+            // CHOICE: the version dialog's remedy is named (`restart`),
+            // the migration's act is named (`migrate`); every other
+            // confirm keeps the bare `confirm`.
             Self::Confirm {
                 title,
                 action,
@@ -831,10 +846,10 @@ impl Kind {
                 hover,
                 glass,
             } => {
-                let first = if matches!(action, ConfirmAction::RestartDaemon) {
-                    "restart"
-                } else {
-                    "confirm"
+                let first = match action {
+                    ConfirmAction::RestartDaemon => "restart",
+                    ConfirmAction::Migrate { .. } => "migrate",
+                    _ => "confirm",
                 };
                 let rows = vec![Line::raw(first), Line::raw("cancel")];
                 let mut hint = crate::tui::hint::HintSink::new(

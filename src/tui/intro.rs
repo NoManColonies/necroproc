@@ -4,8 +4,6 @@
 
 use std::path::Path;
 
-use crate::config;
-
 /// The intro resolution — the same config-search chain the other
 /// window knobs ride: the `--skip-intro` flag > the config's
 /// `ui.skip_intro` > false. NO env twin (the splash's one env knob
@@ -13,8 +11,15 @@ use crate::config;
 /// is LENIENT like every cosmetic peek — a missing file, an
 /// unparsable config, or a non-boolean is a layer absent, because a
 /// presentation preference never fails a window.
-pub fn resolve_intro(flag: bool, explicit_config: Option<&Path>) -> bool {
-    pick(flag, read_config_skip_intro(explicit_config))
+pub fn resolve_intro(
+    flag: bool,
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> bool {
+    pick(
+        flag,
+        read_config_skip_intro(explicit_config, explicit_setting),
+    )
 }
 
 /// The pure chain the layers feed — the flag is one-way (a config's
@@ -25,15 +30,15 @@ fn pick(flag: bool, config: Option<bool>) -> bool {
     flag || config.unwrap_or(false)
 }
 
-/// The config layer of [`resolve_intro`]: the same config search the
-/// boot uses, read for `ui.skip_intro` only; any failure means the
-/// layer is absent.
-fn read_config_skip_intro(explicit_config: Option<&Path>) -> Option<bool> {
-    let path = config::resolve_path(explicit_config);
-    if !path.exists() {
-        return None;
-    }
-    config::read_ui_skip_intro(&path).unwrap_or(None)
+/// The config layer of [`resolve_intro`]: the setting file detected
+/// owns the knob (the detection law), the yaml's `[ui]` the legacy
+/// read beneath — one layered read, any failure a layer absent.
+fn read_config_skip_intro(
+    explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
+) -> Option<bool> {
+    let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
+    crate::config::client::read_client_skip_intro(&setting, explicit_config)
 }
 
 #[cfg(test)]

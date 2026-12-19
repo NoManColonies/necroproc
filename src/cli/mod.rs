@@ -500,12 +500,13 @@ fn joined(names: &[ProcessName]) -> String {
 }
 
 /// `config verify` — the pre-flight: is the edited config valid, is
-/// anything deprecated, and is anything pending? With a daemon, the
-/// pending story's three faces (the deprecations judged LOCALLY and
+/// anything deprecated, is the client's legacy `[ui]` awaiting its
+/// migration, and is anything pending? With a daemon, the pending
+/// story's three faces (the deprecations judged LOCALLY and
 /// best-effort — the daemon is the authority on the verdict, the file
 /// is the authority on the registry). Without one, the verdict covers
 /// the file alone (see [`verify_file`]) — the family's one fallback.
-pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
+pub async fn config_verify(config: Option<&Path>, setting: Option<&Path>) -> Result<(), Error> {
     match probe(config).await? {
         Some(client) => {
             warn_version_mismatch(&client, config, "config verify");
@@ -516,11 +517,32 @@ pub async fn config_verify(config: Option<&Path>) -> Result<(), Error> {
             // verdict verbatim), never this lint's to preempt.
             let deprecations = local_deprecations(config);
             render_deprecations(&deprecations)?;
+            render_setting_teaching(config, setting)?;
             let reply: PendingConfigResponse = client.get_json("/config/pending").await?;
             render_pending(reply.pending)
         }
-        None => verify_file(config),
+        None => verify_file(config, setting),
     }
+}
+
+/// The teaching's face (both `config verify` faces share it): the
+/// yaml's `[ui]` set while the client's own setting file is absent —
+/// one styled warning naming the file and the door (open the TUI,
+/// accept the migration prompt). Once the file exists the warning
+/// goes quiet — the section is dead weight, and a dead-weight edit
+/// never teaches what no longer applies. Exit 0: a warning never
+/// fails the pre-flight.
+fn render_setting_teaching(config: Option<&Path>, setting: Option<&Path>) -> Result<(), Error> {
+    let path = crate::config::setting::resolve(setting, config);
+    if crate::config::setting::migration_offer(&path, config).is_some() {
+        emit(
+            &mut anstream::stdout(),
+            Styles::STYLED
+                .warn_line(crate::config::setting::teaching())
+                .as_bytes(),
+        )?;
+    }
+    Ok(())
 }
 
 /// The with-daemon face's local lint, best-effort: the config
@@ -561,13 +583,14 @@ fn render_deprecations(deprecations: &[config::Deprecation]) -> Result<(), Error
 /// the clean face stands. The `[server]` parser defaults are absent for
 /// a pre-flight (no flags, no auto-exec'er) — the ladder's floor rules,
 /// as an unscanned boot would.
-fn verify_file(config: Option<&Path>) -> Result<(), Error> {
+fn verify_file(config: Option<&Path>, setting: Option<&Path>) -> Result<(), Error> {
     let target = config::resolve_client_target(config)?;
     let Some(path) = target.config else {
         return render_pending(PendingConfig::None);
     };
     let deprecations = config::boot_pipeline(&path)?;
     render_deprecations(&deprecations)?;
+    render_setting_teaching(config, setting)?;
     render_pending(PendingConfig::None)
 }
 

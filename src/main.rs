@@ -29,6 +29,11 @@ struct Cli {
     /// → `./necroproc.yaml` → the XDG config dir's `necroproc.yaml`
     #[arg(long, global = true, value_name = "PATH")]
     config: Option<PathBuf>,
+    /// Client settings file path. Search order when absent:
+    /// `NECROPROC_SETTING` → a sibling `necroproc-setting.toml`
+    /// beside the config (both files live in the same directory)
+    #[arg(long, global = true, value_name = "PATH")]
+    setting: Option<PathBuf>,
     /// Use Nerd Font glyphs instead of ASCII characters. Wins over the
     /// `NECROPROC_GLYPHS` env var and the config's `ui.glyphs`
     #[arg(long, global = true)]
@@ -266,6 +271,7 @@ impl From<LogFormatArg> for LogFormat {
 fn main() -> ExitCode {
     let Cli {
         config,
+        setting,
         nerd_font,
         ring_capacity,
         process,
@@ -273,17 +279,18 @@ fn main() -> ExitCode {
         command,
     } = Cli::parse();
     let config = config.as_deref();
+    let setting = setting.as_deref();
     match command {
         // Bare `necroproc` IS the TUI: the verb retired, its body is the
         // default arm. The window's knobs are the root's own flags.
         None => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
-            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config, setting);
             // The resolution is the SKIP decision (the flag is
             // `--skip-intro`); the windows speak "play".
-            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config, setting);
             tui_window(necroproc::tui::run(
-                capacity, intro, config, process, glyphs,
+                capacity, intro, config, setting, process, glyphs,
             ))
         }
         Some(Command::Pin {
@@ -291,23 +298,23 @@ fn main() -> ExitCode {
             categories,
             preset,
         }) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
             client_verb(cli::pin(names, categories, preset, glyphs, config))
         }
         Some(Command::Unpin { names, categories }) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
             client_verb(cli::unpin(names, categories, glyphs, config))
         }
         Some(Command::Restart { names }) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
             client_verb(cli::restart(names, glyphs, config))
         }
         Some(Command::Revive) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
             client_verb(cli::revive(glyphs, config))
         }
         Some(Command::Status { name }) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
             client_verb(cli::status(name, glyphs, config))
         }
         // No theme resolves here: the markdown prints plain — the
@@ -318,7 +325,7 @@ fn main() -> ExitCode {
         Some(Command::Attach { name }) => client_verb(cli::attach(name, config)),
         Some(Command::Config { command }) => match command {
             // No theme resolves here: the config verbs speak no glyphs.
-            ConfigCommand::Verify => client_verb(cli::config_verify(config)),
+            ConfigCommand::Verify => client_verb(cli::config_verify(config, setting)),
             ConfigCommand::Apply => client_verb(cli::config_apply(config)),
             ConfigCommand::Discard => client_verb(cli::config_discard(config)),
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
@@ -332,7 +339,7 @@ fn main() -> ExitCode {
                 force,
                 restart,
             } => {
-                let glyphs = glyphs::resolve_theme(nerd_font, config);
+                let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
                 client_verb(cli::secret::create(name, force, restart, config, glyphs))
             }
             SecretCommand::Delete { name } => client_verb(cli::secret::delete(name)),
@@ -388,16 +395,20 @@ fn main() -> ExitCode {
             }
         }
         Some(Command::Tree) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
-            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
-            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
-            tui_window(necroproc::tui::run_tree(capacity, intro, config, glyphs))
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config, setting);
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config, setting);
+            tui_window(necroproc::tui::run_tree(
+                capacity, intro, config, setting, glyphs,
+            ))
         }
         Some(Command::Tabular) => {
-            let glyphs = glyphs::resolve_theme(nerd_font, config);
-            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config);
-            let intro = !necroproc::tui::resolve_intro(skip_intro, config);
-            tui_window(necroproc::tui::run_tabular(capacity, intro, config, glyphs))
+            let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
+            let capacity = necroproc::tui::resolve_capacity(ring_capacity, config, setting);
+            let intro = !necroproc::tui::resolve_intro(skip_intro, config, setting);
+            tui_window(necroproc::tui::run_tabular(
+                capacity, intro, config, setting, glyphs,
+            ))
         }
     }
 }

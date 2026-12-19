@@ -347,26 +347,50 @@ pub(crate) async fn hold_resize_seat(
 /// attach rule's spirit, kept by the restore). The pane title names
 /// the bound it installed (the layer chain: the knob's winner is
 /// always on screen), and the body names the socket it found.
+/// The migration glass's construction (the full window's boot only):
+/// the offer's law consulted at the resolved setting path, the
+/// values rendered once — the glass carries the exact bytes (the
+/// snapshot law), the confirm's write a plain file put and nothing
+/// else.
+fn migration_glass(
+    explicit_setting: Option<&Path>,
+    explicit_config: Option<&Path>,
+) -> Option<modal::Kind> {
+    let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
+    crate::config::setting::migration_offer(&setting, explicit_config).map(|ui| {
+        let body = crate::config::setting::render(&ui);
+        modal::Kind::confirm(
+            " migrate settings to necroproc-setting.toml? ",
+            modal::ConfirmAction::Migrate {
+                path: setting,
+                body,
+            },
+        )
+    })
+}
+
 pub async fn run(
     capacity: usize,
     intro: bool,
     explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
     process: Option<String>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
-    // THE THEME'S BOOT INSTALL, before anything paints: the config's
-    // `ui.theme` snapshot read ONCE (the same search the boot uses,
-    // the peek's leniency — an absent section or an unknown name
-    // reads the mode's default), the boot's MODE resolved through
-    // the source chain (the env first, the config's `default` leaf,
-    // the machine's appearance asked once for `system`, dark the
-    // fallback) into the active palette. The splash is the palette's
-    // first reader; the session's movers (the dialog's Enter, the
-    // flip) take it from here. NO HOT-RELOAD: a config apply
-    // mid-session re-themes nothing — the dialog and the icon are
-    // the session's only palette movers.
-    theme::install_boot(explicit_config);
+    // THE THEME'S BOOT INSTALL, before anything paints: the client's
+    // layered theme read ONCE (the setting file detected owns it, the
+    // yaml's `ui.theme` the legacy read beneath, the peek's leniency
+    // — an absent section or an unknown name reads the mode's
+    // default), the boot's MODE resolved through the source chain
+    // (the env first, the config's `default` leaf, the machine's
+    // appearance asked once for `system`, dark the fallback) into
+    // the active palette. The splash is the palette's first reader;
+    // the session's movers (the dialog's Enter, the flip) take it
+    // from here. NO HOT-RELOAD: a config apply mid-session
+    // re-themes nothing — the dialog and the icon are the session's
+    // only palette movers.
+    theme::install_boot(explicit_config, explicit_setting);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
     enable_raw_mode().context(tui::IoSnafu {
@@ -460,6 +484,11 @@ pub async fn run(
             Some(Arc::clone(&seat_token)),
             Some(strip_note_tx),
         ));
+        // The migration's glass, per lap: a restart's fresh boot
+        // consults the offer's law again — the file still absent, the
+        // offer still stands. The full window only — the bare windows
+        // prompt no more than the CLI verbs do.
+        let migration = migration_glass(explicit_setting, explicit_config);
         let ending = window(
             &tee,
             redraw.clone(),
@@ -469,6 +498,7 @@ pub async fn run(
             seat_token.clone(),
             process.is_some(),
             strip_note_rx,
+            migration,
             &mut herdr,
         )
         .await;
@@ -603,14 +633,18 @@ pub async fn run_tree(
     capacity: usize,
     intro: bool,
     explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     // THE THEME'S BOOT INSTALL (the bare windows' own): the same
-    // read-once leniency, the boot's mode resolved through the same
-    // source chain — the splash the palette's first reader. No
-    // dialog, no icon here — the bare windows keep the boot's face.
-    theme::install_boot(explicit_config);
+    // read-once leniency (the setting file detected owns it, the
+    // yaml's `ui.theme` the legacy read beneath), the boot's mode
+    // resolved through the same source chain — the splash the
+    // palette's first reader. No dialog, no icon here — the bare
+    // windows keep the boot's face. NO MIGRATION GLASS: the bare
+    // windows prompt no more than the CLI verbs do.
+    theme::install_boot(explicit_config, explicit_setting);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
     enable_raw_mode().context(tui::IoSnafu {
@@ -709,14 +743,18 @@ pub async fn run_tabular(
     capacity: usize,
     intro: bool,
     explicit_config: Option<&Path>,
+    explicit_setting: Option<&Path>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
     // THE THEME'S BOOT INSTALL (the bare windows' own): the same
-    // read-once leniency, the boot's mode resolved through the same
-    // source chain — the splash the palette's first reader. No
-    // dialog, no icon here — the bare windows keep the boot's face.
-    theme::install_boot(explicit_config);
+    // read-once leniency (the setting file detected owns it, the
+    // yaml's `ui.theme` the legacy read beneath), the boot's mode
+    // resolved through the same source chain — the splash the
+    // palette's first reader. No dialog, no icon here — the bare
+    // windows keep the boot's face. NO MIGRATION GLASS: the bare
+    // windows prompt no more than the CLI verbs do.
+    theme::install_boot(explicit_config, explicit_setting);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
     enable_raw_mode().context(tui::IoSnafu {

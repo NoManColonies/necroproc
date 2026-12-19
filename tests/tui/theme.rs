@@ -222,6 +222,9 @@ fn the_config_theme_boots_lenient() {
     } = spawn_tui(&dir, &[], &[]);
     let mut writer = master.take_writer().expect("take the pty writer");
     wait_until(&captured, &["[1] dashboard"]);
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
     wait_paint(&captured, DARK_KEY);
     wait_until(&captured, &["☾"]);
 
@@ -295,6 +298,9 @@ fn the_default_source_names_the_boot_mode() {
     } = spawn_tui(&dir, &[], &[]);
     let mut writer = master.take_writer().expect("take the pty writer");
     wait_until(&captured, &["[1] dashboard"]);
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
     wait_paint(&captured, LIGHT_KEY);
     wait_until(&captured, &["☀"]);
     wait_until_gone(&captured, "☾");
@@ -335,6 +341,9 @@ fn the_env_source_overrides_the_config_leaf() {
     } = spawn_tui(&dir, &[], &[("NECROPROC_THEME_DEFAULT", "light")]);
     let mut writer = master.take_writer().expect("take the pty writer");
     wait_until(&captured, &["[1] dashboard"]);
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
     wait_paint(&captured, LIGHT_KEY);
     wait_until(&captured, &["☀"]);
 
@@ -383,6 +392,9 @@ fn the_curated_roster_boots_and_lists_nine() {
     } = spawn_tui(&dir, &[], &[]);
     let mut writer = master.take_writer().expect("take the pty writer");
     wait_until(&captured, &["[1] dashboard"]);
+    // The yaml's `ui` section prompts — the glass owns the keys
+    // until it is dismissed.
+    dismiss_migration_glass(&mut writer, &captured);
     wait_paint(&captured, DARK_KEY);
     wait_until(&captured, &["☾"]);
 

@@ -115,6 +115,11 @@ ratatui = { version = "0.30", features = ["crossterm_0_29"] }
 # dissolve: effects and animation over the SAME ratatui-core buffer
 # the tree already carries — no second renderer, no second crossterm.
 tachyonfx = "0.25"
+# The client's own settings file (`necroproc-setting.toml`, item 147):
+# parse + serialize through the shared `[ui]` DTO — the file is
+# hand-edited today and app-written tomorrow (the migration prompt;
+# later the settings page's round-trip), so one crate owns both faces.
+toml = "1.2"
 # The logging pane's wrap amendment: soft-wrap long lines instead of
 # clipping them (a clipped tail hides exactly the paths being debugged).
 # The pane pre-wraps each line into width-bounded rows itself — the chunk
