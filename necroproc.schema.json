@@ -700,8 +700,33 @@
       "description": "The Herdr pane integration (the `[integration.herdr]` sub-section).",
       "type": "object",
       "properties": {
+        "app": {
+          "description": "The Herdr App door: the same forest spoken as OSC 7501 (the\nProgram Status Protocol) into the terminal, for herdr-core's\nApp. Independent of `enabled` — either door opens alone, or\nboth together (a nested terminal fans out to both). Defaults\nto false (absent reads disabled). The `HC_TERMINAL_ID`\nenvironment herdr-core hands the terminal must be present too\n— enabled outside a core terminal, nothing reports.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HerdrApp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "enabled": {
           "description": "Report the TUI's process forest to Herdr as an agent: the\nrolled-up state (`idle` / `working` / `blocked`) rides the\npane's agent slot, a short summary phrase rides the pane's\nmetadata, and quitting releases both. Defaults to false\n(absent reads disabled). The pane environment Herdr hands the\nTUI must be present too — enabled outside a pane, nothing\nreports.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "HerdrApp": {
+      "description": "The Herdr App integration (the `[integration.herdr.app]`\nsub-section).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "Speak the forest's state as OSC 7501 into the terminal: the\nrolled-up word rides the protocol's states (`error` on a\ncrash — the protocol's honest failure word), a share of the\nforest in motion rides `progress` while working, the summary\nphrase rides `msg` on the stuck reports, and the door closing\nmid-session says `clear` once. Defaults to false (absent\nreads disabled). The `HC_TERMINAL_ID` environment herdr-core\nhands the terminal must be present too — enabled outside a\ncore terminal, nothing reports.",
           "type": [
             "boolean",
             "null"

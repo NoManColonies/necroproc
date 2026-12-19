@@ -36,6 +36,12 @@
 //! once; a crashed TUI falls to Herdr's shell-prompt safety net. No
 //! session identity, no resume command — a Herdr server restart
 //! leaves the pane a plain shell; the TUI runs again by hand.
+//!
+//! THE SECOND DOOR: the same rollup word and summary phrase, spoken
+//! again as OSC 7501 into the terminal for herdr-core's App — a
+//! sibling flag opens it, its own file holds it
+//! ([`super::herdr_app`]); this module keeps the gate, the rollup,
+//! and the one reporter that fans out to every open door.
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -211,6 +217,9 @@ pub(super) struct Reporter {
     /// Whether a detached spawn is in flight: while one runs, the
     /// queue holds its latest report instead of stacking processes.
     sending: Arc<AtomicBool>,
+    /// The App door: the same words, spoken as OSC 7501 into the
+    /// terminal (its own gate, its own change-only law).
+    app: super::herdr_app::AppReporter,
 }
 
 impl Reporter {
@@ -229,6 +238,7 @@ impl Reporter {
             last: None,
             pending: None,
             sending: Arc::new(AtomicBool::new(false)),
+            app: super::herdr_app::AppReporter::new(explicit_config),
         }
     }
 
@@ -243,24 +253,29 @@ impl Reporter {
     /// raise. Fresh config read, change-only word, the latest report
     /// in the queue slot, the queue pumped. The background count is
     /// the registry's length — the TUI's own view of the walks in
-    /// flight.
+    /// flight. THE FANOUT: the rollup word and the summary phrase
+    /// are computed once per pass and handed to EVERY door that is
+    /// gated — a Herdr pane gets the CLI reports, a core terminal
+    /// gets the OSC bytes, a nested terminal fans out to both.
     pub(super) fn observe(&mut self, summaries: &[ProcessSummary], background: usize) {
-        if !self.enabled() {
-            return;
-        }
         let word = rollup(summaries, background);
-        if self.last == Some(word) {
-            return;
+        let phrase = summary_phrase(summaries);
+        // THE CLI DOOR: its gate fresh, its change-only law, the
+        // latest report in the queue slot.
+        if self.enabled() && self.last != Some(word) {
+            self.last = Some(word);
+            self.pending = Some(Pending {
+                word,
+                summary: phrase.clone(),
+                state_seq: self.seq,
+                meta_seq: self.seq + 1,
+            });
+            self.seq += 2;
+            self.flush();
         }
-        self.last = Some(word);
-        self.pending = Some(Pending {
-            word,
-            summary: summary_phrase(summaries),
-            state_seq: self.seq,
-            meta_seq: self.seq + 1,
-        });
-        self.seq += 2;
-        self.flush();
+        // THE APP DOOR: its own gate, its own change-only, its clear
+        // word on a mid-session shut.
+        self.app.observe(word, &phrase, summaries);
     }
 
     /// The queue's pump: at most one detached spawn pair in flight;
@@ -289,7 +304,8 @@ impl Reporter {
     /// pane clears at once. Awaited (bounded by the spawn timeout)
     /// rather than detached, so the delivery lands before the window
     /// tears down; the gate reads fresh, so a config disabled at exit
-    /// stays silent.
+    /// stays silent. THE APP DOOR CARRIES NO GOODBYE: the program's
+    /// exit is core's own clear.
     pub(super) async fn release(&mut self) {
         if !self.enabled() {
             return;

@@ -70,6 +70,7 @@ mod driver;
 mod ending;
 mod freeze;
 mod herdr;
+mod herdr_app;
 mod hint;
 mod intro;
 mod keys;

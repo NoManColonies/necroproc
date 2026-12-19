@@ -119,6 +119,12 @@ struct IntegrationPeek {
 #[derive(Debug, Deserialize)]
 struct HerdrPeek {
     enabled: Option<bool>,
+    app: Option<HerdrAppPeek>,
+}
+
+#[derive(Debug, Deserialize)]
+struct HerdrAppPeek {
+    enabled: Option<bool>,
 }
 
 fn peek(path: &Path) -> Result<ClientPeek, ConfigError> {
@@ -166,6 +172,19 @@ pub fn read_integration_herdr_enabled(path: &Path) -> Result<Option<bool>, Confi
         .integration
         .and_then(|integration| integration.herdr)
         .and_then(|herdr| herdr.enabled))
+}
+
+/// The `integration.herdr.app.enabled` field — the Herdr App door's
+/// switch. Same parse rules, same "peek error is layer absent"
+/// leniency as the `enabled` field above: a poll-time reader treats
+/// an unreadable layer as disabled, never worth failing a window
+/// over.
+pub fn read_integration_herdr_app_enabled(path: &Path) -> Result<Option<bool>, ConfigError> {
+    Ok(peek(path)?
+        .integration
+        .and_then(|integration| integration.herdr)
+        .and_then(|herdr| herdr.app)
+        .and_then(|app| app.enabled))
 }
 
 #[cfg(test)]

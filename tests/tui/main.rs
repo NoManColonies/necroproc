@@ -24,6 +24,7 @@ mod dialog;
 mod guards;
 mod helpers;
 mod herdr;
+mod herdr_app;
 mod hints;
 mod hooks;
 mod logging;

@@ -330,7 +330,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   optional masquerade: the process summaries fold to Herdr's agent
   words, the change-only report and the summary token ride the
   pane's CLI detached, the quit releases — silent unless the config
-  enables it AND the pane env speaks), `dashboard.rs` the landing screen's
+  enables it AND the pane env speaks), `herdr_app.rs` the Herdr App
+  door (the same rolled-up words spoken again as OSC 7501 into the
+  terminal for herdr-core's App — the sibling flag opens it, the
+  core terminal's env gates it, the write is one sequence to
+  stdout, a mid-session gate shut says clear once, the exit says
+  nothing — silent unless both its halves speak),
+  `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
   columns' surplus ladder: the fixed budgets and the floors the
@@ -1026,7 +1032,22 @@ claim).
   Herdr's shell-prompt safety net). The flag reads fresh at every
   poll — a config apply flips the integration without restarting
   anything; disabled, the tree never says Herdr's name; enabled
-  outside a pane, a silent no-op.
+  outside a pane, a silent no-op. A second door rides beside it:
+  `integration.herdr.app.enabled`, a sibling flag, speaks the same
+  rolled-up word into the terminal itself as OSC 7501 — the Program
+  Status Protocol herdr-core's App reads — whenever the TUI runs
+  inside a core terminal (the id herdr-core hands the terminal in
+  the environment). One rollup, two encoders: rest rides as `idle`,
+  motion as `working` with a share of the forest not at rest on
+  `progress`, a crash or a deps failure as `error` — the protocol's
+  honest failure word — with the summary phrase riding base64
+  `msg`. This flag reads fresh at every poll too, and a door a
+  config apply closes mid-session says `clear` once, so the App
+  drops the record at once; the door carries no goodbye — the
+  program's exit is core's own clear. Either door opens alone: a
+  nested terminal (a core terminal inside a Herdr pane, or the
+  reverse) fans out to both; enabled outside a core terminal, a
+  silent no-op.
 - **attach** — the minimal viewer: raw mode + the alternate screen, a
   local terminal on the client's seat seeded by the same snapshot, live
   chunks feeding it, tui-term's `PseudoTerminal` fullscreen with no

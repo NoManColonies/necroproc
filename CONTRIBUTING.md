@@ -168,10 +168,19 @@ plus the split key:
   a walk in flight or a background operation running; a running
   service is not progress — `idle` at rest, running or parked) with
   a short summary phrase riding beside it, and quitting releases the
-  pane. The section is validated by the daemon but acted on by the
-  TUI alone; read fresh at every poll, so a config apply flips it
-  without restarting anything; outside a Herdr pane, enabled or not,
-  nothing reports.
+  pane. `herdr.app.enabled` (false by default, a sibling leaf —
+  either door opens alone): when the TUI runs inside a herdr-core
+  terminal, it speaks the same rolled-up word into the terminal
+  itself as OSC 7501, the Program Status Protocol — motion reads
+  `working` with a share of the forest riding `progress`, a crash
+  reads `error` with the summary phrase riding base64 `msg`, rest
+  reads `idle`, and a door a config apply closes mid-session says
+  `clear` once; the door carries no goodbye, the program's exit
+  being core's own clear. The section is validated by the daemon but
+  acted on by the TUI alone; read fresh at every poll, so a config
+  apply flips either door without restarting anything; outside the
+  pane or the core terminal it names, enabled or not, a door reports
+  nothing.
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and

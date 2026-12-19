@@ -108,6 +108,7 @@ pub mod client;
 pub mod reload;
 
 pub use client::ClientTarget;
+pub use client::read_integration_herdr_app_enabled;
 pub use client::read_integration_herdr_enabled;
 pub use client::read_ui_glyphs;
 pub use client::read_ui_ring_capacity;
@@ -253,6 +254,31 @@ pub struct Herdr {
     /// (absent reads disabled). The pane environment Herdr hands the
     /// TUI must be present too — enabled outside a pane, nothing
     /// reports.
+    pub enabled: Option<bool>,
+    /// The Herdr App door: the same forest spoken as OSC 7501 (the
+    /// Program Status Protocol) into the terminal, for herdr-core's
+    /// App. Independent of `enabled` — either door opens alone, or
+    /// both together (a nested terminal fans out to both). Defaults
+    /// to false (absent reads disabled). The `HC_TERMINAL_ID`
+    /// environment herdr-core hands the terminal must be present too
+    /// — enabled outside a core terminal, nothing reports.
+    pub app: Option<HerdrApp>,
+}
+
+/// The Herdr App integration (the `[integration.herdr.app]`
+/// sub-section).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HerdrApp {
+    /// Speak the forest's state as OSC 7501 into the terminal: the
+    /// rolled-up word rides the protocol's states (`error` on a
+    /// crash — the protocol's honest failure word), a share of the
+    /// forest in motion rides `progress` while working, the summary
+    /// phrase rides `msg` on the stuck reports, and the door closing
+    /// mid-session says `clear` once. Defaults to false (absent
+    /// reads disabled). The `HC_TERMINAL_ID` environment herdr-core
+    /// hands the terminal must be present too — enabled outside a
+    /// core terminal, nothing reports.
     pub enabled: Option<bool>,
 }
 
