@@ -164,12 +164,14 @@ plus the split key:
   (false by default): when the TUI runs inside a Herdr pane, it
   reports itself an agent through the pane's own door — the forest
   folds to one of Herdr's agent states (`blocked` while a crash or a
-  deps failure needs a hand, `working` while anything lives or walks,
-  `idle` at rest) with a short summary phrase riding beside it, and
-  quitting releases the pane. The section is validated by the daemon
-  but acted on by the TUI alone; read fresh at every poll, so a
-  config apply flips it without restarting anything; outside a Herdr
-  pane, enabled or not, nothing reports.
+  deps failure needs a hand, `working` while anything is in motion —
+  a walk in flight or a background operation running; a running
+  service is not progress — `idle` at rest, running or parked) with
+  a short summary phrase riding beside it, and quitting releases the
+  pane. The section is validated by the daemon but acted on by the
+  TUI alone; read fresh at every poll, so a config apply flips it
+  without restarting anything; outside a Herdr pane, enabled or not,
+  nothing reports.
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and

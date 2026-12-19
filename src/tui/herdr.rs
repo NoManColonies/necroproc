@@ -13,13 +13,14 @@
 //! the tree never says Herdr's name; enabled outside a pane, a silent
 //! no-op.
 //!
-//! THE ROLLUP: the driver's per-pass process summaries — the same
-//! frames the dashboard renders — fold the twelve lifecycle states to
-//! Herdr's three words. A crash or a deps failure anywhere means
-//! `blocked` (a user must decide); a live, degraded, or in-flight
-//! process means `working`; only a forest at rest (idle or banished,
-//! or empty) reads `idle`. The word leaves only on CHANGE: the same
-//! word twice is silence.
+//! THE ROLLUP: the driver's per-pass process summaries and the
+//! operations registry fold to Herdr's three words. A crash or a deps
+//! failure anywhere means `blocked` (a user must decide); motion means
+//! `working` — a walk in flight (a summon, a restart, a dying) or a
+//! background operation running; only a forest at rest reads `idle` —
+//! parked, running, or empty, nothing in motion (a running service is
+//! not progress; the word says IN PROGRESS or it says nothing). The
+//! word leaves only on CHANGE: the same word twice is silence.
 //!
 //! THE SUMMARY: the pane's metadata token (`summary=…`) carries one
 //! short phrase — `N crashed` (crashes and deps failures count
@@ -71,9 +72,11 @@ const ENV_BIN: &str = "HERDR_BIN_PATH";
 /// Herdr's whole state vocabulary — the only words it knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Word {
-    /// A forest at rest: idle or banished, or empty.
+    /// A forest at rest: parked, running, or empty — nothing in
+    /// motion.
     Idle,
-    /// Something lives: alive, degraded, or any in-flight walk.
+    /// Something is in motion: a walk in flight or a background
+    /// operation running.
     Working,
     /// Something needs a hand: a crash or a deps failure anywhere.
     Blocked,
@@ -139,19 +142,23 @@ fn config_enabled(explicit: Option<&Path>) -> bool {
     config::read_integration_herdr_enabled(&path).unwrap_or(None) == Some(true)
 }
 
-/// THE ROLLUP: the twelve lifecycle states fold to three words,
-/// strongest family first. A crash or a deps failure anywhere is
-/// `blocked` (a user must decide); alive, degraded, or any in-flight
-/// walk is `working`; only a forest at rest reads `idle`.
-fn rollup(summaries: &[ProcessSummary]) -> Word {
+/// THE ROLLUP: the lifecycle states and the operations registry fold
+/// to three words, strongest family first. A crash or a deps failure
+/// anywhere is `blocked` (a user must decide); motion is `working` —
+/// a walk in flight or a background operation running; only a forest
+/// at rest reads `idle` — parked, running, or empty, nothing in
+/// motion (a running service is not progress).
+fn rollup(summaries: &[ProcessSummary], background: usize) -> Word {
     let mut word = Word::Idle;
     for summary in summaries {
         match &summary.state {
             State::Crashed(_) | State::DepsFailed => return Word::Blocked,
-            State::Alive | State::Degraded(_) => word = Word::Working,
             state if state.is_in_flight() => word = Word::Working,
             _ => {}
         }
+    }
+    if background > 0 {
+        word = Word::Working;
     }
     word
 }
@@ -232,13 +239,16 @@ impl Reporter {
     }
 
     /// THE POLL-TIME HOOK: the driver calls this after every summary
-    /// sync (and once at the raise). Fresh config read, change-only
-    /// word, the latest report in the queue slot, the queue pumped.
-    pub(super) fn observe(&mut self, summaries: &[ProcessSummary]) {
+    /// sync, after every operations-registry change, and once at the
+    /// raise. Fresh config read, change-only word, the latest report
+    /// in the queue slot, the queue pumped. The background count is
+    /// the registry's length — the TUI's own view of the walks in
+    /// flight.
+    pub(super) fn observe(&mut self, summaries: &[ProcessSummary], background: usize) {
         if !self.enabled() {
             return;
         }
-        let word = rollup(summaries);
+        let word = rollup(summaries, background);
         if self.last == Some(word) {
             return;
         }
@@ -427,21 +437,19 @@ mod tests {
     #[test]
     fn a_crash_anywhere_blocks() {
         assert_eq!(
-            rollup(&[summary("a", State::Idle), summary("b", crashed())]),
+            rollup(&[summary("a", State::Idle), summary("b", crashed())], 0),
             Word::Blocked
         );
     }
 
     #[test]
     fn a_deps_failure_blocks() {
-        assert_eq!(rollup(&[summary("a", State::DepsFailed)]), Word::Blocked);
+        assert_eq!(rollup(&[summary("a", State::DepsFailed)], 0), Word::Blocked);
     }
 
     #[test]
-    fn alive_degraded_and_every_in_flight_work() {
+    fn every_in_flight_walk_works() {
         let states = [
-            State::Alive,
-            State::Degraded(DegradedReason::Check),
             State::Summoning,
             State::Rising,
             State::RetryingDeps,
@@ -451,34 +459,73 @@ mod tests {
         ];
         for state in &states {
             assert_eq!(
-                rollup(&[summary("a", state.clone())]),
+                rollup(&[summary("a", state.clone())], 0),
                 Word::Working,
                 "{state:?}"
             );
         }
     }
 
+    // THE AMENDMENT'S PIN: a running service is not progress. Alive
+    // and degraded rest — the word says IN PROGRESS or it says
+    // nothing — and a background operation anywhere is motion.
+    #[test]
+    fn alive_and_degraded_rest() {
+        assert_eq!(rollup(&[summary("a", State::Alive)], 0), Word::Idle);
+        assert_eq!(
+            rollup(&[summary("a", State::Degraded(DegradedReason::Check))], 0),
+            Word::Idle
+        );
+        assert_eq!(
+            rollup(
+                &[
+                    summary("a", State::Alive),
+                    summary("b", State::Banished),
+                    summary("c", State::Idle),
+                ],
+                0
+            ),
+            Word::Idle
+        );
+    }
+
+    #[test]
+    fn a_background_operation_is_motion() {
+        assert_eq!(rollup(&[], 1), Word::Working);
+        assert_eq!(rollup(&[summary("a", State::Idle)], 2), Word::Working);
+        // A running forest with an operation in flight: motion.
+        assert_eq!(rollup(&[summary("a", State::Alive)], 1), Word::Working);
+        // And the crash still outranks it.
+        assert_eq!(rollup(&[summary("a", crashed())], 1), Word::Blocked);
+    }
+
     #[test]
     fn idle_banished_and_the_empty_forest_rest() {
-        assert_eq!(rollup(&[]), Word::Idle);
-        assert_eq!(rollup(&[summary("a", State::Idle)]), Word::Idle);
-        assert_eq!(rollup(&[summary("a", State::Banished)]), Word::Idle);
+        assert_eq!(rollup(&[], 0), Word::Idle);
+        assert_eq!(rollup(&[summary("a", State::Idle)], 0), Word::Idle);
+        assert_eq!(rollup(&[summary("a", State::Banished)], 0), Word::Idle);
         assert_eq!(
-            rollup(&[summary("a", State::Idle), summary("b", State::Banished)]),
+            rollup(
+                &[summary("a", State::Idle), summary("b", State::Banished)],
+                0
+            ),
             Word::Idle
         );
     }
 
     #[test]
     fn the_strongest_family_wins_the_fold() {
-        let live = [
+        let at_rest = [
             summary("a", State::Alive),
             summary("b", State::Idle),
             summary("c", State::Banished),
         ];
-        assert_eq!(rollup(&live), Word::Working);
+        // At rest with nothing in flight: idle — even running.
+        assert_eq!(rollup(&at_rest, 0), Word::Idle);
+        // One operation anywhere: motion.
+        assert_eq!(rollup(&at_rest, 1), Word::Working);
         let blocked = [summary("a", State::Alive), summary("b", crashed())];
-        assert_eq!(rollup(&blocked), Word::Blocked);
+        assert_eq!(rollup(&blocked, 0), Word::Blocked);
     }
 
     // — THE SUMMARY'S PINS: every family's word, the folds, the

@@ -18,7 +18,10 @@ use crate::common::*;
 use crate::helpers::*;
 
 /// The dir's config: the socket, one sleeping process, the
-/// integration section written only when asked.
+/// integration section written only when asked. The slow-check shape
+/// proves itself on a word seconds in — a restart walk holds the
+/// registry mid-air for that long, so the working window is
+/// deterministic.
 fn write_config(dir: &Path, socket: &Path, enabled: bool) -> PathBuf {
     let config = dir.join("necroproc.yaml");
     let integration = if enabled {
@@ -29,7 +32,7 @@ fn write_config(dir: &Path, socket: &Path, enabled: bool) -> PathBuf {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: sleeper\n    cmd: /bin/sleep\n    args: [\"300\"]\n{integration}",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    cmd: /bin/sh\n    args: [-c, 'sleep 5; echo up; sleep 300']\n    check:\n      log:\n        pattern: up\n        timeout: 8s\n{integration}",
             socket.display()
         ),
     )
@@ -85,10 +88,8 @@ fn wait_record(path: &Path, at_least: usize) -> Vec<Vec<String>> {
     }
 }
 
-/// The argv shape pinned, its seq returned: the head (everything
-/// before `--seq`), the seq (whatever the reporter minted — the clock
-/// base; the number only ever climbs), the tail (whatever rides
-/// after).
+/// The seq's seat pinned head-and-tail, the minted number returned:
+/// whatever the reporter chose (the clock base), it only ever climbs.
 fn pinned_shape(invocation: &[String], head: &[&str], tail: &[&str]) -> u64 {
     assert_eq!(
         invocation.len(),
@@ -113,6 +114,38 @@ fn pinned_shape(invocation: &[String], head: &[&str], tail: &[&str]) -> u64 {
     invocation[head.len() + 1]
         .parse::<u64>()
         .expect("the seq parses")
+}
+
+/// The restart verb, spoken the way a user speaks it (the scrubbed
+/// env, the dir's config). The walk holds mid-air on the slow check.
+fn restart_verb(dir: &Path, name: &str) {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"));
+    command.arg("restart").arg(name).current_dir(dir);
+    command
+        .env_clear()
+        .env("HOME", dir)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", dir);
+    let done = command.output().expect("run the restart verb");
+    assert!(
+        done.status.success(),
+        "the restart verb succeeds: {}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+}
+
+/// Every invocation's seq, in file order.
+fn seqs_of(lines: &[Vec<String>]) -> Vec<u64> {
+    lines
+        .iter()
+        .map(|invocation| {
+            let seat = invocation
+                .iter()
+                .position(|arg| arg == "--seq")
+                .expect("every invocation carries a seq");
+            invocation[seat + 1].parse::<u64>().expect("the seq parses")
+        })
+        .collect()
 }
 
 #[test]
@@ -177,41 +210,19 @@ fn the_pane_hears_the_forest_from_raise_to_release() {
     );
     assert!(seq_meta > seq, "the seq climbs: {seq} then {seq_meta}");
 
-    // THE PIN: the forest wakes — working. The report may catch the
-    // walk mid-flight (the summary counts the progressing) or landed
-    // (the good case); the word is the law either way.
-    pin_alive(&dir, &socket, "sleeper");
-    let lines = wait_record(&record, 4);
-    assert_eq!(lines.len(), 4, "the working report fires once: {lines:?}");
-    let seq_working = pinned_shape(
-        &lines[2],
-        &[
-            "pane",
-            "report-agent",
-            "pane-9",
-            "--source",
-            "necroproc",
-            "--agent",
-            "necroproc",
-            "--state",
-            "working",
-        ],
-        &[],
-    );
-    assert!(
-        seq_working > seq_meta,
-        "the seq climbs: {seq_meta} then {seq_working}"
-    );
-    let token = &lines[3][6];
-    assert_eq!(
-        &lines[3][..5],
-        &["pane", "report-metadata", "pane-9", "--source", "necroproc",],
-        "the metadata's head: {lines:?}"
-    );
-    assert!(
-        token == "summary=idle/healthy" || token == "summary=1 progressing",
-        "the working summary: {token}"
-    );
+    // THE PIN: the spawn lands fast, and a running service is not
+    // progress — alive at rest reads idle again. The walk's own blink
+    // (a working pair) is the race's to give or withhold; the counts
+    // here are NOT the law's.
+    pin_alive(&dir, &socket, "api");
+
+    // THE RESTART: the walk holds the registry mid-air for seconds —
+    // the working window is deterministic. In flight, the word says
+    // IN PROGRESS; once done — the process still ALIVE — it falls
+    // back to idle. THE AMENDMENT, PROVEN ON GLASS.
+    restart_verb(&dir, "api");
+    wait_process(&socket, "api", |row| row["state"] == "alive");
+    std::thread::sleep(Duration::from_millis(300));
 
     // THE KILL: an external death the daemon witnesses — blocked, the
     // message and the summary riding the words.
@@ -220,21 +231,123 @@ fn the_pane_hears_the_forest_from_raise_to_release() {
         .as_array()
         .expect("processes array")
         .iter()
-        .find(|row| row["name"] == "sleeper")
+        .find(|row| row["name"] == "api")
         .and_then(|row| row["pid"].as_u64())
-        .expect("the sleeper's pid");
+        .expect("the api's pid");
     std::process::Command::new("/bin/kill")
         .arg("-9")
         .arg(pid.to_string())
         .output()
-        .expect("kill the sleeper");
-    wait_process(&socket, "sleeper", |row| {
-        row["state"].get("crashed").is_some()
-    });
-    let lines = wait_record(&record, 6);
-    assert_eq!(lines.len(), 6, "the blocked report fires once: {lines:?}");
+        .expect("kill the api");
+    wait_process(&socket, "api", |row| row["state"].get("crashed").is_some());
+
+    // THE QUIT: the release lands before the goodbye.
+    let writer = master.take_writer().expect("take the pty writer");
+    let mut writer = writer;
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+
+    // THE RECORD, READ WHOLE AND IN ORDER: the raise's idle pair, a
+    // working pair from the walk, the idle RETURN (the law's
+    // fallback), the blocked pair, the release the last word — seqs
+    // climbing the whole way.
+    let lines = wait_record(&record, 9);
+    let seqs = seqs_of(&lines);
+    assert!(
+        seqs.windows(2).all(|pair| pair[0] < pair[1]),
+        "the seqs only climb: {seqs:?}"
+    );
+
+    let idle_head = [
+        "pane",
+        "report-agent",
+        "pane-9",
+        "--source",
+        "necroproc",
+        "--agent",
+        "necroproc",
+        "--state",
+        "idle",
+    ];
+    assert_eq!(&lines[0][..9], &idle_head, "the raise's report: {lines:?}");
+    assert_eq!(
+        &lines[1][..6],
+        &[
+            "pane",
+            "report-metadata",
+            "pane-9",
+            "--source",
+            "necroproc",
+            "--token"
+        ],
+        "the raise's token: {lines:?}"
+    );
+    assert_eq!(lines[1][6], "summary=idle/healthy");
+
+    // THE LAST WORKING PAIR — the walk's, whatever blinks preceded it.
+    let last_working = lines
+        .iter()
+        .rposition(|inv| inv.len() > 9 && inv[8] == "working")
+        .expect("the walk reported working");
+    assert!(last_working >= 2, "working follows the raise: {lines:?}");
+    let working_head = [
+        "pane",
+        "report-agent",
+        "pane-9",
+        "--source",
+        "necroproc",
+        "--agent",
+        "necroproc",
+        "--state",
+        "working",
+    ];
+    pinned_shape(&lines[last_working], &working_head, &[]);
+    // The phrase is captured at the firing instant: the registry's
+    // registration and the walk's state flip race — the token says
+    // the walk is progressing only if the flip landed first.
+    assert_eq!(
+        &lines[last_working + 1][..6],
+        &[
+            "pane",
+            "report-metadata",
+            "pane-9",
+            "--source",
+            "necroproc",
+            "--token"
+        ],
+        "the working token's argv: {lines:?}"
+    );
+    let token = &lines[last_working + 1][6];
+    assert!(
+        token == "summary=idle/healthy" || token == "summary=1 progressing",
+        "the working summary: {token}"
+    );
+    assert_eq!(
+        &lines[last_working + 1][9..],
+        &["--ttl-ms", "60000"],
+        "the working token's ttl: {lines:?}"
+    );
+
+    // THE FALLBACK: the walk done, the process alive at rest — idle
+    // again, the summary the good case.
+    pinned_shape(&lines[last_working + 2], &idle_head, &[]);
+    pinned_shape(
+        &lines[last_working + 3],
+        &[
+            "pane",
+            "report-metadata",
+            "pane-9",
+            "--source",
+            "necroproc",
+            "--token",
+            "summary=idle/healthy",
+        ],
+        &["--ttl-ms", "60000"],
+    );
+
+    // THE BLOCKED PAIR: the message and the token say the words.
     let seq_blocked = pinned_shape(
-        &lines[4],
+        &lines[last_working + 4],
         &[
             "pane",
             "report-agent",
@@ -248,12 +361,8 @@ fn the_pane_hears_the_forest_from_raise_to_release() {
         ],
         &["--message", "1 crashed"],
     );
-    assert!(
-        seq_blocked > seq_working,
-        "the seq climbs: {seq_working} then {seq_blocked}"
-    );
     pinned_shape(
-        &lines[5],
+        &lines[last_working + 5],
         &[
             "pane",
             "report-metadata",
@@ -266,15 +375,14 @@ fn the_pane_hears_the_forest_from_raise_to_release() {
         &["--ttl-ms", "60000"],
     );
 
-    // THE QUIT: the release lands before the goodbye.
-    let writer = master.take_writer().expect("take the pty writer");
-    let mut writer = writer;
-    writer.write_all(b"q").expect("type q into the window");
-    wait_for_exit(&mut child, &captured);
-    let lines = read_record(&record);
-    assert_eq!(lines.len(), 7, "the release is the last word: {lines:?}");
+    // THE RELEASE, THE LAST WORD.
+    assert_eq!(
+        lines.len(),
+        last_working + 7,
+        "the release is the last word: {lines:?}"
+    );
     let seq_release = pinned_shape(
-        &lines[6],
+        &lines[last_working + 6],
         &[
             "pane",
             "release-agent",
@@ -328,7 +436,7 @@ fn the_disabled_config_records_nothing() {
 
     // A live forest and a quit: the integration off, the pane hears
     // nothing at all.
-    pin_alive(&dir, &socket, "sleeper");
+    pin_alive(&dir, &socket, "api");
     std::thread::sleep(Duration::from_millis(500));
     let writer = master.take_writer().expect("take the pty writer");
     let mut writer = writer;
@@ -364,7 +472,7 @@ fn the_outside_pane_face_records_nothing() {
     } = spawn_tui(&dir, &[], &[]);
     wait_until(&captured, &["[1] dashboard"]);
 
-    pin_alive(&dir, &socket, "sleeper");
+    pin_alive(&dir, &socket, "api");
     std::thread::sleep(Duration::from_millis(500));
     let writer = master.take_writer().expect("take the pty writer");
     let mut writer = writer;

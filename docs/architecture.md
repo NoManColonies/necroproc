@@ -1008,10 +1008,13 @@ claim).
   process) and `integration.herdr.enabled` stands in the config, the
   window reports itself an agent through the pane's own CLI door —
   no Herdr change, no PR, no release wait. The synced process
-  summaries fold to Herdr's agent words — a crash or a deps failure
-  anywhere reads blocked (a user must decide), a live, degraded, or
-  in-flight forest reads working, a forest at rest reads idle — and
-  the word leaves only on change: the same word twice is silence. A
+  summaries and the operations registry fold to Herdr's agent words —
+  a crash or a deps failure anywhere reads blocked (a user must
+  decide), a walk in flight or a background operation reads working,
+  a forest at rest — parked, running, or empty — reads idle (a
+  running service is not progress; once the motion ends, the word
+  falls back), and the word leaves only on change: the same word
+  twice is silence. A
   short summary phrase rides the pane's metadata token (the crashes
   counting with the deps failures, then the degraded, then the
   in-flight walks, the good case one word), renewed with every state

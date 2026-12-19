@@ -428,7 +428,10 @@ pub async fn run(
     // THE HERDR RAISE: the boot truth's first report — the same
     // snapshot the drivers derive from, so a forest born at rest
     // reports idle from the raise, never waiting for the first beat.
-    herdr.observe(&monitor.summaries);
+    // The registry's seed has not landed here (the window raises
+    // after) — an operation already in flight reports on the feed's
+    // first frame.
+    herdr.observe(&monitor.summaries, 0);
     let outcome = loop {
         // The resize seat's contest channel: the ritual speaks the
         // refused lap's aim into it, the session's strip speaks the

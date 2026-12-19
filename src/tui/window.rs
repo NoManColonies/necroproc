@@ -734,13 +734,12 @@ pub(super) async fn window(
                             }
                         }
                         monitor.sync().await;
-                        herdr.observe(&monitor.summaries);
-                        // The beat re-arms from the fresh summaries
-                        // (a spawn starts the uptime ticking, a
-                        // death retires it); THE THROB's re-arm is
-                        // the shared ritual below — the stage law
-                        // and the registry's background voice in
-                        // one derivation.
+                        herdr.observe(&monitor.summaries, state.background());
+                        // The beat re-arms from the fresh summaries (a spawn
+                        // starts the uptime ticking, a death retires it); THE
+                        // THROB's re-arm is the shared ritual below — the stage
+                        // law and the registry's background voice in one
+                        // derivation.
                         match state.active {
                             Tab::Monitor => {
                                 monitor_driver.beat_at = beat_deadline(&monitor.summaries);
@@ -852,13 +851,16 @@ pub(super) async fn window(
                         );
                     }
                 }
+                // THE REGISTRY'S VOICE, REPORTED: every registry change — seed,
+                // registration, conclusion, retirement — is motion; the word
+                // rides it at once, never waiting for a beat.
+                herdr.observe(&monitor.summaries, state.background());
             }
             // THE ACTIVE SCREEN'S ARMS: whichever driver is up answers.
             wake = wake => match wake {
                 // — THE MONITOR'S —
-                // Fresh content: a completed log line or fed pane
-                // bytes bumped the tee's channel. A burst coalesces
-                // into one wake.
+                // Fresh content: a completed log line or fed pane bytes bumped
+                // the tee's channel. A burst coalesces into one wake.
                 Wake::Monitor(MonitorWake::Redraw) => {}
                 // The uptime beat: exactly when a humanized form next
                 // changes. The sync refreshes the strip's other facts
@@ -866,7 +868,7 @@ pub(super) async fn window(
                 // truth.
                 Wake::Monitor(MonitorWake::Beat) => {
                     monitor.sync().await;
-                    herdr.observe(&monitor.summaries);
+                    herdr.observe(&monitor.summaries, state.background());
                     monitor_driver.beat_at = beat_deadline(&monitor.summaries);
                 }
                 // The progress dialog's throbber pulse: one tick per
@@ -923,13 +925,12 @@ pub(super) async fn window(
                 Wake::Dashboard(DashboardWake::Frame(frame)) => {
                     dashboard_driver.latest = frame;
                 }
-                // The table's uptime beat: the same drift repair the
-                // monitor's beat runs — sync, then re-arm from the
-                // fresh truth (the dashboard's own rule: every attempt
-                // that renders an uptime).
+                // The table's uptime beat: the same drift repair the monitor's
+                // beat runs — sync, then re-arm from the fresh truth (the
+                // dashboard's own rule: every attempt that renders an uptime).
                 Wake::Dashboard(DashboardWake::Beat) => {
                     monitor.sync().await;
-                    herdr.observe(&monitor.summaries);
+                    herdr.observe(&monitor.summaries, state.background());
                     dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
                 }
                 // The tree rows' throbber pulse: one tick per
