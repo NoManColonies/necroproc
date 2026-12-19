@@ -300,11 +300,12 @@ impl LogPage {
     /// tail` at the edge, `history ↑ N` once the seat has climbed N
     /// rows). The strip paints the four checkboxes in the user's
     /// order, each label wearing its severity's own voice, the
-    /// WALKED box hugged by the cursor's own teeth — `> box <` in
-    /// the caret yellow — and the HOVERED box's teeth speaking the
-    /// working cyan (the dialogs' hover law: cyan wins on coincide,
-    /// and an unwalked box's teeth wait out of view until the hover
-    /// calls them). Each box's group records its click rect (the
+    /// WALKED box UNDERLINED (the seat's sight rides the label's own
+    /// cells — no characters move for it) and the HOVERED box BOLD
+    /// in the working cyan (the dialogs' hover law: on coincide the
+    /// hover's voices ride beside the underline, and an unwalked
+    /// box's bold waits out of view until the hover calls it). Each
+    /// box's group records its click rect (the
     /// strip_hits law — a press walks the cursor to the box and
     /// toggles it). The body recesses onto the panel's
     /// shade like the monitor's; the rows are the ring's tail
@@ -331,35 +332,28 @@ impl LogPage {
                 spans.push(Span::raw("  "));
                 column += 2;
             }
-            // THE WALKED BOX SPEAKS ITS SEAT with the menu cursor's
-            // own idiom, HUGGING the label — `> box <`, the teeth in
-            // the caret yellow — and the hovered box's teeth speak
-            // the working cyan, cyan winning on coincide (the
-            // dialogs' hover law). An unwalked, unhovered box's
-            // teeth wait out of view: no gutter, no inverted bar,
-            // the rows' own faces standing untouched.
+            // THE WALKED BOX SPEAKS ITS SEAT as an UNDERLINE on the
+            // label's own cells — no characters move for it (the
+            // user's word: less column shifting) — and the hovered
+            // box goes BOLD in the working cyan, the hover's voices
+            // riding beside the underline on coincide (the dialogs'
+            // hover law). An unwalked, unhovered box keeps its plain
+            // face: no gutter, no inverted bar, the rows' own faces
+            // standing untouched.
             let hovered = filter_hover == Some(index);
             let walked = index == self.cursor;
-            let teeth = if hovered {
-                theme::working()
-            } else {
-                theme::caret()
-            };
-            if walked || hovered {
-                spans.push(Span::styled(">", Style::new().fg(teeth)));
-                spans.push(Span::raw(" "));
-                column += 2;
+            let mut face = box_face(index);
+            if hovered {
+                face = face.fg(theme::working()).add_modifier(Modifier::BOLD);
+            }
+            if walked {
+                face = face.add_modifier(Modifier::UNDERLINED);
             }
             let start = column;
             let mark = if *checked { "[x]" } else { "[ ]" };
             let label = format!("{mark} {}", box_label(index));
             column += Span::raw(label.as_str()).width() as u16;
-            spans.push(Span::styled(label, box_face(index)));
-            if walked || hovered {
-                spans.push(Span::raw(" "));
-                spans.push(Span::styled("<", Style::new().fg(teeth)));
-                column += 2;
-            }
+            spans.push(Span::styled(label, face));
             filter_hits.push((
                 Rect {
                     x: start,

@@ -206,8 +206,8 @@ pub(super) fn handle_mouse(
             // THE LOG FILTER'S HOVER: the same hit-test the clicks
             // ride maps the pointer's cell to a box (the boxes' rects
             // recorded at the render, the strip_hits law; off the
-            // boxes clears). Pure sight — the box's hugging teeth
-            // speak the working cyan; it seats nothing, dispatches
+            // boxes clears). Pure sight — the box's label bolds in
+            // the working cyan; it seats nothing, dispatches
             // nothing.
             state.filter_hover = state
                 .filter_hits

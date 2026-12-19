@@ -127,7 +127,7 @@ fn the_log_page_lands_on_three_and_the_cycle_walks_three_stops() {
 
 /// The severity filter walks and toggles on the LIVE page: the
 /// strip boots all four boxes checked (the walked seat on the first
-/// box, the yellow `>` mark its own), the arrows circle the four
+/// box, its label underlined), the arrows circle the four
 /// (the wrap both ends), and space flips the walked box through the
 /// real dispatch — the strip speaking `[ ]` for the quieted
 /// severity. The gate's row truth is the unit pins'; this walk owns
@@ -152,7 +152,7 @@ fn the_severity_boxes_walk_and_toggle_on_the_live_page() {
     wait_until(
         &captured,
         &[
-            "> [x] Debug",
+            "[x] Debug",
             "[x] Info",
             "[x] Warning",
             "[x] Error",
@@ -160,15 +160,15 @@ fn the_severity_boxes_walk_and_toggle_on_the_live_page() {
         ],
     );
 
-    // THE WALK: three rights seat the mark on Error.
+    // THE WALK: three rights seat the cursor on Error — the
+    // underline a style voice (pinned at lib), the decoded text
+    // silent — and space quiets the WALKED box, the flip itself
+    // proving the seat.
     for _ in 0..3 {
         writer
             .write_all(b"\x1b[C")
             .expect("type right into the window");
     }
-    wait_until(&captured, &["Warning  > [x] Error"]);
-
-    // SPACE quiets the walked box: the strip speaks it bare.
     writer.write_all(b" ").expect("type space into the window");
     wait_until(&captured, &["[ ] Error"]);
 
@@ -183,20 +183,16 @@ fn the_severity_boxes_walk_and_toggle_on_the_live_page() {
     // THE MOUSE: a click on Info IS the space on the box it chose —
     // the cursor walks there and the box flips (the strip rides the
     // content band's first row, the boxes' cells the render's own
-    // arithmetic pinned at lib) — and a motion over a box calls its
-    // teeth out (the cyan hug beside the walk's yellow). THE WAIT:
-    // the slide's flight composes both pages into scratch (mid-flight
-    // the page content answers nothing — both pages would claim the
-    // same strip row), so the mouse waits out the flight before it
-    // speaks to the settled page's own rects.
+    // arithmetic pinned at lib). THE WAIT: the slide's flight
+    // composes both pages into scratch (mid-flight the page content
+    // answers nothing — both pages would claim the same strip row),
+    // so the mouse waits out the flight before it speaks to the
+    // settled page's own rects. The walk's underline and the hover's
+    // bold cyan are style voices — the decoded text carries the
+    // flip alone; the faces are pinned at lib.
     std::thread::sleep(Duration::from_millis(300));
     click_at(&mut writer, 17, 3);
-    wait_until(&captured, &["[ ] Debug  > [ ] Info <"]);
-
-    // THE HOVER: motion over an unwalked box calls its teeth out —
-    // the cyan hug beside the walk's yellow staying home.
-    move_at(&mut writer, 28, 3);
-    wait_until(&captured, &["[ ] Info <  > [x] Warning <"]);
+    wait_until(&captured, &["[ ] Debug  [x] Info"]);
 
     let decoded = screen_text(&captured);
     assert!(

@@ -108,8 +108,8 @@ pub(super) struct Session {
     // and on every other page (a click routed nowhere).
     pub(super) filter_hits: Vec<(Rect, usize)>,
     // THE LOG FILTER'S HOVER: the box under the pointer, set by the
-    // mouse's Moved arm, read by the render (the box's hugging marks
-    // speak the working cyan). Pure sight: it seats nothing and
+    // mouse's Moved arm, read by the render (the box's label bolds
+    // in the working cyan). Pure sight: it seats nothing and
     // dispatches nothing.
     pub(super) filter_hover: Option<usize>,
     // The window's live width, for the gate's printable-space

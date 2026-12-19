@@ -16,13 +16,15 @@ use super::*;
 
 /// The page drawn whole over the test glass — the rows read back
 /// one String per row (the render-path proofs: frames compared,
-/// never predicted). The filter's hover passes through (the hover
-/// pins render the cyan teeth through the same door).
-fn rows_of(
+/// never predicted) and the buffer kept beside them (the face
+/// proofs read the cells' styles through the same door). The
+/// filter's hover passes through (the hover pins render the bold
+/// cyan through it).
+fn page_of(
     page: &mut LogPage,
     terminal: &mut Terminal<TestBackend>,
     filter_hover: Option<usize>,
-) -> Vec<String> {
+) -> (Vec<String>, ratatui::buffer::Buffer) {
     let frame = terminal
         .draw(|frame| {
             let area = frame.area();
@@ -38,13 +40,23 @@ fn rows_of(
         })
         .expect("the page renders");
     let screen = frame.buffer;
-    (0..screen.area.height)
+    let rows = (0..screen.area.height)
         .map(|y| {
             (0..screen.area.width)
                 .map(|x| screen[(x, y)].symbol())
                 .collect::<String>()
         })
-        .collect()
+        .collect();
+    (rows, screen.clone())
+}
+
+/// The rows alone — the text proofs' door.
+fn rows_of(
+    page: &mut LogPage,
+    terminal: &mut Terminal<TestBackend>,
+    filter_hover: Option<usize>,
+) -> Vec<String> {
+    page_of(page, terminal, filter_hover).0
 }
 
 /// THE END-ANCHOR PIN (the diary's law, moved): a detached
@@ -422,8 +434,8 @@ fn the_wheel_climbs_on_up_and_returns_on_down() {
 /// page unfiltered, exactly 145's face), each label wearing its
 /// severity's own voice — Debug dim, Info the plain foreground,
 /// Warning the transit yellow, Error the alarm red — and the
-/// walked box speaking its seat with the menu cursor's own
-/// idiom (the yellow `>`).
+/// walked box speaking its seat as an UNDERLINE on the label's
+/// own cells (no characters move for the seat).
 #[test]
 fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
     let mut page = LogPage::new(RingTee::new(8));
@@ -448,29 +460,23 @@ fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
         .collect();
 
     assert!(
-        row.starts_with("> [x] Debug <  [x] Info  [x] Warning  [x] Error"),
-        "the strip boots all-checked in the user's order, the walked box hugged: {row:?}"
+        row.starts_with("[x] Debug  [x] Info  [x] Warning  [x] Error"),
+        "the strip boots all-checked in the user's order, no characters moved: {row:?}"
     );
-    assert_eq!(
-        screen[(0, 0)].style().fg,
-        Some(theme::caret()),
-        "the opening tooth is the yellow `>`"
-    );
-    let close_at = row.find(" <  [x] Info").expect("the closing tooth") + 1;
-    assert_eq!(
-        screen[(close_at as u16, 0)].style().fg,
-        Some(theme::caret()),
-        "the closing tooth hugs in the same yellow"
-    );
-
-    let dim_at = row.find("[x] Debug").expect("Debug's box");
-    let dim = row[..dim_at].chars().count() as u16;
+    let debug_at = row.find("[x] Debug").expect("Debug's box") as u16;
     assert!(
-        screen[(dim, 0)]
+        screen[(debug_at, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the walked box underlined"
+    );
+    assert!(
+        screen[(debug_at, 0)]
             .style()
             .add_modifier
             .contains(Modifier::DIM),
-        "Debug's label recedes dim"
+        "Debug's label recedes dim under its underline"
     );
 
     let info_at = row.find("[x] Info").expect("Info's box");
@@ -479,6 +485,13 @@ fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
         screen[(info, 0)].style().fg,
         Some(Color::Reset),
         "Info speaks the plain foreground (the terminal's own)"
+    );
+    assert!(
+        !screen[(info, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the unwalked box stands plain"
     );
     assert!(
         !screen[(info, 0)]
@@ -508,8 +521,7 @@ fn the_filter_boots_checked_and_the_boxes_wear_their_severity_voices() {
 /// THE WALK CIRCLES THE BOXES: the arrows wrap both ends (the
 /// dialog walk's law) and space flips the walked box alone —
 /// the walk and the toggle never touching the scroll seat, and
-/// the strip's mark riding the walked box (the menu cursor's own
-/// idiom).
+/// the strip's underline riding the walked box whole.
 #[test]
 fn the_walk_circles_the_boxes_and_space_flips_the_walked_one() {
     let mut page = LogPage::new(RingTee::new(8));
@@ -527,27 +539,40 @@ fn the_walk_circles_the_boxes_and_space_flips_the_walked_one() {
     page.key(crossterm::event::KeyCode::Right);
     assert_eq!(page.cursor(), INFO_BOX);
 
-    // THE MARK RIDES THE WALKED BOX: seated on Info, the strip
-    // hugs it — `> [x] Info <` — and the older teeth release; walked
-    // on to Error, the hug moves whole.
+    // THE SEAT RIDES THE WALKED BOX: seated on Info, its label
+    // carries the underline — the cells never moving — and the
+    // older underline releases; walked on to Error, the seat moves
+    // whole.
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
-    let seated = rows_of(&mut page, &mut terminal, None);
+    let (seated, screen) = page_of(&mut page, &mut terminal, None);
+    let info_cell = seated[0].find("[x] Info").expect("Info's box") as u16;
     assert!(
-        seated[0].starts_with("[x] Debug  > [x] Info <"),
-        "the teeth hug the walked box: {:?}",
+        screen[(info_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the underline rides the walked box: {:?}",
         seated[0]
     );
     page.key(crossterm::event::KeyCode::Right);
     page.key(crossterm::event::KeyCode::Right);
-    let far = rows_of(&mut page, &mut terminal, None);
+    let (far, far_screen) = page_of(&mut page, &mut terminal, None);
+    let error_cell = far[0].find("[x] Error").expect("Error's box") as u16;
+    let info_cell = far[0].find("[x] Info").expect("Info's box") as u16;
     assert!(
-        far[0].contains("> [x] Error <"),
-        "the hug rides beside the walked box: {:?}",
+        far_screen[(error_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the seat rides beside the walked box: {:?}",
         far[0]
     );
     assert!(
-        !far[0].contains("> [x] Info <"),
-        "the older slot released: {:?}",
+        !far_screen[(info_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the older seat released: {:?}",
         far[0]
     );
 
@@ -566,76 +591,74 @@ fn the_walk_circles_the_boxes_and_space_flips_the_walked_one() {
     );
 }
 
-/// THE HOVER'S TEETH: the pointer's box speaks the working cyan —
-/// an unwalked box's hug appears for the hover (the teeth wait out
-/// of view until the hover calls them, the dialogs' law), and on
-/// coincide the cyan wins over the walk's yellow.
+/// THE HOVER'S SIGHT: the pointer's box goes BOLD in the working
+/// cyan — an unwalked box's bold waits out of view until the hover
+/// calls it (the dialogs' law) — and on coincide the hover's
+/// voices ride beside the walked box's underline.
 #[test]
-fn the_hover_hugs_the_pointed_box_in_cyan_and_wins_the_coincide() {
+fn the_hover_bolds_the_pointed_box_in_cyan_and_rides_the_coincide() {
     let mut page = LogPage::new(RingTee::new(8));
     let mut terminal = Terminal::new(TestBackend::new(80, 24)).expect("the test terminal");
 
-    // The pointer on Info — unwalked: its hug appears in the cyan,
-    // the walked Debug keeps the yellow.
-    let frame = terminal
-        .draw(|frame| {
-            let area = frame.area();
-            page.render(
-                frame.buffer_mut(),
-                area,
-                None,
-                Some(INFO_BOX),
-                false,
-                &mut Vec::new(),
-                &mut Vec::new(),
-            );
-        })
-        .expect("the page renders");
-    let screen = &frame.buffer;
-    let row: String = (0..screen.area.width)
-        .map(|x| screen[(x, 0)].symbol())
-        .collect();
-    assert!(
-        row.contains("> [x] Info <"),
-        "the hover calls the unwalked box's teeth: {row:?}"
-    );
-    let cyan_at = row.find("> [x] Info <").expect("the cyan hug") as u16;
+    // The pointer on Info — unwalked: its label bolds in the cyan,
+    // the walked Debug keeps its underline and its own voice.
+    let (rows, screen) = page_of(&mut page, &mut terminal, Some(INFO_BOX));
+    let info_cell = rows[0].find("[x] Info").expect("Info's box") as u16;
+    let debug_cell = rows[0].find("[x] Debug").expect("Debug's box") as u16;
     assert_eq!(
-        screen[(cyan_at, 0)].style().fg,
+        screen[(info_cell, 0)].style().fg,
         Some(theme::working()),
-        "the hover's teeth speak the working cyan"
+        "the hover's box speaks the working cyan"
     );
-    let yellow_at = row.find("> [x] Debug <").expect("the yellow hug") as u16;
-    assert_eq!(
-        screen[(yellow_at, 0)].style().fg,
-        Some(theme::caret()),
-        "the walked box keeps the caret yellow"
+    assert!(
+        screen[(info_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::BOLD),
+        "the hover's box bolds"
+    );
+    assert!(
+        !screen[(info_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the hover never seats the walk: {:?}",
+        rows[0]
+    );
+    assert_ne!(
+        screen[(debug_cell, 0)].style().fg,
+        Some(theme::working()),
+        "the walked box keeps its own voice"
+    );
+    assert!(
+        !screen[(debug_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::BOLD),
+        "the unwalked hover never bolds the walk"
+    );
+    assert!(
+        screen[(debug_cell, 0)]
+            .style()
+            .add_modifier
+            .contains(Modifier::UNDERLINED),
+        "the walk's underline stays"
     );
 
-    // THE COINCIDE: the pointer on the walked box — the cyan wins.
-    let frame = terminal
-        .draw(|frame| {
-            let area = frame.area();
-            page.render(
-                frame.buffer_mut(),
-                area,
-                None,
-                Some(DEBUG_BOX),
-                false,
-                &mut Vec::new(),
-                &mut Vec::new(),
-            );
-        })
-        .expect("the page renders");
-    let screen = &frame.buffer;
-    let row: String = (0..screen.area.width)
-        .map(|x| screen[(x, 0)].symbol())
-        .collect();
-    let at = row.find("> [x] Debug <").expect("the coincident hug") as u16;
+    // THE COINCIDE: the pointer on the walked box — the bold cyan
+    // rides beside the underline.
+    let (rows, screen) = page_of(&mut page, &mut terminal, Some(DEBUG_BOX));
+    let at = rows[0].find("[x] Debug").expect("the coincident box") as u16;
     assert_eq!(
         screen[(at, 0)].style().fg,
         Some(theme::working()),
-        "cyan wins on coincide: {row:?}"
+        "the hover's cyan wins the face on coincide: {:?}",
+        rows[0]
+    );
+    let style = screen[(at, 0)].style().add_modifier;
+    assert!(
+        style.contains(Modifier::BOLD) && style.contains(Modifier::UNDERLINED),
+        "the bold and the underline ride together"
     );
 }
 
@@ -845,6 +868,6 @@ fn the_harvested_rects_cover_the_painted_cells() {
             && row < info.0.y + info.0.height
     };
     assert!(covers(16, 0), "the pointer's cell sits inside: {:?}", info);
-    assert!(covers(15, 0) && covers(22, 0), "the whole group routes");
-    assert!(!covers(14, 0), "the gap is not Info's");
+    assert!(covers(11, 0) && covers(18, 0), "the whole group routes");
+    assert!(!covers(10, 0), "the gap is not Info's");
 }

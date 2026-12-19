@@ -1,6 +1,6 @@
 //! The log filter's mouse — the boxes' hover and click. The hover is
-//! pure sight (the hugging teeth speak the working cyan at the
-//! render; here the session field's law); the click IS the space on
+//! pure sight (the bold cyan speaks at the render; here the session
+//! field's law); the click IS the space on
 //! the box it chose — the cursor walks there and the box flips, the
 //! scroll seat untouched. Both arms route through the render-written
 //! rects (the strip_hits law), so the tests seed them by hand — the
@@ -99,7 +99,7 @@ fn the_click_walks_to_the_box_and_flips_it() {
 }
 
 /// THE HOVER IS PURE SIGHT: motion onto a box seats the filter's
-/// hover at its index (the render speaks the cyan teeth there) and
+/// hover at its index (the render speaks the bold cyan there) and
 /// motion off the boxes clears it; the click's laws are the arm
 /// above's — the hover itself seats nothing and flips nothing.
 #[test]
