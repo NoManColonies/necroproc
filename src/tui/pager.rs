@@ -1,7 +1,9 @@
-//! The pager: the two landing pages' slide — the one animation the
-//! screen switch earns. The pages sit on one axis (dashboard at 0,
-//! monitor at 1); the transition is ONE offset easing toward its
-//! target, the camera panning from the outgoing page to the incoming
+//! The pager: the landing pages' slide — the one animation the
+//! screen switch earns. The pages' order on the axis (dashboard,
+//! monitor, log) speaks the flight's direction alone; the flight's
+//! band is the two pages ADJACENT — the transition is ONE offset
+//! easing toward its target, the camera panning exactly one width
+//! from the outgoing page to the incoming
 //! one while both render live beneath it (the drivers persist — the
 //! rows keep tracking the hub through the flight). tachyonfx drives
 //! the offset (its easing on the elapsed fraction — a pager the
@@ -75,7 +77,9 @@ pub(crate) struct Pager {
 }
 
 /// A page's seat on the axis: the dashboard home, the monitor one
-/// step right, the log two.
+/// step right, the log two — the seats' ORDER names the flight's
+/// direction alone; the pan itself is one band (see
+/// [`Pager::offsets`]).
 fn pos(tab: Tab) -> f32 {
     match tab {
         Tab::Dashboard => 0.0,
@@ -110,8 +114,12 @@ impl Pager {
     /// THE RE-SWITCH: the target flips, the clock mirrors — the new
     /// elapsed is the old one's complement, and the symmetric easing
     /// lands the new offset exactly on the rendered position (the
-    /// camera never jumps). A flip to the flight's own target is a
-    /// no-op (the gesture that opened the slide pressed again).
+    /// camera never jumps). The one-band flights make this general:
+    /// ANY target's flight composes at the flip instant exactly the
+    /// rendered glass swapped whole — the incoming page departing
+    /// from its painted columns — not just the pair's own reversal.
+    /// A flip to the flight's own target is a no-op (the gesture
+    /// that opened the slide pressed again).
     pub(crate) fn flip(&mut self, to: Tab, now: Instant) {
         if to == self.to {
             return;
@@ -141,27 +149,31 @@ impl Pager {
     }
 
     /// The two pages' x offsets at progress `p`, on a content band
-    /// `width` wide. The camera pans from the outgoing page's seat to
-    /// the incoming one's; each page's offset is its seat minus the
-    /// camera — the dashboard exits LEFT and the monitor slides in
-    /// from the right on the trip out, the mirror on the trip home.
-    /// The camera rounds ONCE, both offsets deriving from the one
-    /// integer — the two slices always tile the band, no gap — and
-    /// SITS AT THE INCOMING SEAT within [`OUTCOME_BAND`] of it: the
-    /// flight's last frames compose the outcome whole (both blits
-    /// then paint the incoming page alone — the outgoing offset is a
-    /// full width offscreen, every cell clipped).
+    /// `width` wide. THE FLIGHT'S BAND IS THE TWO PAGES ADJACENT:
+    /// the camera pans exactly ONE width, the axis' seat order
+    /// naming the direction (the dashboard exits LEFT and the page
+    /// ahead slides in from the right on a trip out, the mirror on
+    /// a trip home) — a two-stop jump never walks the middle page's
+    /// seat, the blank band the absolute seats would open mid-flight
+    /// being the artifact this shape kills. The camera rounds ONCE,
+    /// both offsets deriving from the one integer — the two slices
+    /// always tile the band, no gap (the offsets exactly one width
+    /// apart, every frame) — and SITS AT THE INCOMING SEAT within
+    /// [`OUTCOME_BAND`] of it: the flight's last frames compose the
+    /// outcome whole (both blits then paint the incoming page alone
+    /// — the outgoing offset is a full width offscreen, every cell
+    /// clipped).
     pub(crate) fn offsets(&self, p: f32, width: u16) -> (i32, i32) {
-        let w = width as f32;
-        let from_seat = (pos(self.from) * w) as i32;
-        let to_seat = (pos(self.to) * w) as i32;
-        let raw = ((pos(self.from) + (pos(self.to) - pos(self.from)) * p) * w).round() as i32;
+        let w = width as i32;
+        let step = if pos(self.from) < pos(self.to) { w } else { -w };
+        let to_seat = step;
+        let raw = (step as f32 * p).round() as i32;
         let camera = if (raw - to_seat).abs() <= OUTCOME_BAND {
             to_seat
         } else {
             raw
         };
-        (from_seat - camera, to_seat - camera)
+        (-camera, to_seat - camera)
     }
 }
 
@@ -237,6 +249,56 @@ mod tests {
         assert_eq!(from_x, 20, "the monitor exits right");
         assert_eq!(to_x, -20, "the dashboard enters from the left");
         assert_eq!(pager.offsets(1.0, 40), (40, 0), "the landing edges");
+    }
+
+    /// THE LONG JUMP: dashboard -> log skips the monitor's seat, and
+    /// the flight never walks it — the two pages fly ADJACENT, their
+    /// offsets exactly one width apart on every frame (the slices
+    /// tile the band; the blank middle band the absolute seats
+    /// opened mid-flight is the artifact this kills). The direction
+    /// still the ring's: forward exits left, the mirror home.
+    #[test]
+    fn the_long_jump_flies_the_two_pages_adjacent() {
+        let away = Pager::arm(Tab::Dashboard, Tab::Logs, t0());
+        assert_eq!(away.offsets(0.0, 40), (0, 40), "the birth");
+        let (from_x, to_x) = away.offsets(0.5, 40);
+        assert_eq!(from_x, -20, "the dashboard exits left");
+        assert_eq!(to_x, 20, "the log enters from the right");
+        assert_eq!(to_x - from_x, 40, "adjacent every frame — no middle seat");
+        assert_eq!(away.offsets(1.0, 40), (-40, 0), "the landing");
+
+        // The mirror home: the log exits right, the dashboard
+        // slides in from the left — one band, never two.
+        let home = Pager::arm(Tab::Logs, Tab::Dashboard, t0());
+        assert_eq!(home.offsets(0.0, 40), (0, -40), "the birth");
+        let (from_x, to_x) = home.offsets(0.5, 40);
+        assert_eq!(from_x, 20, "the log exits right");
+        assert_eq!(to_x, -20, "the dashboard enters from the left");
+        assert_eq!(from_x - to_x, 40, "adjacent every frame — no middle seat");
+        assert_eq!(home.offsets(1.0, 40), (40, 0), "the landing");
+    }
+
+    /// THE FLIP'S GENERALITY: a flip to the flight's THIRD page —
+    /// dashboard -> log midway, the monitor named — mirrors the
+    /// clock into a flight whose composition is the rendered glass
+    /// swapped whole: the log departing from its exact painted
+    /// columns, the monitor arriving where the dashboard showed.
+    /// The one-band flights are what make ANY target continuous,
+    /// not just the pair's own reversal.
+    #[test]
+    fn the_flip_to_a_third_page_continues_from_the_rendered_glass() {
+        let start = t0();
+        let mut pager = Pager::arm(Tab::Dashboard, Tab::Logs, start);
+        let half = start + Duration::from_millis(120);
+        let (from_x, to_x) = pager.offsets(0.5, 40);
+        assert_eq!((from_x, to_x), (-20, 20), "the flight is halfway");
+
+        pager.flip(Tab::Monitor, half);
+        assert_eq!(pager.from(), Tab::Logs, "the log now departs");
+        assert_eq!(pager.to(), Tab::Monitor, "the monitor now arrives");
+        let (from_x, to_x) = pager.offsets(pager.progress(half), 40);
+        assert_eq!(from_x, 20, "the log departs from its painted columns");
+        assert_eq!(to_x, -20, "the monitor arrives where the dashboard showed");
     }
 
     /// THE CLOCK: the eased progress rides the real elapsed — rest at

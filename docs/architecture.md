@@ -491,13 +491,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   the monitor's chosen at Enter time), the config gate's own glass
   answering through the gate), `pager.rs`
   the page axis' slide: the screen switch's flight — one offset
-  easing (tachyonfx's smooth step) from the outgoing page's seat to
-  the incoming one's, the camera rounding once so the two pages'
-  slices tile the band and sitting at the incoming seat within the
-  landing band — the flight's last frames compose the outcome whole,
-  no departing cell lingering at the glass's edge where the easing's
-  tail would park it (the dashboard at the axis' home, the monitor a
-  step right, the log two; the commute mirrored); the re-switch flips the
+  easing (tachyonfx's smooth step), the flight's band the two pages
+  ADJACENT (the axis' order speaking the direction alone — the pan
+  one width, a long jump never walking the middle page's empty
+  seat), the camera rounding once so the two pages' slices tile the
+  band and sitting at the incoming seat within the landing band —
+  the flight's last frames compose the outcome whole, no departing
+  cell lingering at the glass's edge where the easing's tail would
+  park it (the commute mirrored, any flip target continuing from
+  the rendered glass); the re-switch flips the
   target and mirrors the clock (the symmetric easing landing the
   offset exactly where it stands), the arrival re-syncs the incoming
   driver, and the render composes both pages LIVE beneath the
