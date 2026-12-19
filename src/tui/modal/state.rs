@@ -41,10 +41,10 @@ impl Kind {
             // [`dispatch_modal`]'s own arm too (the caret's name —
             // not a payload).
             Self::Confirm { .. } | Self::Categories { .. } | Self::Themes { .. } => None,
-            // The diary is not a chooser; neither is the progress
+            // Neither is the progress
             // dialog, the operation summary, or the keybind catalog —
             // the catalog's rows are words, not verbs.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => None,
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => None,
         }
     }
 
@@ -79,24 +79,16 @@ impl Kind {
         matches!(self, Self::Categories { .. })
     }
 
-    /// The log modal's own toggle test — `L` closes only the log
-    /// modal, and the chooser keys (arrows, Enter, `space`, `Tab`)
-    /// no-op while it is up: the diary is not a chooser.
-    pub(in crate::tui) fn is_logs(&self) -> bool {
-        matches!(self, Self::Logs(_))
-    }
-
     /// The footer's truth under THIS modal — the leg the footer
     /// speaks while the kind owns the keyboard: the toggleable kinds
     /// keep their own closing key (`tab procs`, `space presets`,
-    /// `D debug`, `? hint`), the non-toggleable (the verb menu, the
+    /// `? hint`), the non-toggleable (the verb menu, the
     /// progress dialog, the confirm glass) speak none — the footer
     /// blanks while they are up, advertising only what still answers.
     pub(in crate::tui) fn toggle_leg(&self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Processes { .. } => Some(("tab", "procs")),
             Self::Presets { .. } => Some(("space", "presets")),
-            Self::Logs(_) => Some(("D", "debug")),
             Self::Hints { .. } => Some(("?", "hint")),
             Self::Themes { .. } => Some(("t", "theme")),
             Self::Menu { .. }
@@ -159,13 +151,6 @@ impl Kind {
     /// `j`/`k` aliases step its scroll seat.
     pub(in crate::tui) fn is_scrollable_body(&self) -> bool {
         self.is_hints() || self.is_progress() || self.is_operations()
-    }
-
-    /// Whether this modal scrolls a body with arrows and mouse wheel
-    /// (no chooser cursor): the debug log diary plus the top-anchored
-    /// scrollable bodies (`Hints`, `Progress`, `Operations`).
-    pub(in crate::tui) fn is_scrollable(&self) -> bool {
-        self.is_logs() || self.is_scrollable_body()
     }
 
     /// The verb menu's own test: j/k and the number jumps answer only
@@ -294,11 +279,9 @@ impl Kind {
             // hop.
             Self::Themes { .. } => return false,
             // The confirm's two rows always fit — no view, no hop.
-            Self::Confirm { .. }
-            | Self::Logs(_)
-            | Self::Progress(_)
-            | Self::Operations(_)
-            | Self::Hints { .. } => return false,
+            Self::Confirm { .. } | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
+                return false;
+            }
         };
         let Some(seeded) = window else {
             return false;
@@ -389,7 +372,7 @@ impl Kind {
             // dialog, the operation summary, or the keybind catalog —
             // the arrows are swallowed on all of them (the catalog's
             // arrows work its scroll seat, a separate route).
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
         // THE KEYS DRAG THE VIEW: the window parks on the walked
         // cursor (in view always — the hop answered any drift).
@@ -451,7 +434,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = (*cursor + 1) % 2;
             }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
         // THE KEYS DRAG THE VIEW: the window parks on the walked
         // cursor (in view always — the hop answered any drift).
@@ -528,7 +511,7 @@ impl Kind {
             Self::Confirm { .. } | Self::Themes { .. } => {}
             // The scrollable bodies never arrive (the wheel arm
             // answers them first); the arm stays total regardless.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
@@ -598,7 +581,6 @@ impl Kind {
             // The confirm's two rows always fit — no window to drag.
             Self::Confirm { .. }
             | Self::Themes { .. }
-            | Self::Logs(_)
             | Self::Progress(_)
             | Self::Operations(_)
             | Self::Hints { .. } => {}
@@ -641,7 +623,6 @@ impl Kind {
             | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => glass.as_ref(),
-            Self::Logs(diary) => diary.glass.as_ref(),
             Self::Progress(dialog) => dialog.glass.as_ref(),
             Self::Operations(summary) => summary.glass.as_ref(),
         }
@@ -661,7 +642,6 @@ impl Kind {
             | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => Some(glass),
-            Self::Logs(diary) => Some(&mut diary.glass),
             Self::Progress(dialog) => Some(&mut dialog.glass),
             Self::Operations(summary) => Some(&mut summary.glass),
         }
@@ -746,7 +726,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => (2, *cursor, &None),
             // The catalog's rows are words, not verbs: no row answers
             // a click — the glass is click-inert but its corner.
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
                 return None;
             }
         };
@@ -810,7 +790,7 @@ impl Kind {
             Self::Confirm { cursor, .. } => {
                 *cursor = index;
             }
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
         // NO SETTLE HERE: the click's seat is the mouse's — the mouse
         // never drags the view to the cursor (the wheel moves the
@@ -820,7 +800,7 @@ impl Kind {
 
     /// The hover's seat — the mouse's `Moved` pick ([`Self::chooser_row`]'s
     /// own hit-test, so the row clicks' index law rides along). The
-    /// choosers only: the diary and the progress dialog have no rows
+    /// choosers only: the progress dialog has no rows
     /// to hover, their seat a no-op. Pure sight — the caller never
     /// lets it seat the cursor or dispatch a verb.
     pub(in crate::tui) fn set_hover(&mut self, hover: Option<usize>) {
@@ -831,18 +811,16 @@ impl Kind {
             | Self::Categories { hover: seat, .. }
             | Self::Themes { hover: seat, .. }
             | Self::Confirm { hover: seat, .. } => *seat = hover,
-            Self::Logs(_) | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
+            Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }
     }
 
-    /// Scroll the viewport UP by `rows` lines: the bottom-anchored
-    /// diary climbs into older lines (`offset += rows`); the
+    /// Scroll the viewport UP by `rows` lines: the
     /// top-anchored bodies (keybind catalog, progress dialog,
     /// operation summary) step back toward their first row
     /// (`scroll -= rows`, floored at 0).
     pub(in crate::tui) fn scroll_up(&mut self, rows: usize) {
         match self {
-            Self::Logs(diary) => diary.offset += rows,
             Self::Hints { scroll, .. } => *scroll = scroll.saturating_sub(rows),
             Self::Progress(dialog) => dialog.scroll = dialog.scroll.saturating_sub(rows),
             Self::Operations(summary) => summary.scroll = summary.scroll.saturating_sub(rows),
@@ -850,49 +828,16 @@ impl Kind {
         }
     }
 
-    /// Scroll the viewport DOWN by `rows` lines: the bottom-anchored
-    /// diary returns toward the live tail (`offset -= rows`, floored
-    /// at 0); the top-anchored bodies (keybind catalog, progress
+    /// Scroll the viewport DOWN by `rows` lines: the top-anchored
+    /// bodies (keybind catalog, progress
     /// dialog, operation summary) step toward later rows
     /// (`scroll += rows`, clamped at render to the deepest window).
     pub(in crate::tui) fn scroll_down(&mut self, rows: usize) {
         match self {
-            Self::Logs(diary) => diary.offset = diary.offset.saturating_sub(rows),
             Self::Hints { scroll, .. } => *scroll = scroll.saturating_add(rows),
             Self::Progress(dialog) => dialog.scroll = dialog.scroll.saturating_add(rows),
             Self::Operations(summary) => summary.scroll = summary.scroll.saturating_add(rows),
             _ => {}
-        }
-    }
-
-    /// One page toward the older lines: a glassful of rows — the last
-    /// settled view height. The open frame settles before any key can
-    /// arrive (the opening `d` draws at the loop's foot), so the
-    /// remembered view is always the glass the operator is looking
-    /// at; the `max` only keeps a degenerate zero-row glass from
-    /// paging in no-ops.
-    pub(in crate::tui) fn page_up(&mut self) {
-        let page = match self {
-            Self::Logs(diary) => diary.view.max(1),
-            _ => return,
-        };
-        self.scroll_up(page);
-    }
-
-    /// One page toward the newer lines — toward the live edge.
-    pub(in crate::tui) fn page_down(&mut self) {
-        let page = match self {
-            Self::Logs(diary) => diary.view.max(1),
-            _ => return,
-        };
-        self.scroll_down(page);
-    }
-
-    /// `G`/End: release the seat. The offset returns to 0 and the
-    /// tail follows again — the detach's undo, whatever the distance.
-    pub(in crate::tui) fn diary_live(&mut self) {
-        if let Self::Logs(diary) = self {
-            diary.offset = 0;
         }
     }
 }

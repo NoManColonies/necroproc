@@ -1,11 +1,8 @@
-use std::io::Write as _;
-
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::text::Line;
-use tracing_subscriber::fmt::MakeWriter as _;
 
 use super::ConfirmAction;
 use super::Kind;
@@ -16,11 +13,9 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::tui::driver::Tab;
-use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 mod catalog;
-mod diary;
 mod field;
 mod render;
 mod rows;
@@ -69,10 +64,8 @@ fn name(line: &Line<'_>) -> String {
         .collect()
 }
 
-/// A whole-screen read of a TestBackend frame: one string per row,
-/// the loop the diary units compare their frames with. The title
-/// row and the glass interior are asserted separately there — the
-/// title MOVES with the seat, the interior is where the law holds.
+/// A whole-screen read of a TestBackend frame: one string per row —
+/// the loop the glass units compare their frames with.
 fn rows_of(kind: &mut Kind, terminal: &mut Terminal<TestBackend>) -> Vec<String> {
     rows_of_in(kind, &[], terminal)
 }
@@ -854,23 +847,6 @@ fn a_one_row_modal_wraps_in_place() {
         panic!("the dropdown is the Processes kind");
     };
     assert_eq!(cursor.as_str(), "api");
-}
-
-/// The log modal's kind facts: its OWN toggle target (`d`), and
-/// no chooser — no cursor for Enter, no dropdown/picker identity
-/// for the other toggle keys; the cursor methods stay defensive
-/// no-ops on a cursorless kind.
-#[test]
-fn the_log_modal_is_a_kind_without_a_cursor() {
-    let kind = Kind::logs(RingTee::new(8));
-    assert!(kind.is_logs());
-    assert!(!kind.is_processes());
-    assert!(!kind.is_presets());
-    assert!(kind.selected(&[]).is_none());
-    // The carousel arms must no-op, not panic, on a cursorless kind.
-    let mut kind = kind;
-    kind.up(&[]);
-    kind.down(&[]);
 }
 
 /// THE DROPDOWN'S LIVE LAW, part one: the same summaries render

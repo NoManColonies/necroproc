@@ -957,8 +957,8 @@ the global batch rite — only on the corpses; a walk in motion sees the
 view alone). `j`/`k` and the arrows walk the menu, `1`–`9` jump to a
 row, `Enter` dispatches, `Esc` closes. The menu's verbs fire
 **quietly** — no progress dialog rides them: the tree above is the
-progress view (its in-flight rows throbbing the walk), the diary
-(`L`) carries the stages, and a refusal still speaks the footer
+progress view (its in-flight rows throbbing the walk), the log page
+(`3`) carries the stages, and a refusal still speaks the footer
 note. `view output` is the one verb that opens a surface — the pane
 itself.
 
@@ -1020,7 +1020,7 @@ searched set, in search mode too (the arrows' own route), and the
 confirm glass is immune — no window to scroll, its notch swallowed
 and inert, the seat never budged off `cancel`. And the close is a
 **global rule**: a
-press outside ANY modal's glass — chooser, diary, progress dialog —
+press outside ANY modal's glass — chooser, progress dialog —
 dismisses it, the click consumed (Esc's mouse twin; the walk dialog
 closes aborting nothing). The dim is the rule's visual half: while a
 dialog floats, every cell outside its glass recedes to the theme's
@@ -1035,9 +1035,9 @@ menu up over an in-flight tree still throbs, dimmed.
 target and a hover surface — the footers, the table rule's
 `↑/↓ select · enter menu`, the pane rule's verbs, the sidebar's
 floating verb row, every chooser
-glass's corner, the diary's. A click on a leg fires that keybind
-through the **real dispatch** (a click on `L logs` opens the diary,
-the dashboard focus leg's `→` cell flips the focus, `r restart` meets
+glass's corner, the log page's rule. A click on a leg fires that
+keybind through the **real dispatch** (a click on `t theme` opens the
+selector, the dashboard focus leg's `→` cell flips the focus, `r restart` meets
 its confirm glass — every law riding free); a **grouped leg** splits
 per key (`↑/↓ select` clicks `↑` and `↓` separately, `tab/←/→ focus`
 clicks each of its three keys — the slashes and the
@@ -1085,7 +1085,7 @@ monitor's chosen-pane keys stay unadvertised there.
 THE FOOTER TELLS THE TRUTH UNDER A MODAL: while a modal owns the
 keyboard, the row advertises only what still answers — a toggleable
 modal keeps its own closing key's leg (the dropdown `tab procs`, the
-picker `space presets`, the diary `L logs`), a non-toggleable one
+picker `space presets`, the catalog `? hint`), a non-toggleable one
 (the verb menu, the category dialog, the progress dialog, the
 confirm glass) blanks the
 row whole, and the in-panel hints hide by the same law — the table
@@ -1099,9 +1099,9 @@ Every hint on every surface renders the same template: `<key>
 the verb menu, the confirm glass) names its own map at its bottom border's right corner:
 `↑/↓ select · enter select · esc close`, the category dialog its own
 three (`p pin · P unpin · esc close` — the dialog's dispatch is its
-own keys, Enter plays no part), and the log modal names its
-own two (`↑/↓ scroll · esc close` — the wheel and the `L` toggle stay
-unadvertised, the footer already speaks the toggle).
+own keys, Enter plays no part), and the log page's widget rule names
+its own two (`↑/↓ scroll · G tail` — the wheel and the motions stay
+unadvertised, the silence is theirs).
 
 Each dashboard half scrolls independently: the wheel scrolls the
 surface under the cursor (the sidebar's rect routed first) — SEATED
@@ -1135,8 +1135,8 @@ leaves backspaces away exactly as the dashboard's tree speaks it
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own
-table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `L` the diary,
-`R` the revive and `a`/`d` the config verbs (dispatching on the
+table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `R` the revive
+and `a`/`d` the config verbs (dispatching on the
 press, no confirm glass — the batch rite walks
 quietly — the
 tree IS the progress view); everything else is swallowed — no pages,
@@ -1196,14 +1196,14 @@ else is swallowed.
 | `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
 | `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
-| `L` | logging modal — the daemon's tracing diary |
+| `3` / `H` / `L` | the pages: `3` lands the log page (the client's own ring — the world's third stop), `H`/`L` cycle all three wrapping both ends |
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row raises the goodbye page — the whole frame the lockdown glass (every key and mouse event dead, ctrl-c alone keeping its reflex), the throbber leading the walked sentence in the title, the tree's body draining as the daemon lays the world to rest; the reply's arrival breaks the window through the farewell frame and the finish line prints on the ordinary terminal (`daemon shut down` — or the released count), the daemon process dead beneath; a failed goodbye lifts the page, the footer speaking the refusal |
-| `↑/↓` in the diary | scroll a row at a time; `PgUp`/`PgDn` a glassful; `G`/`End` release back to the live tail |
+| `↑/↓` on the log page | scroll a row at a time; `PgUp`/`PgDn` a bodyful; `G`/`End` snap home to the live tail — the seat end-anchored, new lines landing below a detached window never pushing it; the wheel rides too |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
 | `z` | freeze the live pane to inspect its history (any key re-enters; monitor — the dashboard holds no freeze, the key answers nothing there) |
-| `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in both page footers' budget: a constrained row drops every other leg ahead of it). Both full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
+| `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in every page footer's budget: a constrained row drops every other leg ahead of it). All three full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
 | wheel | scroll the chosen pane's history (monitor), or the surface under the cursor (dashboard — seated or not, one law: the offset steps, the seat/focus untouched, the hover re-hit-tested at the wheel's own cell, the keys own the cursor); an open chooser's glass takes it whole (its stored window steps three a notch, clamped at both ends, the cursor holding, the hover following — the confirm glass immune, no window to scroll) |
 | left click / right click on a dashboard row | seat the cursor on the clicked row / seat it and open its verb menu (the tree is click-inert) |
 | click on a chooser's row | that row's choice — the dropdown's pane switch, the picker's pin, the menu's verb; the category dialog is the one seating-only chooser (its verbs are its own keys — the click seats the cursor, the glass stays) |

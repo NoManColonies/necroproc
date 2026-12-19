@@ -14,8 +14,6 @@ use crossterm::event::KeyModifiers;
 use crossterm::event::MouseEvent;
 use crossterm::event::MouseEventKind;
 
-use crate::util::logging::RingTee;
-
 use super::driver::DashboardDriver;
 use super::driver::Half;
 use super::driver::MonitorDriver;
@@ -43,7 +41,6 @@ pub(super) fn handle_mouse(
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
-    tee: &RingTee,
 ) -> Flow {
     // THE GOODBYE PAGE'S LOCKDOWN: every mouse event dead while the
     // page stands — no wheel, no hover, no click routes anywhere.
@@ -52,11 +49,11 @@ pub(super) fn handle_mouse(
     }
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
-            // The scrollable bodies (diary, keybind catalog, progress
+            // The scrollable bodies (keybind catalog, progress
             // dialog, operation summary): the wheel rides their scroll
             // seat (unadvertised surplus — the corner speaks the arrows
             // alone).
-            Some(kind) if kind.is_scrollable() => {
+            Some(kind) if kind.is_scrollable_body() => {
                 if lines > 0 {
                     kind.scroll_up(lines as usize);
                 } else {
@@ -83,6 +80,11 @@ pub(super) fn handle_mouse(
             }
             // The monitor's pane: the wheel is its scrollback seat.
             _ if state.active == Tab::Monitor => monitor.scroll_chosen(lines),
+            // THE LOG PAGE: the seat scrolls from the bottom and
+            // keeps the raw sign — wheel-up climbs toward the older
+            // lines, wheel-down returns (the pane's own law; the page
+            // has no cursor for the wheel to leave alone).
+            _ if state.active == Tab::Logs => state.logs.wheel(lines),
             // The dashboard's halves: the surface UNDER THE CURSOR —
             // focus plays no part in the routing (the wheel is a
             // pointing gesture). The wheel's sign flips here: the
@@ -313,7 +315,6 @@ pub(super) fn handle_mouse(
             monitor,
             monitor_driver,
             dashboard_driver,
-            tee,
         );
     }
     // THE TAB STRIP'S CLICKS: a press inside a label's rect selects
@@ -342,7 +343,6 @@ pub(super) fn handle_mouse(
                 monitor,
                 monitor_driver,
                 dashboard_driver,
-                tee,
             );
         }
     }

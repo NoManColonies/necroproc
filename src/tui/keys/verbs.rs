@@ -76,6 +76,9 @@ pub(in crate::tui) fn dispatch_modal(
                 // already quiet.
                 Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, None)),
                 Tab::Monitor => Flow::Control(monitor.pin_process(name, None)),
+                // THE LOG PAGE OWNS NO ROWS: no quiet view exists —
+                // the loud dialog speaks the walk.
+                Tab::Logs => Flow::Control(monitor.pin_process(name, None)),
             },
             ConfirmAction::Unpin(name) => {
                 let unpinning = monitor.unpin_process(name);
@@ -83,11 +86,13 @@ pub(in crate::tui) fn dispatch_modal(
                 match state.active {
                     Tab::Dashboard => Flow::Quiet(call),
                     Tab::Monitor => Flow::Control(call),
+                    Tab::Logs => Flow::Control(call),
                 }
             }
             ConfirmAction::Restart(name) => match state.active {
                 Tab::Dashboard => Flow::Quiet(monitor.restart_process(name)),
                 Tab::Monitor => Flow::Control(monitor.restart_process(name)),
+                Tab::Logs => Flow::Control(monitor.restart_process(name)),
             },
             // THE SIDEBAR'S QUICK VERBS: the glass asked (like every
             // control verb); the confirm walks QUIETLY — the dashboard
@@ -107,6 +112,9 @@ pub(in crate::tui) fn dispatch_modal(
                 // the progress view — the same walk, no dialog.
                 Tab::Dashboard => Flow::Quiet(monitor.revive()),
                 Tab::Monitor => Flow::Control(monitor.revive()),
+                // The batch rite from the log page: loud — no rows
+                // exist there to throb.
+                Tab::Logs => Flow::Control(monitor.revive()),
             },
         };
     }
@@ -150,6 +158,9 @@ pub(in crate::tui) fn dispatch_modal(
                 // refusal itself).
                 Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, Some(preset))),
                 Tab::Monitor => Flow::Control(monitor.pin_process(name, Some(preset))),
+                // The log page owns no rows — the chooser cannot
+                // raise there; the loud arm is the honest safety.
+                Tab::Logs => Flow::Control(monitor.pin_process(name, Some(preset))),
             }
         }
         // The verb menu: dispatch at the cursor, the glass closing

@@ -28,7 +28,6 @@ use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
 use crate::tui::session::Session;
-use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 use super::*;
@@ -84,7 +83,7 @@ fn summary(name: &str, state: State) -> ProcessSummary {
 /// landed on the dashboard (the bare window's one view), and the two
 /// drivers (the dashboard's polled, the monitor's only riding the
 /// shared signatures).
-fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
+fn world() -> (Monitor, Session, MonitorDriver, DashboardDriver) {
     let summaries = vec![summary("api", State::Alive), summary("web", State::Idle)];
     let monitor = Monitor::fixture(summaries, None);
     let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
@@ -96,13 +95,7 @@ fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
         0,
         Vec::new(),
     );
-    (
-        monitor,
-        state,
-        RingTee::new(8),
-        monitor_driver,
-        dashboard_driver,
-    )
+    (monitor, state, monitor_driver, dashboard_driver)
 }
 
 /// A redraw watch no sender ever bumps — the driver fixture's

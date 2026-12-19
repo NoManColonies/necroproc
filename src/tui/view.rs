@@ -66,11 +66,11 @@ pub(crate) fn applied_receipt(diff: &crate::wire::ConfigDiff) -> String {
 }
 
 /// The window's fixed chrome, in rows: the tab strip takes the
-/// topmost row (both screens' landing labels), the horde summary the
+/// topmost row (every page's landing labels), the horde summary the
 /// next (the world at a glance), the monitor pane spends a row on
 /// each of its borders and the footer takes the bottom row. The old
 /// logging pane retired —
-/// the ring's only render site is the `L` modal now. The
+/// the ring's render site is the log page now. The
 /// auto-exec'er (`rpc::summon`)
 /// subtracts [`CHROME_ROWS`] from ITS terminal height before passing
 /// `--default-parser-row` to the daemon, so a same-sized window shows a
@@ -82,7 +82,7 @@ const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
 /// The monitor page's keybinding footer — the GLOBAL chrome only:
-/// `q quit · tab procs · z freeze · D debug`. The chosen process's
+/// `q quit · tab procs · z freeze`. The chosen process's
 /// own verbs live at the output panel's bottom rule — their
 /// state-adaptive gates at [`process_hints`]' home, and `space
 /// presets` with them (the keybind is the chosen's own; the footer
@@ -123,12 +123,7 @@ fn footer_line(
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![
-        ("q", "quit"),
-        ("tab", "procs"),
-        ("z", "freeze"),
-        ("D", "debug"),
-    ];
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "procs"), ("z", "freeze")];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
@@ -164,7 +159,7 @@ fn footer_line(
 }
 
 /// The dashboard page's keybinding footer — its navigation plus
-/// the global chrome: `q quit · tab/←/→ focus · D debug · s
+/// the global chrome: `q quit · tab/←/→ focus · s
 /// shutdown`, ONE line on both halves (the table's own rule carries
 /// the halves' differences — `↑/↓ select` and `enter menu` speak at
 /// [`table_hints`]' slot under their own gates; the footer does not
@@ -179,7 +174,7 @@ fn footer_line(
 /// only). `? hint` claims FIRST (the scarcest cells go to the hint
 /// leg — a constrained row drops every other claim ahead of it),
 /// `s shutdown` the goodbye — GLOBAL
-/// chrome like `D debug`, its confirm glass the deliberate step
+/// chrome, its confirm glass the deliberate step
 /// between the key and the wire — and `c rescan` the manual stroke,
 /// the same GLOBAL chrome, its reply settling as the footer's own
 /// note (`none`) or the pending announcement — each yielding to the
@@ -201,7 +196,7 @@ fn dashboard_footer_line(
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
-    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus"), ("D", "debug")];
+    let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab/←/→", "focus")];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
@@ -257,11 +252,12 @@ fn dashboard_footer_line(
 /// parsers fill from the fan-out tasks, the strip re-syncs on
 /// lifecycle events and the humanize-boundary beat, and every wake
 /// paints the pane fresh. The wheel scrolls the pane through the
-/// child's history — or, while the diary is up, the diary itself
-/// (the seat's law) — the bottom rule naming the position (`live
-/// tail` / `history ↑ N`); the keyboard rides the same pane — Up/Down
+/// child's history (the bottom rule naming the position (`live
+/// tail` / `history ↑ N`)); the keyboard rides the same pane — Up/Down
 /// one row per press, `G` the live tail's snap (the legs advertise
-/// both, gated to the history that can work) — and on the dashboard
+/// both, gated to the history that can work) — on the log page the
+/// wheel and the arrows climb the ring's own scrollback (the seat's
+/// law, the same rule grammar naming the distance) — and on the dashboard
 /// the wheel scrolls the
 /// half under the cursor (seated like unseated — the offset steps,
 /// the keys own the cursor) and Up/Down the focused half. `q` quits,
@@ -269,7 +265,7 @@ fn dashboard_footer_line(
 /// documentation face) and closes it again — the toggle, the footer
 /// keeping the leg (`? hint`) while the glass owns the keys — `z`
 /// freezes, Tab toggles the process dropdown (monitor) or the
-/// half focus (dashboard), `1`/`2` and a label click switch tabs,
+/// half focus (dashboard), `1`/`2`/`3` and a label click switch tabs,
 /// `space` the preset picker, `p` pins and unpins (the state-adaptive
 /// verb), `r` restarts, `g` the category dialog (monitor only — the
 /// dashboard's category face is the sidebar). The footer itself is state-adaptive: the
@@ -456,6 +452,7 @@ pub(super) fn draw<B: Backend>(
                     flight.from(),
                     monitor,
                     dashboard,
+                    &mut state.logs,
                     state.hint_hover,
                     state.modal.is_some(),
                     &mut scratch,
@@ -468,6 +465,7 @@ pub(super) fn draw<B: Backend>(
                     flight.to(),
                     monitor,
                     dashboard,
+                    &mut state.logs,
                     state.hint_hover,
                     state.modal.is_some(),
                     &mut scratch,
@@ -488,6 +486,7 @@ pub(super) fn draw<B: Backend>(
                 state.active,
                 monitor,
                 dashboard,
+                &mut state.logs,
                 state.hint_hover,
                 state.modal.is_some(),
                 &mut state.hint_hits,
@@ -565,6 +564,21 @@ pub(super) fn draw<B: Backend>(
                                 &mut state.hint_hits,
                             );
                             dashboard_footer_line(
+                                monitor.failed_count(),
+                                footer_width,
+                                footer_area.x,
+                                footer_area.y,
+                                &mut sink,
+                            )
+                        }
+                        Tab::Logs => {
+                            let mut sink = crate::tui::hint::HintSink::new(
+                                crate::tui::hint::HintSurface::LogsFooter,
+                                state.hint_hover,
+                                false,
+                                &mut state.hint_hits,
+                            );
+                            crate::tui::logs::LogPage::footer_line(
                                 monitor.failed_count(),
                                 footer_width,
                                 footer_area.x,
@@ -682,6 +696,7 @@ fn render_page(
     tab: Tab,
     monitor: &mut Monitor,
     dashboard: &mut DashboardDriver,
+    logs: &mut crate::tui::logs::LogPage,
     hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
     modal_up: bool,
     hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
@@ -829,6 +844,10 @@ fn render_page(
                 &mut table_hint,
             );
         }
+        // THE LOG PAGE: the ring's tail over the content band — the
+        // seat's own render (the rules, the severity-styled rows, the
+        // settle), the whole face living in its own module.
+        Tab::Logs => logs.render(buf, area, hint_hover, modal_up, hits),
     }
 }
 

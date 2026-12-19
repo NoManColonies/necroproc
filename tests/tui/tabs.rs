@@ -364,11 +364,11 @@ fn the_dropdown_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
 }
 
 /// THE TAB CYCLE: `H` previous and `L` next walk the strip WRAPPING
-/// both ends — the same global chrome the digits speak, the labels
-/// keeping their digit faces. The walk lands on the differing
-/// footers (the dashboard's `tab/←/→ focus` row against the
-/// monitor's `tab procs`): a flip is a whole new vocabulary, not a
-/// bold swap the eye could miss.
+/// all three stops — the same global chrome the digits speak, the
+/// labels keeping their digit faces. The walk lands on the differing
+/// footers (the dashboard's `tab/←/→ focus` row, the monitor's
+/// `tab procs`, the log page's plain chrome): a flip is a whole new
+/// vocabulary, not a bold swap the eye could miss.
 #[test]
 fn the_h_and_l_cycle_the_strip_and_wrap() {
     let dir = temp_dir("tab-cycle");
@@ -387,35 +387,47 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
 
     // The landing is the dashboard: its footer speaks the focus row
     // (the monitor's own says `tab procs`), the strip's digit faces
-    // painted over both.
+    // painted over all three.
     wait_until(
         &captured,
-        &["tab/←/→ focus", "[1] dashboard", "[2] monitor"],
+        &["tab/←/→ focus", "[1] dashboard", "[2] monitor", "[3] log"],
     );
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // L: the next stop — the monitor page, wrap or not (the ring's
-    // forward edge).
+    // L: the next stop — the monitor page.
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["tab procs"]);
 
-    // L again: past the last stop, WRAPPING home to the dashboard.
+    // L again: the log page — the ring's new stop, the widget's own
+    // rule and the plain chrome footer.
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["↑/↓ scroll · G tail", "live tail"]);
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains(" q quit · ? hint · s shutdown · c rescan · t theme "),
+        "the log page's footer is the plain chrome: {screen:?}"
+    );
+
+    // L a third time: past the last stop, WRAPPING home to the
+    // dashboard.
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["tab/←/→ focus"]);
 
     // H: the previous stop from the first — wrapping forward to the
-    // monitor.
+    // log page.
     writer.write_all(b"H").expect("type H into the window");
-    wait_until(&captured, &["tab procs"]);
+    wait_until(&captured, &["↑/↓ scroll · G tail"]);
 
-    // H again: wrapping back to the dashboard. The digit faces ride
+    // H again: wrapping back to the monitor. The digit faces ride
     // the whole walk — the cycle never relabels the strip.
     writer.write_all(b"H").expect("type H into the window");
-    wait_until(&captured, &["tab/←/→ focus"]);
+    wait_until(&captured, &["tab procs"]);
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("[1] dashboard") && screen.contains("[2] monitor"),
+        screen.contains("[1] dashboard")
+            && screen.contains("[2] monitor")
+            && screen.contains("[3] log"),
         "the strip keeps its digit faces: {screen:?}"
     );
 

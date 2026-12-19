@@ -48,8 +48,11 @@ pub(crate) enum HintSurface {
     /// presets picker, the verb menu, the confirm glass, the
     /// category dialog.
     ChooserHint,
-    /// The log diary's right corner.
-    DiaryHint,
+    /// The log page's global footer — the plain chrome face.
+    LogsFooter,
+    /// The log page's bottom rule's left slot — the widget's own
+    /// hint legs (the user's word: never the global footer).
+    LogsRule,
     /// The keybind catalog's right corner — the close always, the
     /// scroll only while the content overflows.
     HintsHint,

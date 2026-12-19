@@ -100,12 +100,12 @@ fn the_holder_window_drives_the_children_and_the_survivor_takes_over() {
     wait_screen_at(&captured, 30, 100, "resized to 25×100");
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // The window SPEAKS the applied truth: `d` opens the ring
+    // The window SPEAKS the applied truth: `3` lands the log page
     // and the resize line stands in it — the daemon's geometry in the
     // boot line's own vocabulary.
-    writer.write_all(b"D").expect("open the diary");
+    writer.write_all(b"3").expect("land the log page");
     wait_screen_at(&captured, 30, 100, "geometry moved");
-    writer.write_all(b"D").expect("close the diary");
+    writer.write_all(b"2").expect("walk to the monitor");
     wait_screen_gone_at(&captured, 30, 100, "geometry moved");
 
     // THE SWITCH MOVES THE CLAIM: the dropdown re-aims the pane —

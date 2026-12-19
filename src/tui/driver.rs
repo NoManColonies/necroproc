@@ -61,6 +61,7 @@ use super::session::Session;
 pub(super) enum Tab {
     Dashboard,
     Monitor,
+    Logs,
 }
 
 /// Which dashboard surface owns Up/Down. Focus starts at the tree and
@@ -131,6 +132,9 @@ pub(super) enum DashboardWake {
 pub(super) enum Wake {
     Monitor(MonitorWake),
     Dashboard(DashboardWake),
+    /// The log page's ring redraw — fresh lines landed (the clone's
+    /// `changed` resolved; the handler is the draw itself).
+    Logs,
 }
 
 /// The MONITOR screen's driver: the ring redraw wake, the uptime
@@ -715,6 +719,9 @@ pub(super) fn rearm_throb(
         Tab::Dashboard => {
             dashboard_driver.throb_at = throb_deadline(summaries, state.background());
         }
+        // THE LOG PAGE OWNS NO STAGE: no driver, no summaries — the
+        // throb is the other pages' alone.
+        Tab::Logs => {}
     }
 }
 

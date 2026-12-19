@@ -496,12 +496,6 @@ fn centered_dialogs_cap_at_twenty_while_seated_presets_and_logs_stay_exempt() {
         "seated menu hugs its 5 rows + 2 borders"
     );
 
-    // Logs diary: ~90% of terminal height (40 * 9 / 10 = 36), EXEMPT.
-    let mut logs = Kind::logs(crate::util::logging::RingTee::new(64));
-    let _ = rows_of(&mut logs, tall);
-    assert_eq!(
-        logs.modal_glass().expect("glass").height,
-        36,
-        "logs diary stays exempt at ~90% height"
-    );
+    // The logs glass is retired: the ring renders as the page — the
+    // modal heights law keeps only the chooser glasses.
 }

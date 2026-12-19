@@ -98,7 +98,7 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
 
 /// A dark daemon mid-window (the retirement law, now under the
 /// deferred render): the lifecycle arm retires into its pending future
-/// and the window does NOT end — no spurious exit, the diary names
+/// and the window does NOT end — no spurious exit, the page names
 /// every stream's end (lifecycle and both subscriptions), and `q`
 /// still closes cleanly afterwards. An idle world has no beat armed,
 /// so nothing here redraws but the wakes themselves.
@@ -121,29 +121,32 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     } = spawn_tui(&dir, &["--process", "api"], &[]);
     wait_until(&captured, &["api * · alive", "q quit"]);
 
-    // The diary is the proof, and the modal is where it lives: `d`
-    // opens the glass BEFORE the daemon rests, so the retirement's
-    // lines must surface in the open glass — liveness, on the warn
-    // path. The needles are the route fragments that fit the modal's
-    // 70-column wrap deterministically (the fixed-width compact
+    // The ring is the proof, and the log page is where it lives: `3`
+    // opens the page BEFORE the daemon rests, so the retirement's
+    // lines must surface on the standing page — liveness, on the warn
+    // path. The needles are the route fragments that fit the page's
+    // wrap deterministically (the fixed-width compact
     // prefix puts them inside the first chunk — the whole route never
-    // sits on one row; that is the needle law, at the new width).
+    // sits on one row; that is the needle law).
     let mut writer = master.take_writer().expect("take the pty writer");
-    open_log_modal(&mut writer, &captured);
+    open_log_page(&mut writer, &captured);
     drop(daemon);
     wait_until(
         &captured,
-        // The needle law at the diary's 70-column wrap: the api line's
-        // continuation row holds the stream's end words whole (the
-        // output stream names its process, not a route, since the octet
-        // face); the events line splits mid-word (`…/sse/event│s
-        // ended…`), so its fragment is the tail both share.
-        &["output stream to api ended", "ended — the daemon shut down"],
+        // The needle law at the page's wrap: the api line's tail
+        // carries the stream's end words whole on its continuation row
+        // (`ream to api ended — the daemon shut down` — the fixed-width
+        // compact prefix pushes the head off the row's head), the
+        // operations line splits mid-word (`…ende\nd —…`), so the
+        // shared tail fragment is the second needle.
+        &["ream to api ended", "ended — the daemon shut down"],
     );
 
-    // The window survived the dark daemon — the glass comes down, and
+    // The window survived the dark daemon — the page comes down, and
     // `q` (swallowed while it was up) still closes the window.
-    writer.write_all(b"D").expect("type D to close the diary");
+    writer
+        .write_all(b"1")
+        .expect("type 1 to leave the log page");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -178,12 +181,17 @@ fn the_process_flag_aims_the_pane_at_the_named_process() {
 
     wait_until(&captured, &["web * · alive"]);
 
-    // The fan-out's both subscriptions are diary now — the glass names
+    // The fan-out's both subscriptions are ring news — the page names
     // them both while the strip sits on `web` alone.
     let mut writer = master.take_writer().expect("take the pty writer");
-    open_log_modal(&mut writer, &captured);
-    wait_until(&captured, &["monitor::stream", "to api", "to web"]);
-    writer.write_all(b"D").expect("type D to close the diary");
+    open_log_page(&mut writer, &captured);
+    wait_until(
+        &captured,
+        &["monitor::stream", "subscribed to", " api", " web"],
+    );
+    writer
+        .write_all(b"1")
+        .expect("type 1 to leave the log page");
     std::thread::sleep(Duration::from_millis(100));
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

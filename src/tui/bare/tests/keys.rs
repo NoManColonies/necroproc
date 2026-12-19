@@ -12,7 +12,7 @@ use super::*;
 /// pages, no `s`, no monitor keys; nothing rises, nothing moves).
 #[test]
 fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // THE EXITS.
     assert!(matches!(
@@ -23,7 +23,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Quit
     ));
@@ -40,7 +39,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Quit
     ));
@@ -55,7 +53,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Continue
     ));
@@ -68,7 +65,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Continue
     ));
@@ -81,11 +77,12 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 0, "the top saturates");
 
-    // THE GLOBAL CHROME: the diary rises, `R` raises its confirm,
+    // THE GLOBAL CHROME: `D` is retired — the log page is the full
+    // window's face and the bare window opens nothing — `R` raises
+    // its confirm,
     // and `a`/`d` dispatch their config verbs on the press — the
     // bare window never gates, so the wire shape is the plain one.
     handle_key(
@@ -95,13 +92,8 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
-    assert!(
-        state.modal.as_ref().is_some_and(Kind::is_logs),
-        "`D` raises the diary"
-    );
-    state.modal = None;
+    assert!(state.modal.is_none(), "`D` raises nothing — it retired");
     handle_key(
         key(KeyCode::Char('R')),
         BareKind::Tree,
@@ -109,7 +101,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm {
         title, action: got, ..
@@ -132,7 +123,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Control(_)),
@@ -167,7 +157,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(matches!(flow, Flow::Continue), "{code:?} continues");
         assert!(state.modal.is_none(), "{code:?} raises nothing");
@@ -179,24 +168,17 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
 }
 
 /// THE MODAL'S SHARED REMAP RIDES WHOLE: with a modal up the bare
-/// table stands down — the diary's arrows scroll the diary (not the
+/// table stands down — the catalog's arrows scroll the catalog (not the
 /// tree), Esc closes, and the shared arm's laws answer untouched.
 #[test]
 fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     dashboard_driver.tree_scroll = 4;
-    handle_key(
-        key(KeyCode::Char('D')),
-        BareKind::Tree,
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert!(state.modal.as_ref().is_some_and(Kind::is_logs));
+    // The catalog stands in (the diary retired): the shared remap's
+    // body is the law under test.
+    state.modal = Some(Kind::hints(state.active));
 
-    // The arrow scrolls the DIARY — the tree's offset stands.
+    // The arrow scrolls the CATALOG — the tree's offset stands.
     handle_key(
         key(KeyCode::Down),
         BareKind::Tree,
@@ -204,7 +186,6 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 4, "the tree does not move");
     // Esc closes — the modal's own key through the shared arm.
@@ -215,9 +196,8 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
-    assert!(state.modal.is_none(), "Esc closed the diary");
+    assert!(state.modal.is_none(), "Esc closed the catalog");
 
     // And `q` behind the close quits — the table's own key again.
     assert!(matches!(
@@ -228,7 +208,6 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Quit
     ));
@@ -241,7 +220,7 @@ fn the_modal_owns_the_bare_keyboard_through_the_shared_remap() {
 /// stays swallowed — and `q` quits, the foreign keys move nothing.
 #[test]
 fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // THE WALK: the first press LIGHTS row 0; the wrap circles both
     // edges (two rows: 0 → 1 → 0 down, 0 → 1 up).
@@ -252,7 +231,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -266,7 +244,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1));
     handle_key(
@@ -276,7 +253,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -290,7 +266,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -307,7 +282,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Menu { name, .. }) = state.modal.as_ref() else {
         panic!("enter opens the walked row's menu");
@@ -324,7 +298,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "a cursorless enter stays swallowed");
 
@@ -340,7 +313,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         ),
         Flow::Quit
     ));
@@ -352,7 +324,6 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(matches!(flow, Flow::Continue), "{code:?} continues");
         assert!(state.modal.is_none(), "{code:?} raises nothing");
@@ -368,7 +339,7 @@ fn the_tabular_key_table_walks_the_cursor_and_opens_the_menu() {
 /// the tree's table free of the verbs.
 #[test]
 fn the_tabular_row_verbs_seat_the_confirm_glass() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // `p` over the seated Alive row (row 0): the pin summon, the
     // cursor born on cancel.
@@ -380,7 +351,6 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm {
         action,
@@ -405,7 +375,6 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("p opened its confirm glass");
@@ -426,7 +395,6 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("r opened its confirm glass");
@@ -448,7 +416,6 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the at-rest row hides the key");
 
@@ -469,7 +436,6 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             state.modal.is_none(),
@@ -490,7 +456,7 @@ fn the_tabular_row_verbs_seat_the_confirm_glass() {
 /// tree kind has no cursor, so its `space` is swallowed whole.
 #[test]
 fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     dashboard_driver.table_area = Rect {
         x: 0,
         y: 3,
@@ -506,7 +472,6 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "no cursor, no chooser");
 
@@ -519,7 +484,6 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char(' ')),
@@ -528,7 +492,6 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     match state.modal.as_ref() {
         Some(Kind::Presets { name, anchor, .. }) => {
@@ -558,7 +521,6 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "one preset, no chooser");
 
@@ -571,7 +533,6 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the tree's space is nobody's");
 }
@@ -583,7 +544,7 @@ fn the_tabular_space_seats_the_presets_chooser_on_the_row() {
 /// rise is its own install arm's to perform).
 #[test]
 fn the_goodbye_wire_installs_plain_in_the_bare_world() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), Some("0.9.0"));
     state.modal = Some(Kind::version_mismatch(&verdict));
     // THE WALK AND THE CHOICE, through the bare table: the modal up
@@ -596,7 +557,6 @@ fn the_goodbye_wire_installs_plain_in_the_bare_world() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let flow = handle_key(
         key(KeyCode::Enter),
@@ -605,7 +565,6 @@ fn the_goodbye_wire_installs_plain_in_the_bare_world() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Shutdown(_)),

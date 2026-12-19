@@ -54,7 +54,6 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
                 "L       Next tab",
                 "0       Toggle light/dark mode",
                 "R       Revive crashed processes",
-                "D       Open client debug logs",
                 "s       Shutdown daemon",
                 "c       Rescan config files for changes",
                 "t       Open theme selector dialog",
@@ -113,7 +112,6 @@ fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
                 "0     Toggle light/dark mode",
                 "R     Revive crashed processes",
                 "z     Freeze output panel at current scrollback position",
-                "D     Open client debug logs",
                 "s     Shutdown daemon",
                 "c     Rescan config files for changes",
                 "g     Open category selector dialog",
@@ -304,7 +302,7 @@ fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
     let Kind::Hints { scroll, .. } = &dash else {
         panic!("hints");
     };
-    assert_eq!(*scroll, 7, "scroll clamps to the catalog's own tail");
+    assert_eq!(*scroll, 6, "scroll clamps to the catalog's own tail");
     let text_tail: String = (0..buf_tail.area.height)
         .map(|y| {
             (0..buf_tail.area.width)

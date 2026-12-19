@@ -650,14 +650,14 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
         "the strip stays bare — the report lives in the panel: {rule:?}"
     );
     // The census splits the chrome: the FOOTER speaks the permanent
-    // claims and the batch leg YIELDS (the full line with `R` is 88
+    // claims and the batch leg YIELDS (the full line with `R` is 85
     // cells against the 80-col row — the claims are the scarcer
     // seats; the version corner's cells ride the same budget). `R`
     // answers its key either way: an
     // unadvertised-but-mapped verb still fires (the wire below is
     // the proof).
     assert!(
-        census.contains("q quit · tab procs · z freeze · D debug · ? hint · s shutdown"),
+        census.contains("q quit · tab procs · z freeze · ? hint · s shutdown"),
         "the footer holds the chrome — the batch leg yields: {census:?}"
     );
     let rule = census

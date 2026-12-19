@@ -17,7 +17,7 @@ use crate::rpc::version_verdict;
 /// restart route is armed.
 #[test]
 fn the_version_dialog_maps_both_choices() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // The glass opens on the DIVERGED verdict: the fact as title, the
     // cursor born on cancel.
@@ -47,7 +47,6 @@ fn the_version_dialog_maps_both_choices() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -66,7 +65,6 @@ fn the_version_dialog_maps_both_choices() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Shutdown(_)),

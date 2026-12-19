@@ -143,7 +143,7 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
 
     let corner = theme::version_block().width() as u16;
 
-    // 80 COLUMNS: the monitor's third permanent claim only fit by
+    // 80 COLUMNS: the theme dialog's claim only fit by
     // borrowing the corner's cells — it drops; the claims before it
     // hold (the hint leg among them — its claim runs first), and
     // the block sits at the row's tail.
@@ -155,11 +155,11 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        !row.contains("c rescan"),
+        !row.contains("t theme"),
         "the borrowed-cells leg dropped: {row:?}"
     );
     assert!(
-        row.contains("? hint") && row.contains("s shutdown"),
+        row.contains("? hint") && row.contains("s shutdown") && row.contains("c rescan"),
         "the claims before it hold: {row:?}"
     );
     let tail: String = (80 - corner..80)
@@ -193,10 +193,10 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         "no footer target borrows the corner's cells"
     );
 
-    // 88 COLUMNS: the row honestly holds the third claim beside the
-    // block — the stroke joins, the corner still trailing. The
-    // category dialog's own join needs the wider row (87 printable
-    // cells): 95 holds it, the corner never moving.
+    // 88 COLUMNS: the row honestly holds the theme beside the
+    // block — the dialog's claim joins, the corner still trailing.
+    // The category dialog's own join needs the wider row (87
+    // printable cells): 95 holds it, the corner never moving.
     let backend = TestBackend::new(88, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -205,8 +205,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("c rescan") && !row.contains("g category"),
-        "the stroke joins where the row holds it honestly, the dialog still yielding: {row:?}"
+        row.contains("t theme") && !row.contains("g category"),
+        "the theme joins where the row holds it honestly, the dialog still yielding: {row:?}"
     );
     let tail: String = (88 - corner..88)
         .map(|x| buffer[(x, 11)].symbol().to_string())
@@ -227,8 +227,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("t theme"),
-        "the theme joins where the row holds it honestly: {row:?}"
+        row.contains("g category"),
+        "the dialog joins where the row holds it honestly: {row:?}"
     );
 }
 
@@ -343,11 +343,11 @@ fn the_hover_bolds_its_leg_through_the_draw() {
     ) {
         draw(terminal, &mut monitor, &mut dashboard, session).expect("the draw");
         let buffer = terminal.backend().buffer();
-        // The monitor footer at 40 columns: the budget yields
-        // `s shutdown` — ` q quit · tab procs · z freeze · D debug `
-        // is 41 cells... at 40 even more yields; the q leg sits at
-        // cells 1..7 whatever the budget cut behind it. The bold is
-        // the question: which cells wear it.
+        // The monitor footer at 40 columns: the budget yields the
+        // claims — ` q quit · tab procs · z freeze ` is 31 cells and
+        // the hint's claim runs 40 against a 32-cell printable row.
+        // The q leg sits at cells 1..7 whatever the budget cut
+        // behind it. The bold is the question: which cells wear it.
         let bolds: Vec<bool> = (0..8)
             .map(|x| {
                 buffer[(x, 11)]
@@ -718,18 +718,8 @@ fn the_footer_tells_the_truth_under_a_modal() {
         "space presets",
         "the picker's own leg"
     );
-    let diary = Kind::logs(crate::util::logging::RingTee::new(8));
-    assert_eq!(
-        footer_of(
-            diary,
-            &mut terminal,
-            &mut monitor,
-            &mut dashboard,
-            &mut session
-        ),
-        "D debug",
-        "the diary's own leg"
-    );
+    // The diary retired: its toggle leg is gone with it — the
+    // theme selector carries the toggleable face now.
 
     // The non-toggleable three blank the row whole — nothing the
     // footer names answers while they own the keys.

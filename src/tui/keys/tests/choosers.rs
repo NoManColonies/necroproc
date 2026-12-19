@@ -13,10 +13,10 @@ use super::*;
 /// the digit jump stays the menu's alone (under every other
 /// chooser the digits stay the tab digits' business — swallowed
 /// with the modal); the cursorless faces keep swallowing j/k
-/// (the diary's seat is the arrows' scroll, not a cursor).
+/// (the scrollable bodies' seats are the arrows' scroll, not a cursor).
 #[test]
 fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // The dropdown walks under j/k now — the same cursor the
     // arrows move, api → web → api.
@@ -27,7 +27,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -40,7 +39,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -57,7 +55,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -77,7 +74,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
         panic!("the menu is up");
@@ -89,7 +85,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
         panic!("the menu is up");
@@ -104,7 +99,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Kind::Menu { cursor, .. } = state.modal.as_ref().expect("the menu") else {
         panic!("the menu is up");
@@ -120,7 +114,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -131,7 +124,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -143,7 +135,6 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.focus,
@@ -154,27 +145,10 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
     state.modal = None;
     state.active = Tab::Monitor;
 
-    // THE CURSORLESS FACES SWALLOW: the diary's j/k never scroll
-    // its seat — the arrows keep that monopoly. The seat climbs a
-    // row by the real arrow first; j/k must leave it standing
-    // (a j that meant Down would drag it back to the live edge).
-    let diary_tee = RingTee::new(8);
-    state.modal = Some(Kind::logs(diary_tee));
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Up),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    let Kind::Logs(diary) = state.modal.as_ref().expect("the diary") else {
-        panic!("the diary is up");
-    };
-    assert_eq!(diary.offset(), 1, "the arrow climbed the seat");
+    // THE CURSORLESS FACES SWALLOW (the modal-scope law that
+    // remains): the scrollable bodies' j/k scroll their seat —
+    // the keybind catalog stands in for the retired diary.
+    state.modal = Some(Kind::hints(state.active));
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('j')),
@@ -182,10 +156,13 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
+    let Kind::Hints { scroll, .. } = state.modal.as_ref().expect("the catalog") else {
+        panic!("the catalog is up");
+    };
+    assert_eq!(*scroll, 1, "j stepped the catalog's seat");
     assert!(matches!(
         handle_key(
             key(KeyCode::Char('k')),
@@ -193,16 +170,11 @@ fn the_choosers_own_jk_and_the_menu_alone_the_digits() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
-    let Kind::Logs(diary) = state.modal.as_ref().expect("the diary") else {
-        panic!("the diary is up");
+    let Kind::Hints { scroll, .. } = state.modal.as_ref().expect("the catalog") else {
+        panic!("the catalog is up");
     };
-    assert_eq!(
-        diary.offset(),
-        1,
-        "the seat never moved under j/k — the arrows keep the diary"
-    );
+    assert_eq!(*scroll, 0, "k returned the seat");
 }

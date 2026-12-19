@@ -300,25 +300,26 @@ fn the_hint_legs_answer_the_mouse() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // THE FOOTER'S LEG, at the needle's own column: the dashboard
-    // footer speaks ` D debug ` — its cell (SGR 1-based) is where the
+    // footer speaks ` t theme ` — its cell (SGR 1-based) is where the
     // click lands. THE COUNT IS IN CELLS: the palette law keeps every
     // glyph single-width, so counting CHARS to the needle counts
-    // cells (a byte `find` would drift wide past the new grouped
-    // leg's multibyte arrows).
+    // cells (a byte `find` would drift wide past the grouped legs'
+    // multibyte arrows).
     let footer_row = tall_screen(&captured).lines().count() as u16;
     let footer = tall_screen(&captured)
         .lines()
         .last()
         .expect("the footer row")
         .to_owned();
-    let logs_col = footer.chars().take_while(|&ch| ch != 'D').count() as u16 + 1;
+    let theme_col = footer.chars().count() as u16
+        - footer.chars().rev().take_while(|&ch| ch != 't').count() as u16;
 
-    // THE CLICK OPENS THE DIARY: the synthesized `D` rides the real
-    // dispatch — the glass rises exactly as the key's press would
-    // rise it, and the footer under it tells the diary's truth (the
-    // lone toggle leg).
-    click_at(&mut writer, logs_col, footer_row);
-    wait_tall(&captured, &[" logging ", "esc close"]);
+    // THE CLICK OPENS THE SELECTOR: the synthesized `t` rides the
+    // real dispatch — the glass rises exactly as the key's press
+    // would rise it, and the footer under it tells the toggleable
+    // glass's truth (the lone toggle leg).
+    click_at(&mut writer, theme_col, footer_row);
+    wait_tall(&captured, &[" themes ", "esc close"]);
 
     // THE CORNER'S DISPATCH CLOSES IT: `esc close` right-aligned in
     // the glass's bottom border — a click on its cells fires Esc
@@ -328,16 +329,19 @@ fn the_hint_legs_answer_the_mouse() {
     let corner_row = screen
         .lines()
         .position(|line| line.contains("esc close"))
-        .expect("the diary's corner hint") as u16
+        .expect("the selector's corner hint") as u16
         + 1;
     let corner_col = screen
         .lines()
         .find(|line| line.contains("esc close"))
-        .and_then(|line| line.find("esc close"))
+        .and_then(|line| {
+            let byte = line.find("esc close")?;
+            Some(line[..byte].chars().count())
+        })
         .expect("the corner's column") as u16
         + 1;
     click_at(&mut writer, corner_col, corner_row);
-    wait_tall_gone(&captured, " logging ");
+    wait_tall_gone(&captured, " themes ");
 
     // THE FOCUS LEG'S ARROW CLICKS ITS OWN KEY: the grouped
     // `tab/←/→ focus` leg splits per key — the `→` cell fires the

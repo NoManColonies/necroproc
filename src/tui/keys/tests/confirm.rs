@@ -16,7 +16,7 @@ use super::*;
 /// riding the variant, the cursor born on cancel.
 #[test]
 fn p_names_the_toggle_direction() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('p')),
@@ -24,7 +24,6 @@ fn p_names_the_toggle_direction() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "the glass rises quietly");
     let Some(Kind::Confirm {
@@ -49,7 +48,6 @@ fn p_names_the_toggle_direction() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("p opened its confirm glass");
@@ -65,7 +63,7 @@ fn p_names_the_toggle_direction() {
 /// title, the action carrying the target.
 #[test]
 fn r_names_its_process() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('r')),
@@ -73,7 +71,6 @@ fn r_names_its_process() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
@@ -91,7 +88,7 @@ fn r_names_its_process() {
 /// screen gate, unchanged by the confirm).
 #[test]
 fn p_and_r_without_a_chosen_process_stay_unmapped() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     monitor.chosen = None;
 
     for code in [KeyCode::Char('p'), KeyCode::Char('r')] {
@@ -102,7 +99,6 @@ fn p_and_r_without_a_chosen_process_stay_unmapped() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee
             ),
             Flow::Continue
         ));
@@ -114,7 +110,7 @@ fn p_and_r_without_a_chosen_process_stay_unmapped() {
 /// riding bare — no name, the sweep claims every corpse.
 #[test]
 fn r_capital_asks_before_the_sweep() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('R')),
@@ -122,7 +118,6 @@ fn r_capital_asks_before_the_sweep() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
@@ -141,7 +136,7 @@ fn r_capital_asks_before_the_sweep() {
 /// the Flow, not the reply.
 #[test]
 fn the_dispatch_maps_every_action() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // The process verbs off the key presses: pin, restart (the
     // unpin's dispatch shape rides `p`'s pinned flip — same control
@@ -153,14 +148,12 @@ fn the_dispatch_maps_every_action() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         let flow = fire_confirm(
             &mut state,
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Control(_)),
@@ -177,7 +170,6 @@ fn the_dispatch_maps_every_action() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(
         fire_confirm(
@@ -185,7 +177,6 @@ fn the_dispatch_maps_every_action() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Control(_)
     ));
@@ -198,7 +189,6 @@ fn the_dispatch_maps_every_action() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(
         fire_confirm(
@@ -206,7 +196,6 @@ fn the_dispatch_maps_every_action() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Control(_)
     ));
@@ -221,7 +210,7 @@ fn the_dispatch_maps_every_action() {
 /// The future is never polled here — the assertion is the Flow.
 #[test]
 fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.focus = Half::Table;
     dashboard_driver.table_selected = Some(0);
@@ -235,14 +224,12 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         let flow = fire_confirm(
             &mut state,
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Quiet(_)),
@@ -258,7 +245,6 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(
         fire_confirm(
@@ -266,7 +252,6 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Quiet(_)
     ));
@@ -280,7 +265,7 @@ fn the_row_verbs_dispatch_quiet_on_the_dashboard() {
 /// above.
 #[test]
 fn the_space_inerts_below_two_presets_on_both_windows() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     monitor.summaries[0].presets = vec![crate::wire::PresetSummary {
         name: crate::entity::PresetName::new("default"),
         depends_on: Vec::new(),
@@ -303,7 +288,6 @@ fn the_space_inerts_below_two_presets_on_both_windows() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "one preset, no chooser");
 
@@ -315,7 +299,6 @@ fn the_space_inerts_below_two_presets_on_both_windows() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the pane's space inerts too");
 }
@@ -328,7 +311,7 @@ fn the_space_inerts_below_two_presets_on_both_windows() {
 /// referent, not the monitor's chosen at Enter time.
 #[test]
 fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     monitor.summaries[0].state = State::Alive;
     monitor.summaries[0].presets = vec![
         crate::wire::PresetSummary {
@@ -361,7 +344,6 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     match state.modal.as_ref() {
         Some(Kind::Presets { name, anchor, .. }) => {
@@ -380,7 +362,6 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Quiet(_)),
@@ -398,7 +379,6 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     match state.modal.as_ref() {
         Some(Kind::Presets { anchor, .. }) => {
@@ -412,7 +392,6 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Control(_)),
@@ -428,7 +407,6 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the tree's space is nobody's");
 }
@@ -438,7 +416,7 @@ fn the_presets_swap_dispatches_by_the_choosers_own_name_and_tab() {
 /// would have been.
 #[test]
 fn the_bare_enter_closes_every_confirm_without_a_wire() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     for code in [KeyCode::Char('p'), KeyCode::Char('r'), KeyCode::Char('R')] {
         handle_key(
@@ -447,7 +425,6 @@ fn the_bare_enter_closes_every_confirm_without_a_wire() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         let flow = handle_key(
             key(KeyCode::Enter),
@@ -455,7 +432,6 @@ fn the_bare_enter_closes_every_confirm_without_a_wire() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Continue),

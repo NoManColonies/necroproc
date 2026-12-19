@@ -275,12 +275,12 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     let text: Vec<String> = spans.iter().map(|span| span.to_string()).collect();
     assert_eq!(
         text.join(""),
-        " NECROPROC  [1] dashboard · [2] monitor: api",
-        "the logo leads, the two labels and their join follow"
+        " NECROPROC  [1] dashboard · [2] monitor: api · [3] log",
+        "the logo leads, the three labels and their joins follow"
     );
-    assert_eq!(hits.len(), 2, "one click rect per label — the logo none");
+    assert_eq!(hits.len(), 3, "one click rect per label — the logo none");
     // The logo's span wears the inversion, letters bold; the active
-    // tab's span carries BOLD; the other carries DIM.
+    // tab's span carries BOLD; the others carry DIM.
     let logo = &spans[0];
     assert_eq!(logo.style.bg, Some(crate::tui::theme::brand()));
     assert_eq!(logo.style.fg, Some(crate::tui::theme::page()));
@@ -291,7 +291,8 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     assert!(inactive.style.add_modifier.contains(Modifier::DIM));
     // The hit rects sit where the labels sit: label 1 after the
     // logo's cells and the one cell of air, label 2 after the
-    // three-cell join — the geometry the logo shifted.
+    // three-cell join, label 3 after the next — the geometry the
+    // logo shifted.
     let lead = 1 + " NECROPROC ".width() as u16;
     assert_eq!(hits[0].0.x, lead);
     assert_eq!(hits[0].0.width, "[1] dashboard".width() as u16);
@@ -301,6 +302,12 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
         "one space of air before the join, three cells of join"
     );
     assert_eq!(hits[1].1, Tab::Monitor);
+    assert_eq!(
+        hits[2].0.x,
+        lead + "[1] dashboard".width() as u16 + 3 + "[2] monitor: api".width() as u16 + 3,
+        "the third label after its own join"
+    );
+    assert_eq!(hits[2].1, Tab::Logs);
 }
 
 /// The clamp law at the render: an offset stranded past the last

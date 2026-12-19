@@ -10,7 +10,7 @@ use super::*;
 /// must not matter (global chrome); no wire verb, no note.
 #[test]
 fn the_zero_key_flips_on_the_dashboard_without_a_wire() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     crate::tui::theme::set_active(crate::tui::theme::Palette::DRACULA);
     let flow = handle_key(
@@ -19,7 +19,6 @@ fn the_zero_key_flips_on_the_dashboard_without_a_wire() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -34,7 +33,7 @@ fn the_zero_key_flips_on_the_dashboard_without_a_wire() {
 /// round-trip lands where it began.
 #[test]
 fn the_zero_key_flips_the_mode_without_a_wire() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     crate::tui::theme::set_active(crate::tui::theme::Palette::DRACULA);
     assert_eq!(state.theme_mode, crate::tui::theme::Mode::Dark);
 
@@ -44,7 +43,6 @@ fn the_zero_key_flips_the_mode_without_a_wire() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "the flip redraws");
     assert_eq!(
@@ -67,7 +65,6 @@ fn the_zero_key_flips_the_mode_without_a_wire() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(state.theme_mode, crate::tui::theme::Mode::Dark);
     assert_eq!(
@@ -83,7 +80,7 @@ fn the_zero_key_flips_the_mode_without_a_wire() {
 /// flip keys stay swallowed while the glass owns the keyboard.
 #[test]
 fn the_t_key_raises_walks_and_commits_the_glass() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     crate::tui::theme::set_active(crate::tui::theme::Palette::DRACULA);
 
     // The raise.
@@ -93,7 +90,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(
@@ -108,7 +104,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the toggle closed the glass");
 
@@ -120,7 +115,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let flow = handle_key(
         key(KeyCode::Enter),
@@ -128,7 +122,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "the commit closed the glass");
@@ -151,7 +144,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Char('0')),
@@ -159,7 +151,6 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(|kind| kind.is_themes()),
@@ -178,7 +169,7 @@ fn the_t_key_raises_walks_and_commits_the_glass() {
 /// palette exactly as the open left them.
 #[test]
 fn the_esc_closes_without_a_trace() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     crate::tui::theme::set_active(crate::tui::theme::Palette::DRACULA);
     let _ = handle_key(
         key(KeyCode::Char('t')),
@@ -186,7 +177,6 @@ fn the_esc_closes_without_a_trace() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Down),
@@ -194,7 +184,6 @@ fn the_esc_closes_without_a_trace() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Esc),
@@ -202,7 +191,6 @@ fn the_esc_closes_without_a_trace() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the glass closed");
     assert_eq!(state.theme_mode, crate::tui::theme::Mode::Dark);

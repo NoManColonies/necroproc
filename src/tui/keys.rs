@@ -13,7 +13,6 @@ use crossterm::event::KeyModifiers;
 use crossterm::terminal::size;
 
 use crate::error::client::ClientError;
-use crate::util::logging::RingTee;
 
 use super::CHROME_ROWS;
 use super::driver::DashboardDriver;
@@ -62,10 +61,11 @@ pub(super) enum Flow {
 
 /// The keypress's dispatch: the acknowledge first (every key
 /// clears the last refusal), the ctrl-c reflex, then the modal remaps,
-/// the GLOBAL keys (quit, the tab digits, the world verbs, the
-/// diary), then the screen-scoped sets — the monitor's verbs (the
-/// dropdown, the picker, pin, restart, freeze) and the dashboard's
-/// navigation (the half focus, the focused half's scroll). The screen
+/// the GLOBAL keys (quit, the tab digits, the world verbs), then the
+/// screen-scoped sets — the monitor's verbs (the
+/// dropdown, the picker, pin, restart, freeze), the dashboard's
+/// navigation (the half focus, the focused half's scroll), and the
+/// log page's scroll seat. The screen
 /// sequencing (the freeze handover's
 /// raw-mode dance) stays with the loop — [`Flow::Freeze`] carries the
 /// framed page.
@@ -75,7 +75,6 @@ pub(super) fn handle_key(
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
-    tee: &RingTee,
 ) -> Flow {
     // Ctrl-c stays the reflex exit everywhere —
     // raw mode swallows the terminal's own
@@ -140,7 +139,7 @@ pub(super) fn handle_key(
         // A modal up: it owns every keypress
         // but the ctrl-c above. Esc closes;
         // arrows walk the snapshot or scroll
-        // the diary's seat); Enter acts
+        // the top-anchored bodies); Enter acts
         // on a chooser — a switch is LOCAL
         // (the pane is warm), a pin hands
         // the request to the control future
@@ -198,14 +197,10 @@ pub(super) fn handle_key(
                     async move { unpinning.await.map(Settled::Unpinned) },
                 ))
             }
-            crossterm::event::KeyCode::Char('D') if kind.is_logs() => {
-                state.modal = None;
-                Flow::Continue
-            }
             // The keybind catalog's toggle: `?` a second time closes
-            // the glass — the same law the dropdown's Tab, the
-            // picker's space, and the logs' `D` ride (each modal
-            // closes on its own key's second press). Every OTHER key
+            // the glass — the same law the dropdown's Tab and the
+            // picker's space ride (each modal closes on its own key's
+            // second press). Every OTHER key
             // stays swallowed: the glass owns the keyboard, the
             // catalog is read-only documentation.
             crossterm::event::KeyCode::Char('?') if kind.is_hints() => {
@@ -220,29 +215,15 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
-            // The scrollable bodies (diary, keybind catalog, progress
+            // The scrollable bodies (keybind catalog, progress
             // dialog, operation summary): arrows step the scroll seat
             // one row at a time — no cursor to walk.
-            crossterm::event::KeyCode::Up if kind.is_scrollable() => {
+            crossterm::event::KeyCode::Up if kind.is_scrollable_body() => {
                 kind.scroll_up(1);
                 Flow::Continue
             }
-            crossterm::event::KeyCode::Down if kind.is_scrollable() => {
+            crossterm::event::KeyCode::Down if kind.is_scrollable_body() => {
                 kind.scroll_down(1);
-                Flow::Continue
-            }
-            crossterm::event::KeyCode::PageUp if kind.is_logs() => {
-                kind.page_up();
-                Flow::Continue
-            }
-            crossterm::event::KeyCode::PageDown if kind.is_logs() => {
-                kind.page_down();
-                Flow::Continue
-            }
-            crossterm::event::KeyCode::End | crossterm::event::KeyCode::Char('G')
-                if kind.is_logs() =>
-            {
-                kind.diary_live();
                 Flow::Continue
             }
             crossterm::event::KeyCode::Up => {
@@ -257,8 +238,8 @@ pub(super) fn handle_key(
             // scrolling the top-anchored scrollable dialogs (`Hints`,
             // `Progress`, `Operations`) and walking the cursor across
             // the five choosers (`Processes`, `Presets`, `Categories`,
-            // `Menu`, `Confirm`), while the diary keeps arrows-only.
-            // The digit keys stay the tab digits under every chooser
+            // `Menu`, `Confirm`). The digit keys stay the tab digits
+            // under every chooser
             // but the menu, whose digit-jump stays. Silent aliases: no
             // leg, no corner hint, no catalog row names them.
             crossterm::event::KeyCode::Char('j') => {
@@ -282,18 +263,19 @@ pub(super) fn handle_key(
                 Flow::Continue
             }
             // Enter acts only where a cursor
-            // acts: the log modal, the
-            // progress dialog, and the
-            // operation summary have none, so
-            // Enter no-ops there (the
-            // diary is not a chooser; neither
-            // dialog is either) — and the
+            // acts: the progress dialog and
+            // the operation summary have
+            // none, so Enter no-ops there
+            // (neither dialog is a chooser) —
+            // and the
             // category dialog's Enter is
             // inert too (its corner names the
             // whole map: `p`, `P`, `esc` —
             // Enter would close the glass
             // behind a no-op).
-            crossterm::event::KeyCode::Enter if !kind.is_scrollable() && !kind.is_categories() => {
+            crossterm::event::KeyCode::Enter
+                if !kind.is_scrollable_body() && !kind.is_categories() =>
+            {
                 // THE DISPATCH: the modal is taken — the helper owns
                 // it (every choice closes the glass behind it; the
                 // mouse's row-click shares the exact path).
@@ -305,12 +287,13 @@ pub(super) fn handle_key(
         None => match key.code {
             crossterm::event::KeyCode::Char('q') => Flow::Quit,
             // THE TAB DIGITS: direct selection — `1` home,
-            // `2` the aimed monitor's screen. Global chrome (the strip
-            // is both screens'), gated like any key (the config gate
-            // above swallows it; a modal above that — drivers swap on
-            // no-modal passes only).
+            // `2` the aimed monitor's screen, `3` the log page.
+            // Global chrome (the strip is every page's), gated like
+            // any key (the config gate above swallows it; a modal
+            // above that — drivers swap on no-modal passes only).
             crossterm::event::KeyCode::Char('1') => switch_tab(state, monitor, Tab::Dashboard),
             crossterm::event::KeyCode::Char('2') => switch_tab(state, monitor, Tab::Monitor),
+            crossterm::event::KeyCode::Char('3') => switch_tab(state, monitor, Tab::Logs),
             // THE TAB CYCLE: `H` previous, `L` next, WRAPPING the
             // strip — the same global chrome the digits speak, beside
             // them, riding [`switch_tab`] through the same pager.
@@ -402,27 +385,6 @@ pub(super) fn handle_key(
                 monitor.rescan_config(),
                 Settled::ConfigRescanned,
             ),
-            // The logging dialog (the
-            // letter's `L`, retired once for
-            // `d`, restored when `d` became
-            // the config discard's — and now
-            // the capital `D` debug: the
-            // discard and the diary live on
-            // different keys for good): the
-            // ring's tail as a NEAR-FULL
-            // centered overlay, LIVE — the
-            // ring has recorded from TUI
-            // start and the modal repaints
-            // from it every frame; only the
-            // old pane's render site moved
-            // into it. `D` TOGGLES: the
-            // second press closes. GLOBAL
-            // chrome — the diary floats over
-            // either screen.
-            crossterm::event::KeyCode::Char('D') => {
-                state.modal = Some(Kind::logs(tee.clone()));
-                Flow::Continue
-            }
             // THE SHUTDOWN (`s`): the daemon's goodbye gains its key.
             // GLOBAL — the daemon is the world's own, either screen
             // speaks it. The CONFIRM glass first: the question as
@@ -727,6 +689,14 @@ pub(super) fn handle_key(
                 // whole set lives beside the table
                 // ([`dash::dashboard_key`]), the file law's own split.
                 Tab::Dashboard => dash::dashboard_key(key_code, state, monitor, dashboard_driver),
+                // THE LOG PAGE: the scroll seat's own verbs (the
+                // arrows, the pages, `G`, and their un-advertised
+                // twins) — the seat answers, nothing else is scoped
+                // here.
+                Tab::Logs => {
+                    state.logs.key(key_code);
+                    Flow::Continue
+                }
             },
         },
     }
@@ -770,7 +740,7 @@ pub(super) fn config_flow<T: Send + 'static>(
 /// the config gate swallows it, a modal owns the keyboard.
 /// The strip's ring — the order the labels paint, the order `H`/`L`
 /// cycle. The dashboard::strip paints the same sequence.
-const TAB_RING: [Tab; 2] = [Tab::Dashboard, Tab::Monitor];
+const TAB_RING: [Tab; 3] = [Tab::Dashboard, Tab::Monitor, Tab::Logs];
 
 /// The cycle's stop: one step along [`TAB_RING`], WRAPPING both ends
 /// (the previous of the first is the last, the next of the last is
@@ -821,6 +791,9 @@ pub(super) fn arrive(
     match state.active {
         Tab::Monitor => monitor_driver.activate(&monitor.summaries, state.background()),
         Tab::Dashboard => dashboard_driver.activate(&monitor.summaries, state.background()),
+        // THE LOG PAGE OWNS NO SUMMARIES: the ring is already alive —
+        // the arrival re-syncs nothing.
+        Tab::Logs => {}
     }
 }
 

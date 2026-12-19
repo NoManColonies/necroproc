@@ -30,7 +30,7 @@ fn wheel(up: bool, column: u16, row: u16) -> MouseEvent {
 /// The wheel's world: a nine-row grove (the glass ceilings need rows
 /// to step over — the fixture's two would fit whole), the session
 /// and the drivers — the dispatch's stand-ins.
-fn grove() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
+fn grove() -> (Monitor, Session, MonitorDriver, DashboardDriver) {
     let names: Vec<String> = (1..=9).map(|index| format!("p{index}")).collect();
     let summaries: Vec<ProcessSummary> = names
         .iter()
@@ -47,13 +47,7 @@ fn grove() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
         0,
         Vec::new(),
     );
-    (
-        monitor,
-        state,
-        RingTee::new(8),
-        monitor_driver,
-        dashboard_driver,
-    )
+    (monitor, state, monitor_driver, dashboard_driver)
 }
 
 /// A nine-preset summary — the picker's wheel needs rows to step
@@ -128,7 +122,7 @@ fn seed_glass(state: &mut Session) {
 /// wheel's own file.
 #[test]
 fn the_table_wheels_the_offset_and_nothing_else_moves() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     state.active = Tab::Dashboard;
     // The render-written geometry: the tree on the upper half, the
     // table on the lower (dash.rs's own stand-in).
@@ -158,7 +152,6 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_scroll, 8,
@@ -182,7 +175,7 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
 
     // UNSEATED, THE SAME LAW: a fresh world, the same notch, the
     // same step — no branch on the seat.
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     state.active = Tab::Dashboard;
     dashboard_driver.tree_area = Rect {
         x: 0,
@@ -203,7 +196,6 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 3, "the free look stepped");
     assert_eq!(dashboard_driver.table_selected, None, "no seat was lit");
@@ -227,7 +219,7 @@ fn the_table_wheels_the_offset_and_nothing_else_moves() {
 /// never scrolls). The cursor never moves by wheel.
 #[test]
 fn each_chooser_wheels_its_window_and_the_cursor_holds() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
 
     // THE DROPDOWN: the window walks, the cursor born on the
     // anchored p1 holds through every notch.
@@ -239,7 +231,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 3, "one notch stepped the window three");
     assert_eq!(
@@ -253,7 +244,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         window_of(&state),
@@ -266,7 +256,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 5, "the ceiling is a wall");
     handle_mouse(
@@ -275,7 +264,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 2, "one notch back up");
     handle_mouse(
@@ -284,7 +272,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_mouse(
         wheel(true, 40, 10),
@@ -292,7 +279,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 0, "the floor is a wall too");
     state.modal = None;
@@ -308,7 +294,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert_eq!(
             window_of(&state),
@@ -322,7 +307,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 2, "the picker's window walked back up");
     assert_eq!(chooser_cursor(&state), 0, "the picker's cursor held");
@@ -338,7 +322,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 0, "the fitting glass never scrolls");
     assert_eq!(chooser_cursor(&state), 0, "the menu's cursor held");
@@ -356,7 +339,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert_eq!(
             window_of(&state),
@@ -370,7 +352,6 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 2, "the dialog's window walked back up");
     assert!(state.modal.is_some(), "the dialog never closed itself");
@@ -383,7 +364,7 @@ fn each_chooser_wheels_its_window_and_the_cursor_holds() {
 /// rides the value change), and a one-row set has nowhere to go.
 #[test]
 fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     seed_glass(&mut state);
 
@@ -395,7 +376,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('p')),
@@ -403,7 +383,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::search_editing),
@@ -416,7 +395,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         window_of(&state),
@@ -437,7 +415,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::search_standing),
@@ -449,7 +426,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 5, "the standing query's ceiling");
 
@@ -462,7 +438,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('9')),
@@ -470,7 +445,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(cursor_of(&state).as_deref(), Some("p9"), "the one match");
     assert_eq!(window_of(&state), 0, "the one-row set parks at 0");
@@ -480,7 +454,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_mouse(
         wheel(true, 40, 10),
@@ -488,7 +461,6 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         window_of(&state),
@@ -509,7 +481,7 @@ fn the_dropdown_wheels_the_searched_set_standing_or_editing() {
 /// before any paint parks the window at its ceiling.
 #[test]
 fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     seed_glass(&mut state);
 
@@ -521,7 +493,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_mouse(
         wheel(false, 40, 10),
@@ -529,7 +500,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 5, "the window drifted to the ceiling");
     assert_eq!(
@@ -547,7 +517,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -568,7 +537,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -590,7 +558,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
     }
     assert_eq!(
@@ -609,7 +576,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_mouse(
         wheel(true, 40, 10),
@@ -617,7 +583,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(window_of(&state), 0, "the wheel drifted the window home");
     assert_eq!(
@@ -631,7 +596,6 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -649,7 +613,7 @@ fn the_drifted_row_comes_to_the_viewport_and_the_view_holds() {
 /// column. The cursor never moves by wheel.
 #[test]
 fn the_hover_follows_the_wheel_on_every_surface() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
 
     // THE CHOOSER: the hover seeded on p1's row, one notch with the
     // pointer on the glass's first body row — the window stepped 3,
@@ -667,7 +631,6 @@ fn the_hover_follows_the_wheel_on_every_surface() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let hover_of = |state: &Session| match state.modal.as_ref() {
         Some(Kind::Processes { hover, .. }) => *hover,
@@ -691,7 +654,6 @@ fn the_hover_follows_the_wheel_on_every_surface() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         hover_of(&state),
@@ -724,7 +686,6 @@ fn the_hover_follows_the_wheel_on_every_surface() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 3, "the notch stepped");
     assert_eq!(
@@ -748,7 +709,6 @@ fn the_hover_follows_the_wheel_on_every_surface() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.sidebar_scroll, 3,
@@ -768,7 +728,7 @@ fn the_hover_follows_the_wheel_on_every_surface() {
 /// pointer's row speaks the cyan while it rests there.
 #[test]
 fn the_confirm_holds_cancel_through_either_notch() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     state.modal = Some(Kind::confirm(
         "restart \"p1\"?",
         ConfirmAction::Restart(ProcessName::new("p1")),
@@ -797,7 +757,6 @@ fn the_confirm_holds_cancel_through_either_notch() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         seat_of(&state),
@@ -810,7 +769,6 @@ fn the_confirm_holds_cancel_through_either_notch() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         seat_of(&state),
@@ -830,7 +788,7 @@ fn a_notch_over_a_chooser_never_reaches_the_page_beneath() {
     // THE MONITOR TAB: the pane's scrollback seated three deep, the
     // dropdown up — the notch steps the window, the pane's seat
     // unmoved.
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = grove();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = grove();
     monitor.attach_parser(&ProcessName::new("p1"));
     let verses: Vec<String> = (1..=30).map(|index| format!("verse {index}")).collect();
     monitor.feed_chosen(verses.join("\r\n").as_bytes());
@@ -844,7 +802,6 @@ fn a_notch_over_a_chooser_never_reaches_the_page_beneath() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         window_of(&state),
@@ -890,7 +847,6 @@ fn a_notch_over_a_chooser_never_reaches_the_page_beneath() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         window_of(&state),

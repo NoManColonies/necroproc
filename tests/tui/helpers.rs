@@ -504,9 +504,10 @@ pub(crate) fn open_progress(
     )
 }
 
-pub(crate) fn open_log_modal(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
-    writer.write_all(b"D").expect("type D into the window");
-    wait_until(captured, &[" logging (capacity "]);
+/// Press `3` and wait for the log page's rule — the page moved the
+pub(crate) fn open_log_page(writer: &mut dyn std::io::Write, captured: &Arc<Mutex<Vec<u8>>>) {
+    writer.write_all(b"3").expect("type 3 into the window");
+    wait_until(captured, &["logging (capacity"]);
 }
 
 /// The splash's single-cell needle — the skull's left tooth

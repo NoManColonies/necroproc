@@ -8,11 +8,11 @@ use super::*;
 
 /// THE STRIP'S RING: `H` previous, `L` next, WRAPPING — from the
 /// monitor `L` rides home to the dashboard, from the dashboard `H`
-/// wraps back to the monitor. `L` is no longer the diary's key: the
+/// wraps across the three stops. `L` is no longer the diary's key: the
 /// press raises no glass, the strip carries the motion.
 #[test]
 fn the_h_and_l_cycle_the_strip_and_wrap() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let mut press = |code, state: &mut Session, monitor: &mut Monitor| -> Flow {
         handle_key(
             key(code),
@@ -20,13 +20,18 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
             monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         )
     };
 
-    // The fixture boots on the monitor: L wraps home to the
-    // dashboard, H wraps back — both ends proven from the one seat.
+    // The fixture boots on the monitor: the forward gear rides the
+    // whole ring — monitor → log → dashboard → monitor — wrapping
+    // both ends from the one seat.
     assert_eq!(state.active, Tab::Monitor, "the fixture's landing");
+    assert!(matches!(
+        press(KeyCode::Char('L'), &mut state, &mut monitor),
+        Flow::Continue
+    ));
+    assert_eq!(state.active, Tab::Logs, "L walked to the log page");
     assert!(matches!(
         press(KeyCode::Char('L'), &mut state, &mut monitor),
         Flow::Continue
@@ -36,37 +41,36 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
         press(KeyCode::Char('H'), &mut state, &mut monitor),
         Flow::Continue
     ));
-    assert_eq!(state.active, Tab::Monitor, "H wrapped forward");
+    assert_eq!(state.active, Tab::Logs, "H walked back to the log");
+    assert!(matches!(
+        press(KeyCode::Char('H'), &mut state, &mut monitor),
+        Flow::Continue
+    ));
+    assert_eq!(state.active, Tab::Monitor, "H wrapped forward again");
 
-    // The forward gear rides twice: monitor → dashboard → monitor.
-    for _ in 0..2 {
-        press(KeyCode::Char('L'), &mut state, &mut monitor);
-    }
-    assert_eq!(state.active, Tab::Monitor, "L wrapped the ring whole");
-
-    // No glass rose: the diary's key is `D` — `L` speaks only the
-    // strip now.
+    // THE RETIREMENT: `D` is mapped nowhere — no glass ever rose on
+    // it, the cycle left alone.
     assert!(state.modal.is_none(), "L raised no glass");
     assert!(matches!(
         press(KeyCode::Char('D'), &mut state, &mut monitor),
         Flow::Continue
     ));
     assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-        "D raises the diary the cycle left alone"
+        state.modal.is_none(),
+        "D raises nothing — the diary retired"
     );
 }
 
 /// THE GATE'S PRECEDENCE OVER THE CYCLE: a pending config change
 /// owns the keyboard — `H`/`L` wait with every verb, the strip
-/// frozen until the acknowledge lands. `D` waits too (the diary's
-/// toggle is a verb like any other under the note).
+/// frozen until the acknowledge lands. `3` waits too (the page's
+/// switch is a verb like any other under the gate).
 #[test]
-fn the_gate_holds_the_cycle_and_the_diary() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+fn the_gate_holds_the_cycle_and_the_page() {
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.config_gate = true;
 
-    for code in [KeyCode::Char('H'), KeyCode::Char('L'), KeyCode::Char('D')] {
+    for code in [KeyCode::Char('H'), KeyCode::Char('L'), KeyCode::Char('3')] {
         assert!(
             matches!(
                 handle_key(
@@ -75,7 +79,6 @@ fn the_gate_holds_the_cycle_and_the_diary() {
                     &mut monitor,
                     &mut monitor_driver,
                     &mut dashboard_driver,
-                    &tee
                 ),
                 Flow::Continue
             ),
@@ -98,13 +101,12 @@ fn the_gate_holds_the_cycle_and_the_diary() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
     assert_eq!(
         state.active,
-        Tab::Dashboard,
+        Tab::Logs,
         "the lifted gate hands the strip back"
     );
 }

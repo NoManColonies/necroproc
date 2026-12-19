@@ -36,9 +36,7 @@ use super::boot::boot_arms;
 use super::boot::window_resized;
 use super::dashboard_beat_deadline;
 use super::driver::DashboardDriver;
-use super::driver::DashboardWake;
 use super::driver::MonitorDriver;
-use super::driver::MonitorWake;
 use super::driver::Tab;
 use super::driver::Wake;
 use super::driver::outcome_of;
@@ -57,7 +55,6 @@ use super::operations::FeedWake;
 use super::progress;
 use super::progress::Dialog;
 use super::session::Session;
-use super::throb_deadline;
 use super::view::applied_receipt;
 use super::view::draw;
 
@@ -118,10 +115,19 @@ pub(super) async fn window(
     // same arithmetic at first light.
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
+    // THE LOG PAGE'S LIVE RING: the constructor's dead stand-in seat
+    // swaps for the session's own — the ring cloned whole (the retired
+    // modal cloned it at open; the page is born with the window).
+    state.logs = crate::tui::logs::LogPage::new(tee.clone());
     // THE STRIP'S LIVE CHANNEL: the shared ritual's refused-fact
     // receiver swaps in over the constructor's dead stand-in — the
     // full window is the one Session whose contest has a speaker.
     state.strip_note_rx = strip_note_rx;
+    // THE LOG PAGE'S WATCH: a mutable clone of the ring's redraw —
+    // shared subscription, the waits sequential (only the active
+    // page's arm is ever selected; the wake block borrows it per
+    // pass, the seen marker copying whole at each construction).
+    let mut logs_redraw = redraw.clone();
     let mut monitor_driver = MonitorDriver::new(redraw, &monitor.summaries, state.background());
     let mut dashboard_driver =
         DashboardDriver::new(stats, &monitor.summaries, state.background(), categories);
@@ -215,6 +221,15 @@ pub(super) async fn window(
             match active {
                 Tab::Monitor => Wake::Monitor(monitor_driver.wait().await),
                 Tab::Dashboard => Wake::Dashboard(dashboard_driver.wait().await),
+                // THE LOG PAGE'S WAKE: the ring's redraw alone — the
+                // lines are the page's only moving truth (the beat
+                // and the throb are the other pages' arms; the
+                // clone shares the one watch, the waits never run
+                // concurrently).
+                Tab::Logs => {
+                    let _ = logs_redraw.changed().await;
+                    Wake::Logs
+                }
             }
         };
         tokio::select! {
@@ -275,7 +290,6 @@ pub(super) async fn window(
                                 &mut monitor,
                                 &mut monitor_driver,
                                 &mut dashboard_driver,
-                                tee,
                             ) {
                                 Flow::Continue => {}
                                 Flow::Quit => break 'window Ending::Goodbye(None),
@@ -316,7 +330,6 @@ pub(super) async fn window(
                             &mut monitor,
                             &mut monitor_driver,
                             &mut dashboard_driver,
-                            tee,
                         ) {
                             Flow::Continue => {}
                             Flow::Quit => break 'window Ending::Goodbye(None),
@@ -748,6 +761,9 @@ pub(super) async fn window(
                                 dashboard_driver.beat_at =
                                     dashboard_beat_deadline(&monitor.summaries);
                             }
+                            // THE LOG PAGE OWNS NO BEAT: no uptime
+                            // renders on it.
+                            Tab::Logs => {}
                         }
                         rearm_throb(
                             &mut monitor_driver,
@@ -856,103 +872,20 @@ pub(super) async fn window(
                 // rides it at once, never waiting for a beat.
                 herdr.observe(&monitor.summaries, state.background());
             }
-            // THE ACTIVE SCREEN'S ARMS: whichever driver is up answers.
-            wake = wake => match wake {
-                // — THE MONITOR'S —
-                // Fresh content: a completed log line or fed pane bytes bumped
-                // the tee's channel. A burst coalesces into one wake.
-                Wake::Monitor(MonitorWake::Redraw) => {}
-                // The uptime beat: exactly when a humanized form next
-                // changes. The sync refreshes the strip's other facts
-                // too (drift repair), then re-arms from the fresh
-                // truth.
-                Wake::Monitor(MonitorWake::Beat) => {
-                    monitor.sync().await;
-                    herdr.observe(&monitor.summaries, state.background());
-                    monitor_driver.beat_at = beat_deadline(&monitor.summaries);
-                }
-                // The progress dialog's throbber pulse: one tick per
-                // [`THROB_STEP`] while the walk runs. The deadline
-                // re-derives HERE — nowhere else fires this arm — and
-                // disarms the moment the walk concluded (`advance`
-                // answers false) or the dialog closed: the quiet world
-                // draws nothing again.
-                Wake::Monitor(MonitorWake::Throb) => {
-                    // ONE PULSE, ONE TICK: every monitor-page pulse
-                    // advances the world's throb tick — the horde
-                    // line's in-flight bucket (and the dashboard's
-                    // tree rows, on its return) take their frames
-                    // from it. The arm's re-derivation follows the
-                    // pulse's owner: the dialog's walk governs its
-                    // own advance; everything else re-arms while the
-                    // stage holds in-flight work.
-                    dashboard_driver.throb_tick += 1;
-                    monitor_driver.throb_at = match state.modal.as_mut() {
-                        Some(Kind::Progress(dialog)) => {
-                            if dialog.advance() {
-                                Some(tokio::time::Instant::now() + progress::THROB_STEP)
-                            } else {
-                                None
-                            }
-                        }
-                        // The dropdown's rows keep their own frame
-                        // count — the modal tick the rows read —
-                        // walking the same two frames the world tick
-                        // just advanced.
-                        Some(Kind::Processes { tick, .. }) => {
-                            *tick += 1;
-                            throb_deadline(&monitor.summaries, state.background())
-                        }
-                        _ => throb_deadline(&monitor.summaries, state.background()),
-                    };
-                }
-                // The sweep's, the ripple's and the leaver's beats: the
-                // deadlines derive at the render's tail — these arms only
-                // quiet the frozen world (the unfreeze re-arms at its own).
-                Wake::Monitor(MonitorWake::Swap)
-                | Wake::Dashboard(DashboardWake::Ripple)
-                | Wake::Dashboard(DashboardWake::Leaver) => {
-                    if state.frozen {
-                        monitor_driver.swap_at = None;
-                        dashboard_driver.ripple_at = None;
-                        dashboard_driver.leaver_at = None;
-                    }
-                }
-                // — THE DASHBOARD'S —
-                // A fresh frame: the sampler's latest telemetry. The
-                // table joins it by name against the synced summaries
-                // at the draw; the frame itself is the whole update.
-                Wake::Dashboard(DashboardWake::Frame(frame)) => {
-                    dashboard_driver.latest = frame;
-                }
-                // The table's uptime beat: the same drift repair the monitor's
-                // beat runs — sync, then re-arm from the fresh truth (the
-                // dashboard's own rule: every attempt that renders an uptime).
-                Wake::Dashboard(DashboardWake::Beat) => {
-                    monitor.sync().await;
-                    herdr.observe(&monitor.summaries, state.background());
-                    dashboard_driver.beat_at = dashboard_beat_deadline(&monitor.summaries);
-                }
-                // The tree rows' throbber pulse: one tick per
-                // [`progress::THROB_STEP`] while a process holds the
-                // stage in flight. The counter is THE WORLD'S tick —
-                // the horde summary's in-flight bucket takes its
-                // frame from it too, above both pages; the deadline
-                // re-derives from the current summaries — the moment
-                // the world settles, the arm disarms and the quiet
-                // world draws nothing again.
-                Wake::Dashboard(DashboardWake::Throb) => {
-                    dashboard_driver.throb_tick += 1;
-                    dashboard_driver.throb_at = throb_deadline(&monitor.summaries, state.background());
-                }
-                // The stream ended — a dark daemon: retire into
-                // pending and quiet (the lifecycle's own discipline).
-                // The last frame stays on the glass; the next `1`
-                // press renders `—` stats against the ring's carried
-                // news.
-                Wake::Dashboard(DashboardWake::Ended) => {
-                    dashboard_driver.retire();
-                }
+            // THE ACTIVE SCREEN'S ARMS: whichever driver is up
+            // answers — the whole body in the wake module (the file
+            // law's own move; the arms' laws live beside their
+            // enum).
+            wake = wake => {
+                super::wake::handle(
+                    wake,
+                    &mut monitor,
+                    &mut state,
+                    &mut monitor_driver,
+                    &mut dashboard_driver,
+                    &mut *herdr,
+                )
+                .await
             }
         }
         // While the freeze page is out, the world keeps spinning but

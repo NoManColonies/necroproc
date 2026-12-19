@@ -62,14 +62,13 @@ fn seat_glass(state: &mut Session, glass: Rect) {
 /// ACTIVE page's surfaces.
 #[test]
 fn the_question_mark_opens_the_catalog_on_both_pages() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let flow = handle_key(
         key(KeyCode::Char('?')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     let Kind::Hints { sections, .. } = state.modal.as_ref().expect("the catalog is up") else {
@@ -88,7 +87,6 @@ fn the_question_mark_opens_the_catalog_on_both_pages() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Kind::Hints { sections, .. } = state.modal.as_ref().expect("the catalog is up") else {
         panic!("the dashboard page raises the catalog");
@@ -105,7 +103,7 @@ fn the_question_mark_opens_the_catalog_on_both_pages() {
 /// — `?` under the pending note raises nothing, the gate staying).
 #[test]
 fn the_catalog_never_stacks_and_the_gate_swallows_the_key() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Some(Kind::confirm("test?", ConfirmAction::Shutdown));
     let _ = handle_key(
         key(KeyCode::Char('?')),
@@ -113,14 +111,13 @@ fn the_catalog_never_stacks_and_the_gate_swallows_the_key() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(state.modal, Some(Kind::Confirm { .. })),
         "the confirm stays — the catalog never stacks under a modal"
     );
 
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.config_gate = true;
     let flow = handle_key(
         key(KeyCode::Char('?')),
@@ -128,7 +125,6 @@ fn the_catalog_never_stacks_and_the_gate_swallows_the_key() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.config_gate, "the gate stays up");
@@ -141,14 +137,13 @@ fn the_catalog_never_stacks_and_the_gate_swallows_the_key() {
 /// its own glass, every other key staying swallowed under it.
 #[test]
 fn the_question_mark_toggles_the_catalog() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let _ = handle_key(
         key(KeyCode::Char('?')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::is_hints),
@@ -161,7 +156,6 @@ fn the_question_mark_toggles_the_catalog() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "the second `?` closed the glass");
@@ -172,7 +166,6 @@ fn the_question_mark_toggles_the_catalog() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::is_hints),
@@ -186,14 +179,13 @@ fn the_question_mark_toggles_the_catalog() {
 /// closes.
 #[test]
 fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let _ = handle_key(
         key(KeyCode::Char('?')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 0, "the seat opens at the body's top");
     let _ = handle_key(
@@ -202,7 +194,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 1, "Down advances into the body");
     let _ = handle_key(
@@ -211,7 +202,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 0, "Up returns to the top, floored at 0");
     let _ = handle_key(
@@ -220,7 +210,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 1, "j advances into the body");
     let _ = handle_key(
@@ -229,7 +218,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 0, "k returns to the top, floored at 0");
 
@@ -239,7 +227,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_some(), "Enter is inert — the glass stays");
@@ -250,7 +237,6 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "Esc closes the catalog");
@@ -263,14 +249,13 @@ fn the_arrows_scroll_the_seat_and_enter_stays_inert_and_esc_closes() {
 /// wheel rides the scroll seat.
 #[test]
 fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let _ = handle_key(
         key(KeyCode::Char('?')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     // The painted glass: a 40×10 pane standing at (20, 2).
     seat_glass(&mut state, Rect::new(20, 2, 40, 10));
@@ -282,7 +267,6 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "the outside click dismissed");
@@ -294,7 +278,6 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     seat_glass(&mut state, Rect::new(20, 2, 40, 10));
     let flow = handle_mouse(
@@ -303,7 +286,6 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_some(), "the row click is inert");
@@ -317,7 +299,6 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 3, "wheel down advances the seat");
     let _ = handle_mouse(
@@ -326,7 +307,6 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(scroll_of(&state), 0, "wheel up returns the seat");
 }
@@ -336,14 +316,13 @@ fn the_mouse_dismisses_off_the_glass_and_leaves_the_rows_inert() {
 /// (the modal remap riding free).
 #[test]
 fn the_corner_leg_fires_its_keybind_through_the_real_dispatch() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let _ = handle_key(
         key(KeyCode::Char('?')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     seat_glass(&mut state, Rect::new(20, 2, 40, 10));
     // The corner's target, hand-seeded (the render writes them in
@@ -363,7 +342,6 @@ fn the_corner_leg_fires_its_keybind_through_the_real_dispatch() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(

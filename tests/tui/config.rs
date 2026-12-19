@@ -56,13 +56,13 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
         "the note survives the swallowed key: {screen:?}"
     );
 
-    // `L` is SWALLOWED: the diary never opens.
-    writer.write_all(b"D").expect("type D into the window");
+    // `3` is SWALLOWED: the log page never lands.
+    writer.write_all(b"3").expect("type 3 into the window");
     std::thread::sleep(Duration::from_millis(300));
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("logging (capacity"),
-        "the diary is swallowed under the gate: {screen:?}"
+        "the log page is swallowed under the gate: {screen:?}"
     );
     assert!(
         screen.contains("config change pending"),
@@ -76,11 +76,11 @@ fn the_config_note_gates_the_keyboard_until_the_acknowledge() {
     writer.write_all(b"a").expect("type a into the window");
     wait_until_gone(&captured, "config change pending");
 
-    // The diary answers again — and it carries the apply's receipt.
-    writer.write_all(b"D").expect("type D into the window");
+    // The page answers again — and it carries the apply's receipt.
+    writer.write_all(b"3").expect("type 3 into the window");
     wait_until_gated(&captured, &["logging (capacity", "config applied"]);
 
-    writer.write_all(b"D").expect("type D to close the diary");
+    writer.write_all(b"1").expect("type 1 to walk home");
 
     let _ = child.kill();
     let _ = child.wait();
@@ -131,11 +131,11 @@ fn a_rival_apply_lifts_the_gate_and_retires_the_stale_note() {
     wait_until_gone(&captured, "config change pending");
     wait_until_gated(&captured, &["config applied"]);
 
-    // THE GATE LIFTED: the diary answers again.
+    // THE GATE LIFTED: the page answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
-    writer.write_all(b"D").expect("type D into the window");
+    writer.write_all(b"3").expect("type 3 into the window");
     wait_until(&captured, &["logging (capacity"]);
-    writer.write_all(b"D").expect("type D to close the diary");
+    writer.write_all(b"1").expect("type 1 to walk home");
 
     let _ = child.kill();
     let _ = child.wait();
@@ -184,11 +184,11 @@ fn a_rival_discard_lifts_the_gate_and_retires_the_stale_note() {
     wait_until_gone(&captured, "config change pending");
     wait_until_gated(&captured, &["config discarded"]);
 
-    // THE GATE LIFTED: the diary answers again.
+    // THE GATE LIFTED: the page answers again.
     let mut writer = master.take_writer().expect("take the pty writer");
-    writer.write_all(b"D").expect("type D into the window");
+    writer.write_all(b"3").expect("type 3 into the window");
     wait_until(&captured, &["logging (capacity"]);
-    writer.write_all(b"D").expect("type D to close the diary");
+    writer.write_all(b"1").expect("type 1 to walk home");
 
     let _ = child.kill();
     let _ = child.wait();

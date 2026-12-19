@@ -15,7 +15,7 @@ use super::*;
 /// inside the two surfaces).
 #[test]
 fn slash_opens_on_the_focused_table_half_alone() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
     handle_key(
@@ -24,7 +24,6 @@ fn slash_opens_on_the_focused_table_half_alone() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(dashboard_driver.table_search.editing(), "the mode is on");
 
@@ -36,7 +35,6 @@ fn slash_opens_on_the_focused_table_half_alone() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(!dashboard_driver.table_search.editing());
 
@@ -48,7 +46,6 @@ fn slash_opens_on_the_focused_table_half_alone() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         !dashboard_driver.table_search.editing(),
@@ -65,7 +62,6 @@ fn slash_opens_on_the_focused_table_half_alone() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         !dashboard_driver.table_search.editing(),
@@ -80,7 +76,7 @@ fn slash_opens_on_the_focused_table_half_alone() {
 /// filter standing.
 #[test]
 fn the_mode_owns_the_keyboard_and_q_types() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     handle_key(
         key(KeyCode::Char('/')),
@@ -88,7 +84,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     // `q` types — the world keeps running.
@@ -98,7 +93,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -115,7 +109,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
     }
     handle_key(
@@ -124,7 +117,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.query(), "qpr ");
     assert!(state.modal.is_none(), "no confirm glass in the mode");
@@ -137,7 +129,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.focus, focus_before, "Tab waited");
 
@@ -149,7 +140,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(state.active, Tab::Dashboard, "the digits waited");
     assert_eq!(
@@ -165,7 +155,6 @@ fn the_mode_owns_the_keyboard_and_q_types() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(!dashboard_driver.table_search.editing());
     assert_eq!(
@@ -180,7 +169,7 @@ fn the_mode_owns_the_keyboard_and_q_types() {
 /// empty-Backspace never do.
 #[test]
 fn the_reset_rides_the_value() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
     // The view walked: a cursor and a scroll standing.
@@ -190,7 +179,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     dashboard_driver.table_scroll = 3;
     assert_eq!(dashboard_driver.table_selected, Some(0));
@@ -203,7 +191,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 3, "the open never resets");
 
@@ -214,7 +201,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(0));
     assert_eq!(
@@ -230,7 +216,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Down),
@@ -238,7 +223,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -254,7 +238,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(0), "the pop reset");
     assert_eq!(dashboard_driver.table_search.query(), "");
@@ -267,7 +250,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Down),
@@ -275,7 +257,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(1), "the walk");
 
@@ -288,7 +269,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Backspace),
@@ -296,7 +276,6 @@ fn the_reset_rides_the_value() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -311,7 +290,7 @@ fn the_reset_rides_the_value() {
 /// standing search clears, the empty esc stays the old unmapped key.
 #[test]
 fn the_esc_ladder_follows_the_commit_boundary() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
     // A standing search, submitted with the view scrolled (the
@@ -323,7 +302,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     for c in ['a', 'p'] {
         handle_key(
@@ -332,7 +310,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
     }
     handle_key(
@@ -341,7 +318,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     dashboard_driver.table_scroll = 5;
     assert_eq!(dashboard_driver.table_search.query(), "ap");
@@ -353,7 +329,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(dashboard_driver.table_search.editing());
     handle_key(
@@ -362,7 +337,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(!dashboard_driver.table_search.editing());
     assert_eq!(
@@ -383,7 +357,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.query(), "");
     assert_eq!(dashboard_driver.table_scroll, 0, "the clear reset");
@@ -395,7 +368,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.query(), "");
 
@@ -406,7 +378,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -414,7 +385,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.query(), "w");
     handle_key(
@@ -423,7 +393,6 @@ fn the_esc_ladder_follows_the_commit_boundary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(!dashboard_driver.table_search.editing());
     assert_eq!(
@@ -440,7 +409,7 @@ fn the_esc_ladder_follows_the_commit_boundary() {
 /// other char (no exception table).
 #[test]
 fn the_arrows_belong_to_the_input_and_jk_type() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     handle_key(
         key(KeyCode::Char('/')),
@@ -448,7 +417,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -456,7 +424,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     // The one index space: the searched set is web's alone.
@@ -472,7 +439,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Down),
@@ -480,7 +446,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_selected,
@@ -496,7 +461,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.caret(), 0, "the head bound");
     handle_key(
@@ -505,7 +469,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('e')),
@@ -513,7 +476,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_search.query(),
@@ -536,7 +498,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.query(), "w", "the eat");
     assert_eq!(dashboard_driver.table_search.caret(), 0);
@@ -549,7 +510,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_search.caret(), 1, "the tail");
     handle_key(
@@ -558,7 +518,6 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.table_search.query(),
@@ -572,7 +531,7 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
 /// is swallowed like every non-`a`/`d` key — no mode ever opens.
 #[test]
 fn the_config_gate_outranks_the_search() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     state.config_gate = true;
     state.note = Some(Note::new(
@@ -586,7 +545,6 @@ fn the_config_gate_outranks_the_search() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         !dashboard_driver.table_search.editing(),

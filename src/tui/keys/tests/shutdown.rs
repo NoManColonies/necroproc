@@ -13,14 +13,13 @@ use super::*;
 /// question.
 #[test]
 fn s_opens_the_confirm_born_on_cancel() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let flow = handle_key(
         key(KeyCode::Char('s')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "the glass rises quietly");
     let Some(Kind::Confirm {
@@ -45,14 +44,13 @@ fn s_opens_the_confirm_born_on_cancel() {
 /// shutdown wire — the future joining the select as a control verb.
 #[test]
 fn the_dispatch_maps_the_choice() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     handle_key(
         key(KeyCode::Char('s')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     // Enter on CANCEL: the glass closes, no wire.
@@ -62,7 +60,6 @@ fn the_dispatch_maps_the_choice() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "the cancel closes quietly");
     assert!(state.modal.is_none(), "the glass is gone");
@@ -76,7 +73,6 @@ fn the_dispatch_maps_the_choice() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Up),
@@ -84,7 +80,6 @@ fn the_dispatch_maps_the_choice() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let flow = handle_key(
         key(KeyCode::Enter),
@@ -92,7 +87,6 @@ fn the_dispatch_maps_the_choice() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Shutdown(_)),
@@ -107,7 +101,7 @@ fn the_dispatch_maps_the_choice() {
 /// loop's own arm; the full window's rise rides [`shutdown::rise`]).
 #[test]
 fn the_restart_choice_fires_the_same_flow_and_marks_the_session() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let verdict = crate::rpc::version_verdict(env!("CARGO_PKG_VERSION"), Some("0.9.0"));
     state.modal = Some(Kind::version_mismatch(&verdict));
     let flow = fire_confirm(
@@ -115,7 +109,6 @@ fn the_restart_choice_fires_the_same_flow_and_marks_the_session() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Shutdown(_)),
@@ -131,7 +124,7 @@ fn the_restart_choice_fires_the_same_flow_and_marks_the_session() {
 /// frame), and the pulse arming the loop.
 #[test]
 fn the_rise_installs_the_wire_and_builds_the_page() {
-    let (monitor, mut state, _tee, _monitor_driver, _dashboard_driver) = world();
+    let (monitor, mut state, _monitor_driver, _dashboard_driver) = world();
     state.note = Some(Note::new(
         String::from("a refusal"),
         tokio::time::Instant::now(),
@@ -155,7 +148,7 @@ fn the_rise_installs_the_wire_and_builds_the_page() {
 /// reflex (the panicking operator's law under every state).
 #[test]
 fn every_key_is_dead_under_the_page_but_ctrl_c() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
     for code in [
         KeyCode::Char('q'),
@@ -174,7 +167,6 @@ fn every_key_is_dead_under_the_page_but_ctrl_c() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(matches!(flow, Flow::Continue), "{code:?} is swallowed");
         assert!(state.modal.is_none(), "no glass rises under the page");
@@ -189,7 +181,6 @@ fn every_key_is_dead_under_the_page_but_ctrl_c() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee,
             ),
             Flow::Quit
         ),
@@ -202,7 +193,7 @@ fn every_key_is_dead_under_the_page_but_ctrl_c() {
 #[test]
 fn the_mouse_is_inert_under_the_page() {
     use crossterm::event::MouseButton;
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
     for kind in [
         MouseEventKind::ScrollUp,
@@ -221,7 +212,6 @@ fn the_mouse_is_inert_under_the_page() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(matches!(flow, Flow::Continue), "{kind:?} is consumed");
     }
@@ -232,14 +222,13 @@ fn the_mouse_is_inert_under_the_page() {
 /// the cancel row) are its closers.
 #[test]
 fn esc_closes_the_confirm() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     handle_key(
         key(KeyCode::Char('s')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some());
     handle_key(
@@ -248,7 +237,6 @@ fn esc_closes_the_confirm() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none());
 }
@@ -258,7 +246,7 @@ fn esc_closes_the_confirm() {
 /// that isn't one.
 #[test]
 fn the_config_gate_swallows_s() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.config_gate = true;
     let flow = handle_key(
         key(KeyCode::Char('s')),
@@ -266,7 +254,6 @@ fn the_config_gate_swallows_s() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "no glass rose under the gate");

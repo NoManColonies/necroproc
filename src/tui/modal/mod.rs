@@ -12,19 +12,11 @@
 //! picker lists the monitored process's presets from the `/processes`
 //! snapshot; choosing one issues `POST /pin` — the pin API IS the
 //! preset-selection API, so the choice pins as a root (or swaps,
-//! the swap path) by plain pin semantics. The logging dialog joins them
-//! (`L` — the toggle key the footer advertises): the ring's tail
-//! as a NEAR-FULL centered overlay, LIVE — the old fixed pane
-//! retired and this modal is the ring's only render site now.
+//! the swap path) by plain pin semantics. The ring's render site is
+//! the log page now — the diary retired from this module whole.
 //!
 //! The arrows are a carousel: Up past the first row wraps to the last,
-//! Down past the last to the first — a direction, not a wall. The log
-//! modal has no cursor — Enter no-ops while it is up — but its arrows
-//! scroll: the diary's seat walks the ring's wrapped grid a row
-//! at a time, end-anchored, so the window's content stands still while
-//! the tail moves beneath it; `G`/End release the seat and PgUp/PgDn
-//! ride a glassful per press. The wheel is the diary's while its glass
-//! is up, the pane's otherwise.
+//! Down past the last to the first — a direction, not a wall.
 //!
 //! A modal keeps only its VIEW STATE — and what its rows are of. The
 //! dropdown (Tab) is LIVE: it owns nothing but its name-anchored
@@ -35,10 +27,7 @@
 //! repaints the truth with no close and no reopen. The picker
 //! (`space`) stays a SNAPSHOT taken at open — its rows are a preset
 //! catalog, not the horde, and the catalog cannot shift under the
-//! cursor; the log modal is the other LIVE modal — it holds the ring
-//! itself and repaints from it every frame (no cursor to protect, and
-//! a frozen diary would not be a tail) — though a DETACHED seat holds
-//! its content still: the pin, not a snapshot.
+//! cursor.
 //!
 //! The key mechanics live in the window loop ([`super`]): a modal owns
 //! every keypress but ctrl-c — arrows move, Enter acts, Esc closes —
@@ -46,7 +35,6 @@
 //! deferred-render law paints it around the overlay).
 
 mod catalog;
-mod diary;
 mod glass;
 mod render;
 mod rows;
@@ -71,11 +59,9 @@ use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::tui::driver::Tab;
-use crate::util::logging::RingTee;
 use crate::wire::PresetSummary;
 use crate::wire::ProcessSummary;
 
-use diary::Diary;
 use rows::categories_rows;
 use rows::menu_items;
 use rows::menu_rows;
@@ -160,10 +146,7 @@ pub(super) enum ConfirmAction {
 /// the honest identity regardless). Its rows render from the synced
 /// summaries every frame. The picker is the snapshot: the preset
 /// catalog's rows, payloads, and index cursor owned from open (the
-/// catalog cannot shift under the cursor). The log modal holds the
-/// ring itself — the other LIVE render — plus the scroll SEAT
-/// ([`Diary`]): detached, the window's content is pinned while the
-/// tail moves beneath it — the pin, not a snapshot.
+/// catalog cannot shift under the cursor).
 /// The seated glass's seat: the screen row that raised it (the
 /// glass's top lands there, sliding up just enough to fit) and the
 /// raising panel's band — the glass centers its x within the band,
@@ -297,8 +280,6 @@ pub(super) enum Kind {
         anchor: Anchor,
         glass: Option<Rect>,
     },
-    /// The diary: the ring's live source and its scroll seat.
-    Logs(Diary),
     /// The verb progress dialog: the streamed control verbs' story —
     /// LIVE throughout (rows rebuilt from the synced summaries every
     /// frame, the conclusion included), no cursor, no seat. Esc closes
@@ -327,8 +308,7 @@ pub(super) enum Kind {
         title: String,
         sections: Vec<catalog::Section>,
         /// The scroll seat — body rows above the window; clamped at
-        /// the render, the one site that always runs (the diary's
-        /// own shape).
+        /// the render, the one site that always runs.
         scroll: usize,
         glass: Option<Rect>,
     },
@@ -531,27 +511,6 @@ impl Kind {
         }
     }
 
-    /// The logging dialog (under the operator's key `L`): the ring's
-    /// tail as a NEAR-FULL centered
-    /// overlay, LIVE — the ring has recorded from TUI start and the
-    /// modal repaints from it every frame (the redraw trigger rides
-    /// unchanged), so lines that land while it is up appear without
-    /// a reopen; the old pane's render site moved here.
-    /// No payloads, no cursor: Enter no-ops while it is up; the
-    /// arrows and the wheel are its scroll seat, opening at
-    /// the live tail.
-    pub(super) fn logs(ring: RingTee) -> Self {
-        let capacity = ring.capacity();
-        Self::Logs(Diary {
-            title: format!(" logging (capacity {capacity}) "),
-            tee: ring,
-            offset: 0,
-            seen: 0,
-            view: 0,
-            glass: None,
-        })
-    }
-
     /// The keybind catalog (under the operator's key `?`): the ACTIVE
     /// page's listing — the dashboard's surfaces or the monitor's —
     /// from the static catalog ([`catalog::for_page`]). Content-fit,
@@ -595,8 +554,7 @@ impl Kind {
     /// from the SYNCED summaries fresh every frame (the resync that
     /// feeds the top summary and the strip feeds the chooser
     /// identically) and resolves its name cursor against them; the
-    /// picker paints its owned snapshot; the diary repaints from the
-    /// ring. The choosers: a Clear wipes
+    /// picker paints its owned snapshot. The choosers: a Clear wipes
     /// the centered rectangle (the overlay owns its glass, not a
     /// composite), then the bordered list with the cursor marked by a
     /// yellow `>` in the gutter (the rows' own styles untouched) and
@@ -605,13 +563,7 @@ impl Kind {
     /// box fits whichever is wider: the rows (highlight gutter +
     /// borders, the hovered row's wrap counted) or the title (which
     /// draws inside the top border and
-    /// clips otherwise). The log modal: a NEAR-FULL centered glass
-    /// the ~90% ruling — the diary deserves the room a chooser
-    /// never needed), rendered through its scroll seat — which is why
-    /// the seat is mutable: the settle (the pin's reconciliation and
-    /// both clamps) runs inside the render, the one site that always
-    /// runs, so every frame seats the window on the ring's current
-    /// truth.
+    /// clips otherwise).
     /// THE CARET'S CLAIM: the glass's own — where the terminal's
     /// cursor lands while the search mode edits: the title's row
     /// (the top rail), the composed prefix measured to the caret's
@@ -905,17 +857,6 @@ impl Kind {
                     0,
                 ));
             }
-            Self::Logs(diary) => {
-                // The diary speaks its own corner — same shape, its
-                // own legs, its own surface.
-                let mut hint = crate::tui::hint::HintSink::new(
-                    crate::tui::hint::HintSurface::DiaryHint,
-                    hint_hover,
-                    true,
-                    hits,
-                );
-                Self::render_diary(diary, frame, area, &mut hint);
-            }
             // The progress dialog paints itself — its rows read the
             // synced summaries (live throughout, conclusion included),
             // its title carries the throbber while the walk runs, and
@@ -968,8 +909,8 @@ impl Kind {
         // THE FIELD'S RECEDE: the kind painted, the rect stands — the
         // complement dims. Every kind holds its glass (the mouse's
         // outside-click law already stored them: the four choosers on
-        // the variant, the diary and the progress dialog on their
-        // own state), so ONE site dims for all six kinds — and all
+        // the variant, the progress dialog on its
+        // own state), so ONE site dims for the remaining kinds — and all
         // three faces inherit free (the monitor, the dashboard, and
         // the bare window paint their modals through this entry).
         // The glass's own cells never walk — the speech inside keeps
@@ -982,7 +923,6 @@ impl Kind {
             | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => *glass,
-            Self::Logs(diary) => diary.glass,
             Self::Progress(dialog) => dialog.glass,
             Self::Operations(summary) => summary.glass,
         };

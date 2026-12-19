@@ -14,7 +14,7 @@ use super::*;
 /// submit commits, and Enter (mode off) dispatches the seated name.
 #[test]
 fn the_dropdown_search_filters_and_reseats_the_cursor() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
 
     // `/` opens — the glass is up, the mode is on.
@@ -24,7 +24,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(Kind::search_editing),
@@ -39,7 +38,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(cursor_of(&state).as_deref(), Some("web"), "the reseat");
 
@@ -51,7 +49,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_some(), "the glass stays under a typed q");
@@ -68,7 +65,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(cursor_of(&state).as_deref(), Some("web"), "the reseat");
 
@@ -80,7 +76,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "the submit never closed the glass");
     assert!(
@@ -102,7 +97,6 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the dispatch closed the glass");
     assert_eq!(
@@ -117,7 +111,7 @@ fn the_dropdown_search_filters_and_reseats_the_cursor() {
 /// Backspace eats before it.
 #[test]
 fn the_dropdown_arrows_belong_to_the_input() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     handle_key(
         key(KeyCode::Char('/')),
@@ -125,7 +119,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -133,7 +126,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(cursor_of(&state).as_deref(), Some("web"), "the reseat");
 
@@ -144,7 +136,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Down),
@@ -152,7 +143,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         cursor_of(&state).as_deref(),
@@ -168,7 +158,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('e')),
@@ -176,7 +165,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let kind = state.modal.as_ref().expect("the glass stands");
     let Kind::Processes { search, .. } = kind else {
@@ -197,7 +185,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(cursor_of(&state).as_deref(), Some("web"), "the reseat");
 
@@ -208,7 +195,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let kind = state.modal.as_ref().expect("the glass stands");
     let Kind::Processes { search, .. } = kind else {
@@ -221,7 +207,6 @@ fn the_dropdown_arrows_belong_to_the_input() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let kind = state.modal.as_ref().expect("the glass stands");
     let Kind::Processes { search, .. } = kind else {
@@ -235,7 +220,7 @@ fn the_dropdown_arrows_belong_to_the_input() {
 /// mode over a standing value takes three (exit-keep, clear, close).
 #[test]
 fn the_dialogs_esc_ladder() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     // THE STANDING SEARCH LEFT ALONE: clear, then close.
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
@@ -245,7 +230,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -253,7 +237,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Enter),
@@ -261,7 +244,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Esc),
@@ -269,7 +251,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "esc 1 cleared, the glass stays");
     assert_eq!(
@@ -283,7 +264,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "esc 2 closed the glass");
 
@@ -295,7 +275,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -303,7 +282,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Esc),
@@ -311,7 +289,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "esc 1 cancelled, the glass stays");
     assert_eq!(state.modal.as_ref().map(Kind::search_query), Some(""));
@@ -321,7 +298,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "esc 2 closed the glass");
 
@@ -333,7 +309,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -341,7 +316,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Enter),
@@ -349,7 +323,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('/')),
@@ -357,7 +330,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Esc),
@@ -365,7 +337,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "esc 1 exited only");
     assert_eq!(
@@ -379,7 +350,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.modal.as_ref().map(Kind::search_query),
@@ -392,7 +362,6 @@ fn the_dialogs_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "esc 3 closed the glass");
 }
@@ -401,7 +370,7 @@ fn the_dialogs_esc_ladder() {
 /// while the caret stands, answering the moment the mode is off.
 #[test]
 fn tab_waits_for_the_mode_to_end() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     handle_key(
         key(KeyCode::Char('/')),
@@ -409,7 +378,6 @@ fn tab_waits_for_the_mode_to_end() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Tab),
@@ -417,7 +385,6 @@ fn tab_waits_for_the_mode_to_end() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "Tab waited — the glass stays");
     assert!(
@@ -432,7 +399,6 @@ fn tab_waits_for_the_mode_to_end() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Tab),
@@ -440,7 +406,6 @@ fn tab_waits_for_the_mode_to_end() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "Tab toggled the glass shut");
 }
@@ -482,7 +447,7 @@ fn paint_glass(state: &mut Session) {
 /// mode's click exits exactly as the esc would.
 #[test]
 fn the_outside_click_rides_the_esc_ladder() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
     // The bare glass: the click off it dismisses (the old law).
@@ -494,7 +459,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the bare glass dismissed");
 
@@ -506,7 +470,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Char('w')),
@@ -514,7 +477,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Enter),
@@ -522,7 +484,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     paint_glass(&mut state);
     handle_mouse(
@@ -531,7 +492,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "the twin cleared, never dismissed");
     assert_eq!(
@@ -547,7 +507,6 @@ fn the_outside_click_rides_the_esc_ladder() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the clear's esc closed the glass");
 }

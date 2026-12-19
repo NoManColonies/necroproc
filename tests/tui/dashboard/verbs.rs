@@ -194,12 +194,13 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
         &["↑/↓ select · / search · enter menu · space presets · p unpin · r restart"],
     );
 
-    // THE MODAL'S TRUTH REACHES THE PANEL: `L` raises the diary over
-    // the dashboard — a modal owns the keys, so the table's hint slot
-    // hides whole (the arrows and Enter answer the diary now) and the
-    // footer keeps only the diary's own leg. Esc returns both.
-    writer.write_all(b"D").expect("type D into the window");
-    wait_screen_at(&captured, 42, 100, " logging (capacity ");
+    // THE MODAL'S TRUTH REACHES THE PANEL: `?` raises the keybind
+    // catalog over the dashboard — a modal owns the keys, so the
+    // table's hint slot hides whole (the arrows and Enter answer the
+    // catalog now) and the footer keeps only the catalog's own leg.
+    // Esc returns both.
+    writer.write_all(b"?").expect("type ? into the window");
+    wait_screen_at(&captured, 42, 100, " keybinds ");
     let under = screen_text_at(&captured, 42, 100);
     assert!(
         !under.contains("↑/↓ select") && !under.contains("enter menu"),
@@ -207,11 +208,11 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     );
     let footer = footer_text_at(&captured, 42, 100);
     assert_eq!(
-        footer, "D debug",
-        "the diary's own leg is the footer's whole truth: {footer:?}"
+        footer, "? hint",
+        "the catalog's own leg is the footer's whole truth: {footer:?}"
     );
-    writer.write_all(b"\x1b").expect("Esc closes the diary");
-    wait_screen_gone_at(&captured, 42, 100, " logging (capacity ");
+    writer.write_all(b"\x1b").expect("Esc closes the catalog");
+    wait_screen_gone_at(&captured, 42, 100, " keybinds ");
     wait_tall(
         &captured,
         &["↑/↓ select · / search · enter menu · space presets · p unpin · r restart"],

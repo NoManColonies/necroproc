@@ -337,8 +337,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   scrolling the content seated like unseated (the offset steps, the
   seat/focus untouched — the keys own the cursor: a wheel-drifted
   seat hops onto the nearest in-view row on the first arrow, the
-  hover following the wheel's own cell), `L` the
-  diary, `R` the
+  hover following the wheel's own cell), `R` the
   revive, `a`/`d` the config
   confirms —
   everything else swallowed; a modal up rides the shared remap
@@ -364,6 +363,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   core terminal's env gates it, the write is one sequence to
   stdout, a mid-session gate shut says clear once, the exit says
   nothing — silent unless both its halves speak),
+  `logs.rs` the log page — the world's third landing screen (`Tab::Logs`,
+  the strip's `[3] log`, `3`/`H`/`L` riding the same ring): the ring's
+  whole render site, the diary's seat moved here from the retired modal
+  (the end-anchored offset, the seen/view ledger, the settle running in
+  the render), the monitor's rule grammar carrying the title and the
+  widget's own hints, the plain chrome footer,
   `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
@@ -491,8 +496,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   slices tile the band and sitting at the incoming seat within the
   landing band — the flight's last frames compose the outcome whole,
   no departing cell lingering at the glass's edge where the easing's
-  tail would park it (the dashboard exits left, the monitor slides
-  in from the right, the commute mirrored); the re-switch flips the
+  tail would park it (the dashboard at the axis' home, the monitor a
+  step right, the log two; the commute mirrored); the re-switch flips the
   target and mirrors the clock (the symmetric easing landing the
   offset exactly where it stands), the arrival re-syncs the incoming
   driver, and the render composes both pages LIVE beneath the
@@ -531,8 +536,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   walk dialog's `esc close`, and every selector
   glass's full map at its bottom border's right corner
   (`↑/↓ select · enter select · esc close` — the glass growing to
-  hold it), the diary's two (`↑/↓ scroll · esc close`) riding the
-  same corner of its own glass, all speak it — and the template
+  hold it), the log page's widget rule (`↑/↓ scroll · G tail`)
+  riding its bottom border's left slot, all speak it — and the template
   speaks MOUSE: every hint site records its legs' clickable targets
   at render (the sinks' one arithmetic — a single-key leg clicks
   whole, key and words alike, a grouped leg splits per key with the
@@ -563,9 +568,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   chosen's hint legs truncating first at the left edge, the scroll
   word keeping the right; the table half's slot hiding whole under
   a modal — the keys it names answer the modal),
-  `modal/` the modal kinds (`diary.rs` the scroll seat, `glass.rs`
+  `logs.rs` the log page (the ring's render site — the scroll seat
+  where the diary's laws moved, the top rule naming the capacity, the
+  bottom rule carrying the widget's hints and the scroll word),
+  `modal/` the modal kinds (`glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
-  keys' hint — the diary's own two-key hint rides the same corner;
+  keys' hint;
   the searchable dropdown's TWO FLOORS — the width's, the regular
   corner's measure the search mode's shorter legs never collapse,
   and the height's, the live catalog's own count a standing query
@@ -612,8 +620,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   only while it exists), Esc closing, the outside-click
   dismissing, `?` itself toggling the glass closed (the
   modal-toggle family's law — Tab the dropdown, space the picker,
-  `L` the logs, `?` the catalog — every other key swallowed under
-  it), both pages speaking the key, the bare windows
+  `t` the theme selector, `?` the catalog — every other key swallowed under
+  it), all three pages speaking the key, the bare windows
   unmapped-and-unhinted, every other modal and the config gate
   swallowing it), `progress.rs` the verb
   progress dialog

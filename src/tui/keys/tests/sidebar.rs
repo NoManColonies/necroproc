@@ -16,7 +16,7 @@ use super::*;
 fn the_grown_column_answers_at_its_retired_seams_cell() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     // The render-written geometry: the column grown across the
     // former seam's cell, the tree beside it (paying the cell).
@@ -47,7 +47,6 @@ fn the_grown_column_answers_at_its_retired_seams_cell() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.sidebar_hover,
@@ -68,7 +67,6 @@ fn the_grown_column_answers_at_its_retired_seams_cell() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.seat, 0, "the seat rides the grown band");
 
@@ -85,7 +83,6 @@ fn the_grown_column_answers_at_its_retired_seams_cell() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.sidebar_hover, None,
@@ -100,7 +97,7 @@ fn the_grown_column_answers_at_its_retired_seams_cell() {
 /// application).
 #[test]
 fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
     dashboard_driver.categories = vec![
@@ -124,7 +121,6 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.seat, 1, "the seat walked to `data`");
     assert!(
@@ -146,7 +142,6 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     handle_key(
         key(KeyCode::Down),
@@ -154,7 +149,6 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.filter_set(),
@@ -167,7 +161,6 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.seat, 2,
@@ -182,7 +175,6 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_none(), "no glass under the sidebar's Enter");
@@ -198,7 +190,7 @@ fn the_sidebar_arrows_walk_the_seat_and_enter_is_inert() {
 /// key, `P` unmapped there as everywhere else.
 #[test]
 fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     state.cols = super::super::super::dashboard::SIDEBAR_MIN_COLS;
     dashboard_driver.categories = vec![crate::wire::CategorySummary {
@@ -216,7 +208,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -240,7 +231,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Quiet(_)),
@@ -256,7 +246,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(state.modal.is_some(), "the release asks its own question");
@@ -265,7 +254,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Quiet(_)),
@@ -283,7 +271,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Continue),
@@ -303,7 +290,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue));
     assert!(
@@ -317,7 +303,6 @@ fn the_sidebar_quick_verbs_ask_the_glass_and_walk_quietly() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),

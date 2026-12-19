@@ -174,6 +174,11 @@ pub(super) struct Session {
     // `None` is the ADVANCE GATE: note-free or a static-width note
     // owes no wake.
     pub(super) strip_note_at: Option<tokio::time::Instant>,
+    /// The log page's seat: the ring's scroll ledger where the
+    /// retired modal's kind carried it — born with a dead stand-in
+    /// ring, the full window swapping the live one in right after
+    /// (the strip's contest channel's own shape).
+    pub(super) logs: crate::tui::logs::LogPage,
     // THE GOODBYE PAGE ([`super::shutdown::Page`]): risen by the
     // confirm row's dispatch (the version dialog's restart the twin)
     // — the whole frame becomes the lockdown page, the daemon's
@@ -379,6 +384,9 @@ impl Session {
             strip_note_rx,
             strip_note: None,
             strip_note_at: None,
+            logs: crate::tui::logs::LogPage::new(crate::util::logging::RingTee::new(
+                crate::util::logging::DEFAULT_RING_CAPACITY,
+            )),
             shutdown: None,
             theme_mode: crate::tui::theme::boot_mode(),
             theme_snapshot: *crate::tui::theme::boot_snapshot(),

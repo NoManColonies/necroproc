@@ -1,6 +1,6 @@
 //! The bare windows' life: the tree alone on the glass — the full
 //! window's chrome absent — the footer speaking the rules' grammar
-//! (`─══ q quit · ↑/↓ scroll · D debug ══─`), the wheel scrolling the
+//! (`─══ q quit · ↑/↓ scroll ══─`), the wheel scrolling the
 //! overflowing grove, `q` restoring the shell. And the table's face
 //! (`necroproc tabular`): the full catalog under its header, the
 //! walk, the menus, the stats stream's join.
@@ -16,7 +16,7 @@ use crate::helpers::*;
 
 /// THE TREE OPENS BARE: the grove's rows needled, the full window's
 /// chrome absent (no strip, no horde census), the footer speaking
-/// the rules' grammar (`─══ q quit · ↑/↓ scroll · D debug ══─`); the wheel
+/// the rules' grammar (`─══ q quit · ↑/↓ scroll ══─`); the wheel
 /// scrolls the
 /// overflow (the window saturating at the clamp); `q` restores the
 /// shell. The intro is skipped (the harness's `--skip-intro`), so the
@@ -50,7 +50,7 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
     // rules' own grammar, the `═` fill running the row — with NO
     // chrome beside them: the strip's labels and the horde's census
     // exist only in the full window.
-    wait_until(&captured, &["t01", "─══ q quit · ↑/↓ scroll · D debug ══"]);
+    wait_until(&captured, &["t01", "─══ q quit · ↑/↓ scroll ══"]);
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("[1] dashboard"),
@@ -135,10 +135,7 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     // row under them, the footer naming the walk — with NO chrome:
     // the strip's labels and the horde's census exist only in the
     // full window.
-    wait_until(
-        &captured,
-        &["t01", "preset", "─══ q quit · ↑/↓ select · D debug ══"],
-    );
+    wait_until(&captured, &["t01", "preset", "─══ q quit · ↑/↓ select ══"]);
     let screen = screen_text(&captured);
     assert!(
         !screen.contains("[1] dashboard") && !screen.contains("[2] monitor"),
@@ -295,10 +292,7 @@ fn the_seated_table_wheels_the_content_and_the_keys_own_the_seat() {
     } = spawn_tabular(&dir, &[], &[]);
 
     // THE BARE GLASS: the header's words and the catalog's first row.
-    wait_until(
-        &captured,
-        &["t01", "preset", "─══ q quit · ↑/↓ select · D debug ══"],
-    );
+    wait_until(&captured, &["t01", "preset", "─══ q quit · ↑/↓ select ══"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
     let gutter_on = |captured: &Arc<Mutex<Vec<u8>>>, name: &str| -> bool {
@@ -486,10 +480,7 @@ fn the_tabular_row_verbs_pin_and_revive_in_place() {
 
     // THE LANDING: no cursor — the row legs absent, the batch leg
     // lit over the corpse.
-    wait_until(
-        &captured,
-        &["─══ q quit · ↑/↓ select · R revive · D debug ══"],
-    );
+    wait_until(&captured, &["─══ q quit · ↑/↓ select · R revive ══"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
@@ -615,10 +606,7 @@ fn the_tabular_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
     } = spawn_tabular(&dir, &[], &[]);
 
     // THE LANDING: no cursor — the row legs absent.
-    wait_until(
-        &captured,
-        &["─══ q quit · ↑/↓ select · R revive · D debug ══"],
-    );
+    wait_until(&captured, &["─══ q quit · ↑/↓ select · R revive ══"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
 

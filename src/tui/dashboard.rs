@@ -319,8 +319,9 @@ pub(super) fn column_facts(summaries: &[ProcessSummary]) -> (u16, u16) {
 }
 
 /// The tab strip's label for one tab: `[1] dashboard` — self-naming —
-/// and `[2] monitor: <aimed>` (the aimed process's name; `—` when the
-/// catalog aims at nothing). Pure, unit-tested.
+/// `[2] monitor: <aimed>` (the aimed process's name; `—` when the
+/// catalog aims at nothing), and `[3] log` (no suffix — the ring is
+/// the world's own, nothing aimed). Pure, unit-tested.
 fn tab_label(tab: Tab, chosen: Option<&ProcessName>) -> String {
     match tab {
         Tab::Dashboard => String::from("[1] dashboard"),
@@ -328,6 +329,7 @@ fn tab_label(tab: Tab, chosen: Option<&ProcessName>) -> String {
             Some(name) => format!("[2] monitor: {name}"),
             None => String::from("[2] monitor: —"),
         },
+        Tab::Logs => String::from("[3] log"),
     }
 }
 
@@ -355,14 +357,16 @@ pub(super) fn strip_note_window(row_width: u16, chosen: Option<&ProcessName>) ->
         + tab_label(Tab::Dashboard, None).width()
         + 3
         + tab_label(Tab::Monitor, chosen).width()
+        + 3
+        + tab_label(Tab::Logs, None).width()
         + 2;
     (row_width as usize).saturating_sub(consumed)
 }
 
-/// The tab strip: both screens' topmost row — THE LOGO leading (the
+/// The tab strip: every page's topmost row — THE LOGO leading (the
 /// brand block's ` NECROPROC ` at the row's own left edge — identity
-/// chrome, no click target), then the two labels joined by ` · `,
-/// the ACTIVE tab bold where the other recedes dim. The click rects
+/// chrome, no click target), then the three labels joined by ` · `,
+/// the ACTIVE tab bold where the others recede dim. The click rects
 /// ride back with the spans: one per label, exactly the cells the
 /// label spends, so a MouseDown routes by label — their geometry
 /// shifted by the logo's cells (the render-time law). Pure, so the
@@ -391,7 +395,10 @@ pub(super) fn strip(
     let mut spans = vec![logo.clone(), Span::raw(" ")];
     let mut hits = Vec::new();
     let mut x = area.x + logo.width() as u16 + 1;
-    for (index, tab) in [Tab::Dashboard, Tab::Monitor].into_iter().enumerate() {
+    for (index, tab) in [Tab::Dashboard, Tab::Monitor, Tab::Logs]
+        .into_iter()
+        .enumerate()
+    {
         let label = tab_label(tab, chosen);
         if index > 0 {
             spans.push(Span::styled(" · ", dim));

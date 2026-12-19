@@ -74,6 +74,7 @@ mod herdr_app;
 mod hint;
 mod intro;
 mod keys;
+mod logs;
 mod modal;
 mod monitor;
 mod mouse;
@@ -90,6 +91,7 @@ mod text;
 mod theme;
 mod trace;
 mod view;
+mod wake;
 mod window;
 
 mod bare;
@@ -664,15 +666,8 @@ pub async fn run_tree(
     let mut monitor = monitor;
     let mut terminal = terminal;
     let outcome = loop {
-        let ending = bare::bare_window(
-            &tee,
-            redraw.clone(),
-            terminal,
-            monitor,
-            seat_token.clone(),
-            facts,
-        )
-        .await;
+        let ending =
+            bare::bare_window(redraw.clone(), terminal, monitor, seat_token.clone(), facts).await;
         match ending {
             Ok(Ending::Goodbye(_)) => break Ok(()),
             Ok(Ending::Restart(glass)) => {
@@ -779,15 +774,8 @@ pub async fn run_tabular(
     let mut monitor = monitor;
     let mut terminal = terminal;
     let outcome = loop {
-        let ending = bare::bare_window(
-            &tee,
-            redraw.clone(),
-            terminal,
-            monitor,
-            seat_token.clone(),
-            facts,
-        )
-        .await;
+        let ending =
+            bare::bare_window(redraw.clone(), terminal, monitor, seat_token.clone(), facts).await;
         match ending {
             Ok(Ending::Goodbye(_)) => break Ok(()),
             Ok(Ending::Restart(glass)) => {

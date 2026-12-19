@@ -14,7 +14,7 @@ use super::*;
 /// starting half.
 #[test]
 fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     // BELOW THE GATE, deterministic: the two-stop toggle's law (the
     // sidebar's width gate never holds here).
@@ -28,7 +28,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_selected, Some(0), "the cursor lit");
     assert_eq!(dashboard_driver.table_scroll, 0);
@@ -41,7 +40,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the dropdown is monitor-scoped");
     assert_eq!(dashboard_driver.focus, Half::Tree);
@@ -53,7 +51,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 1);
     assert_eq!(dashboard_driver.table_selected, Some(0), "the table held");
@@ -65,7 +62,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 0);
     handle_key(
@@ -74,7 +70,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 0, "the top saturates");
 
@@ -87,7 +82,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 1, "j scrolls exactly as Down");
     handle_key(
@@ -96,7 +90,6 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.tree_scroll, 0,
@@ -113,7 +106,7 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
 /// has nothing to act on) — they hold still here too.
 #[test]
 fn the_monitor_verbs_hold_still_on_the_dashboard() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
 
     assert!(matches!(
@@ -123,7 +116,6 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -134,7 +126,6 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -145,7 +136,6 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -156,21 +146,20 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
     assert!(state.modal.is_none(), "no modal ever rose");
 }
 
-/// The GLOBAL keys keep working on the dashboard: `L` opens the
-/// diary over either screen, and `R`/`a` pause at their confirms —
+/// The GLOBAL keys keep working on the dashboard: `t` opens the
+/// theme selector over either screen, and `R`/`a` pause at their confirms —
 /// whose dispatch keeps the old flows: the batch rite's screen
 /// scoping (loud on the monitor, QUIET on the dashboard) and the
 /// config acknowledge's global control call.
 #[test]
 fn the_global_keys_keep_working_on_the_dashboard() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     // The batch rite asks first; the dispatch keeps the LOUD
     // dialog on the monitor (the whole walk spelled out there).
     assert!(matches!(
@@ -180,7 +169,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -191,7 +179,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee
             ),
             Flow::Control(_)
         ),
@@ -202,16 +189,15 @@ fn the_global_keys_keep_working_on_the_dashboard() {
     state.active = Tab::Dashboard;
 
     handle_key(
-        key(KeyCode::Char('D')),
+        key(KeyCode::Char('t')),
         &mut state,
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-        "the diary floats over the dashboard too"
+        state.modal.as_ref().is_some_and(|kind| kind.is_themes()),
+        "the theme selector floats over the dashboard too"
     );
     state.modal = None;
     // THE QUIET LAW, through the confirm: on the dashboard the tree
@@ -224,7 +210,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -235,7 +220,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee
             ),
             Flow::Quiet(_)
         ),
@@ -251,7 +235,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Control(_)
     ));
@@ -264,7 +247,7 @@ fn the_global_keys_keep_working_on_the_dashboard() {
 /// modal None even over a living cursor.
 #[test]
 fn enter_menu_needs_the_table_half() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.table_selected = Some(0);
 
@@ -278,7 +261,6 @@ fn enter_menu_needs_the_table_half() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -292,7 +274,6 @@ fn enter_menu_needs_the_table_half() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.as_ref().is_some_and(|kind| kind.is_menu()),
@@ -308,7 +289,7 @@ fn enter_menu_needs_the_table_half() {
 fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
     use crossterm::event::MouseButton;
 
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     // The render-written geometry: the tree on the upper half,
     // the table on the lower.
@@ -339,7 +320,6 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.tree_scroll, 3);
     assert_eq!(dashboard_driver.table_scroll, 0, "the table held");
@@ -357,7 +337,6 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 3);
     assert_eq!(dashboard_driver.tree_scroll, 3, "the tree held");
@@ -377,7 +356,6 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.table_scroll, 0);
     assert_eq!(dashboard_driver.tree_scroll, 3, "the tree held");
@@ -409,7 +387,6 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.active,
@@ -431,7 +408,6 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.active,
@@ -449,7 +425,7 @@ fn the_wheel_routes_to_the_half_under_the_cursor_and_the_strip_clicks() {
 /// its scroll).
 #[test]
 fn the_row_quick_verbs_seat_the_confirm_glass() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.focus = Half::Table;
     dashboard_driver.table_selected = Some(0);
@@ -462,7 +438,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm {
         action,
@@ -486,7 +461,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("p opened its confirm glass");
@@ -507,7 +481,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_none(), "the at-rest row hides the key");
 
@@ -519,7 +492,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Confirm { action, title, .. }) = state.modal.as_ref() else {
         panic!("r opened its confirm glass");
@@ -541,7 +513,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(state.modal.is_none(), "{code:?} opened no glass");
     }
@@ -554,7 +525,6 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             state.modal.is_none(),
@@ -569,7 +539,7 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
 /// two-stop toggle — the cycle never lands on the invisible column.
 #[test]
 fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.categories = vec![crate::wire::CategorySummary {
         name: crate::entity::CategoryName::new("web"),
@@ -585,7 +555,6 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.focus, Half::Categories);
     handle_key(
@@ -594,7 +563,6 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.focus, Half::Tree);
     handle_key(
@@ -603,7 +571,6 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.focus, Half::Table, "the cycle wraps home");
 
@@ -617,7 +584,6 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(dashboard_driver.focus, Half::Tree, "no invisible stop");
 }
@@ -631,7 +597,7 @@ fn the_tab_cycles_three_stops_where_the_sidebar_renders() {
 /// dashboard chrome.
 #[test]
 fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     dashboard_driver.categories = vec![crate::wire::CategorySummary {
         name: crate::entity::CategoryName::new("web"),
@@ -664,7 +630,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert_eq!(dashboard_driver.focus, expected, "{}", note);
     }
@@ -687,7 +652,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert_eq!(dashboard_driver.focus, expected, "{}", note);
     }
@@ -704,7 +668,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
     }
     assert_eq!(
@@ -718,7 +681,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.focus,
@@ -731,7 +693,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.focus,
@@ -757,7 +718,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert_eq!(dashboard_driver.focus, expected, "{}", note);
     }
@@ -773,7 +733,6 @@ fn the_arrows_ride_opposite_gears_and_backtab_reverses() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),

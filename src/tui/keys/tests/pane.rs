@@ -18,7 +18,7 @@ use super::*;
 /// legs' synthesized clicks land on these same arms.
 #[test]
 fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     // A pane with a history: thirty verses over the fixture's
     // 24-row screen — seven rows above the live window.
     monitor.attach_parser(&ProcessName::new("api"));
@@ -32,7 +32,6 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
             monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         )
     };
 
@@ -92,7 +91,7 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
     // THE CATALOG-LESS PANE: no parser behind the chosen — every key
     // answers Continue and moves nothing (the no-op the legs'
     // absence names).
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     assert!(monitor.chosen_pane().is_none(), "the bare fixture");
     let mut press = |code, state: &mut Session, monitor: &mut Monitor| {
         handle_key(
@@ -101,7 +100,6 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
             monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         )
     };
     for code in [
@@ -132,7 +130,7 @@ fn the_arrows_scroll_the_pane_and_g_snaps_the_tail() {
 /// no leg names them (the absence pins hold that line).
 #[test]
 fn the_h_and_l_ride_the_cycles_gears() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     // The real window fans out one pane per configured process at
     // boot — the switch_to the cycle rides re-aims only under a
     // warm pane — so the fixture stands both parsers in.
@@ -145,7 +143,6 @@ fn the_h_and_l_ride_the_cycles_gears() {
             monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         )
     };
 
@@ -215,7 +212,6 @@ fn the_h_and_l_ride_the_cycles_gears() {
             monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         )
     };
     for code in [KeyCode::Char('h'), KeyCode::Char('l')] {

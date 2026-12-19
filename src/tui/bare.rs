@@ -73,7 +73,6 @@ use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::sse::SseEvent;
-use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 use super::LOG_TARGET;
@@ -101,13 +100,12 @@ mod table;
 
 /// The bare windows' own hint legs — the widget's own table,
 /// advertised, plus the global chrome the full footers speak:
-/// `q quit · ↑/↓ scroll · R revive · D debug` in the tree. THE
+/// `q quit · ↑/↓ scroll · R revive` in the tree. THE
 /// GATES (the keybind-table law — a hint only where the verb can
 /// work): `R revive` joins only when crashed corpses exist somewhere
 /// in the world — the batch rite is daemon-wide, it needs no
 /// selection, and an unadvertised-but-mapped verb still speaks its
-/// refusal if pressed; `D debug` is permanent chrome (the diary
-/// always opens). The verb's whole mapped set is wider (`a`/`d` —
+/// refusal if pressed. The verb's whole mapped set is wider (`a`/`d` —
 /// the config verbs, the wheel precedent), but the footer names
 /// exactly what the window answers.
 fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
@@ -115,7 +113,6 @@ fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
     if corpses > 0 {
         legs.push(("R", "revive"));
     }
-    legs.push(("D", "debug"));
     legs
 }
 
@@ -145,8 +142,8 @@ pub(super) enum BareKind {
 /// pin`/`p unpin` by the bit, `r restart` uniform over the daemon's
 /// restart gate (the at-rest states hiding the leg, the label
 /// uniform per the rule-slot law); `R revive` over corpses (the
-/// batch rite is daemon-wide — no row-scoped revive repeats it);
-/// `D debug` permanent. The legs speak the hint template — the
+/// batch rite is daemon-wide — no row-scoped revive repeats it).
+/// The legs speak the hint template — the
 /// compose (the hover's bold) and the targets' recording live at
 /// the footer's render. Pure, unit-tested.
 fn tabular_legs(
@@ -176,7 +173,6 @@ fn tabular_legs(
     if corpses > 0 {
         legs.push(("R", "revive"));
     }
-    legs.push(("D", "debug"));
     legs
 }
 
@@ -203,7 +199,6 @@ pub(super) struct BareFacts {
 }
 
 pub(super) async fn bare_window(
-    tee: &RingTee,
     redraw: tokio::sync::watch::Receiver<u64>,
     mut terminal: Terminal<CrosstermBackend<std::io::Stdout>>,
     mut monitor: Monitor,
@@ -285,7 +280,6 @@ pub(super) async fn bare_window(
                             &mut monitor,
                             &mut monitor_driver,
                             &mut dashboard_driver,
-                            tee,
                         ) {
                             Flow::Continue => {}
                             Flow::Quit => break 'window Ending::Goodbye(None),
@@ -329,7 +323,6 @@ pub(super) async fn bare_window(
                             &mut monitor,
                             &mut monitor_driver,
                             &mut dashboard_driver,
-                            tee,
                         ) {
                             Flow::Continue => {}
                             Flow::Quit => break 'window Ending::Goodbye(None),
@@ -607,7 +600,6 @@ pub(super) fn handle_key(
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
-    tee: &RingTee,
 ) -> Flow {
     // Ctrl-c stays the reflex exit everywhere — raw mode swallows the
     // terminal's own SIGINT, and a modal up is no reason to trap a
@@ -619,7 +611,7 @@ pub(super) fn handle_key(
         return Flow::Quit;
     }
     if state.modal.is_some() {
-        return keys::handle_key(key, state, monitor, monitor_driver, dashboard_driver, tee);
+        return keys::handle_key(key, state, monitor, monitor_driver, dashboard_driver);
     }
     match key.code {
         KeyCode::Char('q') => Flow::Quit,
@@ -734,10 +726,6 @@ pub(super) fn handle_key(
                     ConfirmAction::Restart(name),
                 ));
             }
-            Flow::Continue
-        }
-        KeyCode::Char('D') => {
-            state.modal = Some(Kind::logs(tee.clone()));
             Flow::Continue
         }
         KeyCode::Char('R') => {

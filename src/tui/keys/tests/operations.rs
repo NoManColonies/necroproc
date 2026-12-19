@@ -26,7 +26,7 @@ fn view(id: u64) -> OperationView {
 /// history rides an open).
 #[test]
 fn o_opens_the_summary_seeded_from_the_mirror() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.operations = vec![view(1), view(2)];
 
     let flow = handle_key(
@@ -35,7 +35,6 @@ fn o_opens_the_summary_seeded_from_the_mirror() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     assert!(matches!(flow, Flow::Continue));
@@ -50,7 +49,7 @@ fn o_opens_the_summary_seeded_from_the_mirror() {
 /// face) and the glass stays down.
 #[test]
 fn o_on_an_empty_registry_refuses_with_the_footer_note() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('o')),
@@ -58,7 +57,6 @@ fn o_on_an_empty_registry_refuses_with_the_footer_note() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     assert!(matches!(flow, Flow::Continue));
@@ -75,9 +73,9 @@ fn o_on_an_empty_registry_refuses_with_the_footer_note() {
 /// — the other toggle keys' own law; the summary is Esc's to close.
 #[test]
 fn o_is_swallowed_while_a_modal_is_up() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.operations = vec![view(1)];
-    state.modal = Some(Kind::logs(tee.clone()));
+    state.modal = Some(Kind::hints(state.active));
 
     let flow = handle_key(
         key(KeyCode::Char('o')),
@@ -85,13 +83,12 @@ fn o_is_swallowed_while_a_modal_is_up() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     assert!(matches!(flow, Flow::Continue));
     assert!(
-        matches!(state.modal, Some(Kind::Logs(_))),
-        "the diary stands; the key was swallowed"
+        matches!(state.modal, Some(Kind::Hints { .. })),
+        "the catalog stands; the key was swallowed"
     );
 }
 
@@ -99,7 +96,7 @@ fn o_is_swallowed_while_a_modal_is_up() {
 /// dialog's own law — the glass stays up, nothing dispatches.
 #[test]
 fn enter_no_ops_on_the_summary() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.operations = vec![view(1)];
     state.modal = Some(Kind::Operations(
         super::super::super::operations::Summary::seed(&state.operations, monitor.glyphs),
@@ -111,7 +108,6 @@ fn enter_no_ops_on_the_summary() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
 
     assert!(matches!(flow, Flow::Continue));
@@ -142,7 +138,7 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
     };
 
     // OPERATIONS: arrows + j/k + wheel.
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.operations = vec![view(1)];
     state.modal = Some(Kind::Operations(
         super::super::super::operations::Summary::seed(&state.operations, monitor.glyphs),
@@ -154,7 +150,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Char('j')),
@@ -162,7 +157,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
@@ -175,7 +169,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
@@ -188,7 +181,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
@@ -201,7 +193,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Up),
@@ -209,7 +200,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Operations(summary)) = state.modal.as_ref() else {
         panic!("operations modal up");
@@ -232,7 +222,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Char('j')),
@@ -240,7 +229,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
         panic!("progress modal up");
@@ -253,7 +241,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
         panic!("progress modal up");
@@ -266,7 +253,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
         panic!("progress modal up");
@@ -279,7 +265,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let _ = handle_key(
         key(KeyCode::Up),
@@ -287,7 +272,6 @@ fn arrows_and_wheel_scroll_operations_and_progress_dialogs() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let Some(Kind::Progress(dialog)) = state.modal.as_ref() else {
         panic!("progress modal up");

@@ -26,7 +26,6 @@ use crate::tui::modal::Kind;
 use crate::tui::monitor::Monitor;
 use crate::tui::note::Note;
 use crate::tui::session::Session;
-use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
 use crate::tui::mouse::handle_mouse;
@@ -84,7 +83,7 @@ fn summary(name: &str, state: State) -> ProcessSummary {
 /// that would ride the loop — landed on the MONITOR (the aimed
 /// landing; the verbs answer) — and the two screen drivers, the
 /// dispatch's stand-ins.
-fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
+fn world() -> (Monitor, Session, MonitorDriver, DashboardDriver) {
     let summaries = vec![summary("api", State::Idle), summary("web", State::Idle)];
     let monitor = Monitor::fixture(summaries, Some(ProcessName::new("api")));
     let seat: SeatToken = Arc::new(parking_lot::Mutex::new(None));
@@ -97,13 +96,7 @@ fn world() -> (Monitor, Session, RingTee, MonitorDriver, DashboardDriver) {
         0,
         Vec::new(),
     );
-    (
-        monitor,
-        state,
-        RingTee::new(8),
-        monitor_driver,
-        dashboard_driver,
-    )
+    (monitor, state, monitor_driver, dashboard_driver)
 }
 
 /// A redraw watch no sender ever bumps — the driver fixture's
@@ -139,7 +132,6 @@ fn fire_confirm(
     monitor: &mut Monitor,
     monitor_driver: &mut MonitorDriver,
     dashboard_driver: &mut DashboardDriver,
-    tee: &RingTee,
 ) -> Flow {
     handle_key(
         key(KeyCode::Up),
@@ -147,7 +139,6 @@ fn fire_confirm(
         monitor,
         monitor_driver,
         dashboard_driver,
-        tee,
     );
     handle_key(
         key(KeyCode::Enter),
@@ -155,7 +146,6 @@ fn fire_confirm(
         monitor,
         monitor_driver,
         dashboard_driver,
-        tee,
     )
 }
 
@@ -164,7 +154,7 @@ fn fire_confirm(
 /// lose work.
 #[test]
 fn q_quits_the_open_world_and_waits_behind_a_modal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     assert!(matches!(
         handle_key(
@@ -173,7 +163,6 @@ fn q_quits_the_open_world_and_waits_behind_a_modal() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Quit
     ));
@@ -186,7 +175,6 @@ fn q_quits_the_open_world_and_waits_behind_a_modal() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -198,7 +186,7 @@ fn q_quits_the_open_world_and_waits_behind_a_modal() {
 /// panicking operator.
 #[test]
 fn ctrl_c_quits_even_under_a_modal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
 
     let ctrl_c = KeyEvent {
@@ -214,7 +202,6 @@ fn ctrl_c_quits_even_under_a_modal() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Quit
     ));
@@ -225,7 +212,7 @@ fn ctrl_c_quits_even_under_a_modal() {
 /// timer.
 #[test]
 fn a_fresh_keypress_acknowledges_the_refusal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.note = Some(crate::tui::note::Note::new(
         "the gate refused".to_owned(),
         tokio::time::Instant::now(),
@@ -238,7 +225,6 @@ fn a_fresh_keypress_acknowledges_the_refusal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.note.is_none(), "the note is a flag, not a timer");
     assert!(state.advance_at.is_none(), "the advance gate disarms");
@@ -249,7 +235,7 @@ fn a_fresh_keypress_acknowledges_the_refusal() {
 /// a modal owns the keyboard. Esc closes any.
 #[test]
 fn the_toggles_close_only_their_own_modal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let picker = || {
         Kind::presets(
             &[
@@ -280,7 +266,6 @@ fn the_toggles_close_only_their_own_modal() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -294,7 +279,6 @@ fn the_toggles_close_only_their_own_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.modal.is_some(), "a modal owns the keyboard");
 
@@ -306,7 +290,6 @@ fn the_toggles_close_only_their_own_modal() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -317,7 +300,7 @@ fn the_toggles_close_only_their_own_modal() {
 /// modal is swallowed, never a pin.
 #[test]
 fn a_verb_key_inside_a_modal_is_swallowed() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
 
     assert!(matches!(
@@ -327,7 +310,6 @@ fn a_verb_key_inside_a_modal_is_swallowed() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -338,7 +320,7 @@ fn a_verb_key_inside_a_modal_is_swallowed() {
 /// name) and are swallowed when no modal holds them.
 #[test]
 fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
 
     assert!(matches!(
@@ -348,7 +330,6 @@ fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -362,7 +343,6 @@ fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -370,11 +350,13 @@ fn the_arrows_walk_the_dropdown_and_fall_through_without_one() {
 }
 
 /// The diary opens under `D` — and closes on the same key's second
-/// press (the toggleable kinds' law) — while the arrows route to its
-/// scroll seat, not to a chooser.
+/// the glass owns the keys — the law every toggleable kind rides.
+/// THE RETIREMENT: `D` is mapped NOWHERE — the log page is the
+/// ring's face and the capital is free (the bare windows' arms
+/// carry their own pins).
 #[test]
-fn d_opens_the_diary_and_the_arrows_scroll_it() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+fn d_is_mapped_nowhere() {
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     assert!(matches!(
         handle_key(
@@ -383,71 +365,14 @@ fn d_opens_the_diary_and_the_arrows_scroll_it() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
-    assert!(state.modal.as_ref().is_some_and(|kind| kind.is_logs()));
-
-    handle_key(
-        key(KeyCode::Up),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-        &tee,
-    );
-    assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-        "the diary stays up — the arrow scrolled its seat"
-    );
-
-    // THE TOGGLE: the same key's second press closes — and `L` is
-    // NOT that key anymore (it cycles the strip; the close is `D`'s
-    // alone).
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('D')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    assert!(state.modal.is_none(), "the second D closed the diary");
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('D')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    assert!(state.modal.is_some(), "the third D reopened it");
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('L')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-            &tee
-        ),
-        Flow::Continue
-    ));
-    assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-        "nothing claims L under a modal — the diary stays up"
-    );
+    assert!(state.modal.is_none(), "D opens nothing");
     assert_eq!(
         state.active,
         Tab::Monitor,
-        "the strip never cycled under the glass"
+        "the strip never cycled on the retired key"
     );
 }
 
@@ -459,7 +384,7 @@ fn d_opens_the_diary_and_the_arrows_scroll_it() {
 /// Flow, not the reply.
 #[test]
 fn a_and_d_dispatch_the_config_verbs_directly() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     for code in [KeyCode::Char('a'), KeyCode::Char('d')] {
         let flow = handle_key(
@@ -468,7 +393,6 @@ fn a_and_d_dispatch_the_config_verbs_directly() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee,
         );
         assert!(
             matches!(flow, Flow::Control(_)),
@@ -485,7 +409,7 @@ fn a_and_d_dispatch_the_config_verbs_directly() {
 /// the assertion is the Flow, not the reply.
 #[test]
 fn c_dispatches_the_rescan_on_the_press() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('c')),
@@ -493,7 +417,6 @@ fn c_dispatches_the_rescan_on_the_press() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Control(_)),
@@ -512,7 +435,6 @@ fn c_dispatches_the_rescan_on_the_press() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Quit
     ));
@@ -528,7 +450,7 @@ fn c_dispatches_the_rescan_on_the_press() {
 /// business).
 #[test]
 fn the_config_gate_swallows_every_keybind_but_a_and_d() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.config_gate = true;
     state.note = Some(Note::new(
         "config change pending (abc) — a apply · d discard".to_string(),
@@ -559,7 +481,6 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
                     &mut monitor,
                     &mut monitor_driver,
                     &mut dashboard_driver,
-                    &tee
                 ),
                 Flow::Continue
             ),
@@ -584,7 +505,6 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Control(_)
     ));
@@ -597,7 +517,6 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee
             ),
             Flow::Continue
         ),
@@ -614,7 +533,6 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Control(_)
     ));
@@ -627,7 +545,7 @@ fn the_config_gate_swallows_every_keybind_but_a_and_d() {
 /// law holds in every state.
 #[test]
 fn ctrl_c_quits_even_under_the_config_gate() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.config_gate = true;
 
     let mut ctrl_c = key(KeyCode::Char('c'));
@@ -641,7 +559,6 @@ fn ctrl_c_quits_even_under_the_config_gate() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Quit
     ));
@@ -651,8 +568,8 @@ fn ctrl_c_quits_even_under_the_config_gate() {
 /// the keyboard: `a` inside a modal is swallowed, never an apply.
 #[test]
 fn a_is_swallowed_while_a_modal_is_up() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    state.modal = Some(Kind::logs(tee.clone()));
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
+    state.modal = Some(Kind::hints(state.active));
 
     assert!(matches!(
         handle_key(
@@ -661,13 +578,12 @@ fn a_is_swallowed_while_a_modal_is_up() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
     assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_logs()),
-        "the diary stays up — the key was swallowed"
+        state.modal.as_ref().is_some_and(|kind| kind.is_hints()),
+        "the catalog stays up — the key was swallowed"
     );
 }
 
@@ -676,7 +592,7 @@ fn a_is_swallowed_while_a_modal_is_up() {
 /// is up (a modal owns the keyboard), and Esc alone closes it.
 #[test]
 fn the_progress_dialog_owns_the_keyboard_until_esc() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Some(Kind::Progress(super::super::progress::Dialog::new(
         super::super::progress::ProgressSeed {
             verb: String::from("pin"),
@@ -695,7 +611,6 @@ fn the_progress_dialog_owns_the_keyboard_until_esc() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -712,7 +627,6 @@ fn the_progress_dialog_owns_the_keyboard_until_esc() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -728,7 +642,6 @@ fn the_progress_dialog_owns_the_keyboard_until_esc() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -742,7 +655,7 @@ fn the_progress_dialog_owns_the_keyboard_until_esc() {
 /// changes nothing.
 #[test]
 fn the_digits_switch_screens_and_activation_derives_fresh() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let mut alive = summary("api", State::Alive);
     alive.uptime_ms = Some(30_000);
     monitor.summaries = vec![alive.clone(), summary("web", State::Idle)];
@@ -755,7 +668,6 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -773,7 +685,6 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(state.active, Tab::Dashboard);
     let flight = state.pager.expect("the arm raises the flight");
@@ -804,7 +715,6 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(state.active, Tab::Monitor);
     assert!(state.pager.is_some(), "the return trip arms its own flight");
@@ -825,7 +735,7 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
 /// there).
 #[test]
 fn g_fetches_the_registry_on_the_monitor_and_stays_dead_on_the_dashboard() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
 
     let flow = handle_key(
         key(KeyCode::Char('g')),
@@ -833,7 +743,6 @@ fn g_fetches_the_registry_on_the_monitor_and_stays_dead_on_the_dashboard() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Control(_)), "the fetch rides the flow");
     assert!(state.modal.is_none(), "no glass until the settle");
@@ -847,7 +756,6 @@ fn g_fetches_the_registry_on_the_monitor_and_stays_dead_on_the_dashboard() {
                 &mut monitor,
                 &mut monitor_driver,
                 &mut dashboard_driver,
-                &tee
             ),
             Flow::Continue
         ),
@@ -863,7 +771,7 @@ fn g_fetches_the_registry_on_the_monitor_and_stays_dead_on_the_dashboard() {
 /// The arrows wrap the snapshot's length.
 #[test]
 fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     let categories = vec![
         crate::wire::CategorySummary {
             name: crate::entity::CategoryName::new("data"),
@@ -884,7 +792,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.modal.as_ref().and_then(Kind::selected_category),
@@ -896,7 +803,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.modal.as_ref().and_then(Kind::selected_category),
@@ -912,7 +818,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));
@@ -928,7 +833,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     let flow = handle_key(
         key(KeyCode::Char('p')),
@@ -936,7 +840,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Control(_)),
@@ -953,7 +856,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Control(_)),
@@ -970,7 +872,6 @@ fn the_dialog_p_p_dispatch_and_close_and_enter_is_inert() {
             &mut monitor,
             &mut monitor_driver,
             &mut dashboard_driver,
-            &tee
         ),
         Flow::Continue
     ));

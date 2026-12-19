@@ -70,7 +70,7 @@ fn seed_footer_quit(state: &mut Session) {
 /// mouse-specific verb table anywhere.
 #[test]
 fn the_hint_click_fires_its_keybind_through_the_real_dispatch() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     seed_footer_quit(&mut state);
     let flow = handle_mouse(
         click(3, 23),
@@ -78,7 +78,6 @@ fn the_hint_click_fires_its_keybind_through_the_real_dispatch() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Quit), "the leg's keybind spoke");
 }
@@ -88,7 +87,7 @@ fn the_hint_click_fires_its_keybind_through_the_real_dispatch() {
 /// ordinary redraw).
 #[test]
 fn the_grouped_legs_label_is_inert() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.hint_hits.push((
         Rect {
             x: 3,
@@ -108,7 +107,6 @@ fn the_grouped_legs_label_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -121,7 +119,6 @@ fn the_grouped_legs_label_is_inert() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Continue),
@@ -133,7 +130,7 @@ fn the_grouped_legs_label_is_inert() {
 /// falls through to the ordinary arms.
 #[test]
 fn the_dropped_leg_records_no_hit() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     // Empty sink — the row's budget cut every leg.
     let flow = handle_mouse(
         click(3, 23),
@@ -141,7 +138,6 @@ fn the_dropped_leg_records_no_hit() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "no target, no dispatch");
     assert!(state.modal.is_none() && !matches!(flow, Flow::Quit));
@@ -151,7 +147,7 @@ fn the_dropped_leg_records_no_hit() {
 /// fires a keybind (its work is the context menu on the rows).
 #[test]
 fn the_right_click_stays_inert_on_hints() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     seed_footer_quit(&mut state);
     let flow = handle_mouse(
         right_click(3, 23),
@@ -159,7 +155,6 @@ fn the_right_click_stays_inert_on_hints() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Continue), "right never dispatches");
 }
@@ -172,7 +167,7 @@ fn the_right_click_stays_inert_on_hints() {
 /// synthesized event; the dispatch IS the table).
 #[test]
 fn the_tab_leg_flips_the_focus() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Dashboard;
     state.hint_hits.push((
         Rect {
@@ -193,7 +188,6 @@ fn the_tab_leg_flips_the_focus() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         dashboard_driver.focus,
@@ -207,7 +201,7 @@ fn the_tab_leg_flips_the_focus() {
 /// would rise it.
 #[test]
 fn the_tab_procs_leg_opens_the_dropdown() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.hint_hits.push((
         Rect {
             x: 10,
@@ -227,7 +221,6 @@ fn the_tab_procs_leg_opens_the_dropdown() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(state.modal, Some(Kind::Processes { .. })),
@@ -240,7 +233,7 @@ fn the_tab_procs_leg_opens_the_dropdown() {
 /// keyboard's own law.
 #[test]
 fn the_batch_leg_opens_its_confirm() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.hint_hits.push((
         Rect {
             x: 1,
@@ -260,7 +253,6 @@ fn the_batch_leg_opens_its_confirm() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(state.modal, Some(Kind::Confirm { .. })),
@@ -274,7 +266,7 @@ fn the_batch_leg_opens_its_confirm() {
 /// handover for both arms; the click is the rite, replayed).
 #[test]
 fn the_freeze_leg_returns_the_freeze_flow() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.active = Tab::Monitor;
     // The pane behind the aim: the freeze frames the chosen parser's
     // screen (the bare fixture's stand-in — the view dispatch's own).
@@ -298,7 +290,6 @@ fn the_freeze_leg_returns_the_freeze_flow() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         matches!(flow, Flow::Freeze(_)),
@@ -312,8 +303,8 @@ fn the_freeze_leg_returns_the_freeze_flow() {
 /// dismissal never sees it: the hint arm's own work.
 #[test]
 fn the_corner_leg_closes_its_modal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    state.modal = Some(Kind::logs(RingTee::new(8)));
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
+    state.modal = Some(Kind::hints(state.active));
     // The glass stands (the render writes it; the test stands it in).
     if let Some(glass) = state.modal.as_mut().and_then(Kind::modal_glass_slot) {
         *glass = Some(Rect {
@@ -334,7 +325,7 @@ fn the_corner_leg_closes_its_modal() {
             height: 1,
         },
         HintHit {
-            surface: HintSurface::DiaryHint,
+            surface: HintSurface::HintsHint,
             leg: 1,
             key: KeyCode::Esc,
         },
@@ -345,7 +336,6 @@ fn the_corner_leg_closes_its_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.is_none(),
@@ -359,8 +349,8 @@ fn the_corner_leg_closes_its_modal() {
 /// consumed either way (it seats nothing, opens nothing).
 #[test]
 fn the_toggle_leg_closes_its_modal() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
-    state.modal = Some(Kind::logs(RingTee::new(8)));
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
+    state.modal = Some(Kind::hints(state.active));
     if let Some(glass) = state.modal.as_mut().and_then(Kind::modal_glass_slot) {
         *glass = Some(Rect {
             x: 4,
@@ -388,7 +378,6 @@ fn the_toggle_leg_closes_its_modal() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.is_none(),
@@ -401,7 +390,7 @@ fn the_toggle_leg_closes_its_modal() {
 /// no seating, no dispatch, no modal movement.
 #[test]
 fn the_hover_sets_and_clears_on_the_recorded_targets() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     seed_footer_quit(&mut state);
     handle_mouse(
         motion(2, 23),
@@ -409,7 +398,6 @@ fn the_hover_sets_and_clears_on_the_recorded_targets() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.hint_hover,
@@ -422,7 +410,6 @@ fn the_hover_sets_and_clears_on_the_recorded_targets() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(state.hint_hover, None, "off the targets the hover clears");
     // The hover moved nothing else: no seat, no verb, no glass.
@@ -434,7 +421,7 @@ fn the_hover_sets_and_clears_on_the_recorded_targets() {
 /// win their own cells.
 #[test]
 fn the_rows_win_their_cells_over_the_hints() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Kind::processes(&monitor.summaries, monitor.chosen.as_ref());
     if let Some(glass) = state.modal.as_mut().and_then(Kind::modal_glass_slot) {
         *glass = Some(Rect {
@@ -464,7 +451,6 @@ fn the_rows_win_their_cells_over_the_hints() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert_eq!(
         state.hint_hover, None,
@@ -478,7 +464,7 @@ fn the_rows_win_their_cells_over_the_hints() {
 /// answers (the strip_hits law's own exposure).
 #[test]
 fn the_targets_live_between_frames_until_the_render_clears_them() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     seed_footer_quit(&mut state);
     // Motion first: the hover reads the same recorded geometry.
     handle_mouse(
@@ -487,7 +473,6 @@ fn the_targets_live_between_frames_until_the_render_clears_them() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(state.hint_hover.is_some(), "the records speak");
     // And the click dispatches through them.
@@ -497,7 +482,6 @@ fn the_targets_live_between_frames_until_the_render_clears_them() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(matches!(flow, Flow::Quit));
 }
@@ -509,7 +493,7 @@ fn the_targets_live_between_frames_until_the_render_clears_them() {
 /// obeys.
 #[test]
 fn the_hints_toggle_leg_closes_its_glass() {
-    let (mut monitor, mut state, tee, mut monitor_driver, mut dashboard_driver) = world();
+    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
     state.modal = Some(Kind::hints(Tab::Dashboard));
     if let Some(glass) = state.modal.as_mut().and_then(Kind::modal_glass_slot) {
         *glass = Some(Rect {
@@ -545,7 +529,6 @@ fn the_hints_toggle_leg_closes_its_glass() {
         &mut monitor,
         &mut monitor_driver,
         &mut dashboard_driver,
-        &tee,
     );
     assert!(
         state.modal.is_none(),

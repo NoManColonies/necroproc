@@ -283,7 +283,6 @@ fn the_close_brightens_the_field_again() {
         )
         .expect("the catalog opens"),
         Kind::confirm("quit the horde?", ConfirmAction::Shutdown),
-        Kind::logs(RingTee::new(100)),
         Kind::Progress(Dialog::new(seed, &Glyphs::ASCII)),
     ];
 

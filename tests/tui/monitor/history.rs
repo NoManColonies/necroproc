@@ -267,7 +267,7 @@ fn the_arrows_cycle_the_chosen_pane_through_the_catalog() {
     wait_until_gone(&captured, "pg-ready");
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
         "the arrows stay unadvertised: {footer:?}"
     );
 

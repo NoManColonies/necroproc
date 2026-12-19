@@ -1,5 +1,5 @@
 //! The aimed pane's keys: the preset picker's space toggle, the
-//! adaptive pin, the live log modal, the diary scroll and the `g`
+//! adaptive pin, the live log page and its scrollback, the `g`
 //! return, the wheel's history walk — and the arrows' catalog ring
 //! cycle.
 
@@ -36,7 +36,7 @@ fn the_monitor_names_the_chosen_process_and_follows_it_alive() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
 
-    // Startup: the fan-out in the ring (its diary waits behind `D`
+    // Startup: the fan-out in the ring (its page waits behind `3`
     // now — the strip's presence already implies the subscriptions,
     // which the monitor raises before the first frame), the chosen
     // strip IDLE (the lazy law — nothing runs until a verb), the
@@ -117,7 +117,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
 
     // Startup: the chosen strip IDLE (the lazy law) — and the chrome
     // speaking the adaptive map: the FOOTER holds the global chrome
-    // (`q quit · tab procs · z freeze · D debug` —
+    // (`q quit · tab procs · z freeze` —
     // the batch rite waits on a census), and the PANEL rule carries
     // the chosen's own verbs at its left slot: `p pin` naming the
     // toggle's current action, `r restart` hidden (the daemon would
@@ -126,7 +126,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
         "the idle footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -246,7 +246,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::thread::sleep(Duration::from_millis(500));
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -278,7 +278,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
         "the footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -334,7 +334,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // footer unchanged in its global chrome.
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · D debug · ? hint · s shutdown",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
         "the stopped footer keeps the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -352,21 +352,15 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The logging dialog: `L` opens the ring's tail as a NEAR-FULL
-/// centered LIVE overlay — the fixed pane retired, so the bare screen
-/// carries no diary at all until the key. The modal is the ring's only
-/// render site, so lines that land while it is UP appear without a
-/// reopen: the proof rides a `p` pin started right before the `L` —
-/// the daemon's summon walk outlasts the keystroke, so `pinned
-/// (preset …)` must surface in the open glass. The footer tells the
-/// truth under the glass — its own `D debug` leg, the chrome's other
-/// words gone. The toggle law holds:
-/// the second `L` closes, Esc closes, `q` is swallowed while it is up
-/// and quits only behind the close — and the world keeps spinning: the
-/// strip's alive facts ride the same pin while the glass is up.
+/// The log page: `3` lands the ring's tail as the world's third
+/// page — the bare screen carries no log at all until the key, and
+/// the page is LIVE: the boot's ring truth renders whole on the
+/// standing page. The horde row stays visible above it (a page, not
+/// a glass), the widget rule rides the bottom, and `1` walks home
+/// for the quit.
 #[test]
-fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
-    let dir = temp_dir("log-modal");
+fn the_three_key_lands_the_live_log_page() {
+    let dir = temp_dir("log-page");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
     extend_with_catalog(&config, &socket);
@@ -382,98 +376,47 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
         reader_thread,
     } = spawn_tui(&dir, &["--process", "api"], &[]);
 
-    // The bare window: monitor pane + footer, NO diary anywhere — the
+    // The bare window: monitor pane + footer, NO log anywhere — the
     // fixed pane retired.
     wait_until(&captured, &["api * · alive", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
         !bare.contains("logging (capacity"),
-        "the bare screen carries no diary: {bare:?}"
+        "the bare screen carries no log: {bare:?}"
     );
 
     let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"3").expect("type 3 into the window");
 
-    // The pin over the RUNNING attempt is a pure REGISTRATION (the
-    // birth law raised api at boot) — no daemon walk, no dialog. BY
-    // ITS CONFIRM first: the glass names the unpin, the walk up plus
-    // Enter fires it — THE WIRE carries the proof (the daemon holds
-    // api unpinned; the rule's own `p unpin` word no longer rides
-    // this window — under a glass the pane's verbs hide, and by the
-    // time the glass leaves the flip has landed). `L` opens the glass
-    // right behind it.
-    writer.write_all(b"p").expect("type p into the window");
-    wait_until(&captured, &["unpin \"api\"?", "> cancel"]);
-    writer
-        .write_all(b"\x1b[A")
-        .expect("type up into the window");
-    wait_until(&captured, &["> confirm"]);
-    writer.write_all(b"\r").expect("type enter into the window");
-    wait_process(&socket, "api", |row| row["pinned"] == false);
-    writer.write_all(b"D").expect("type D into the window");
-    wait_until(&captured, &[" logging (capacity ", "the logging window"]);
-
-    // THE FOOTER'S TRUTH UNDER THE GLASS: the diary is toggleable, so
-    // the footer keeps its own closing key's leg — `D debug` alone,
-    // the chrome's other words gone while the glass owns the keys.
-    let under = screen_text(&captured);
-    let footer = footer_text(&captured);
-    assert_eq!(
-        footer, "D debug",
-        "the diary's leg is the footer's whole truth: {under:?}"
+    // THE PAGE IS LIVE: the ring's boot truth renders whole — the
+    // answers line, both fan-out subscriptions — no reopen, the page
+    // standing.
+    wait_until(
+        &captured,
+        &[
+            "logging (capacity",
+            "the daemon answers",
+            "subscribed to",
+            "↑/↓ scroll · G tail",
+            "live tail",
+        ],
     );
 
-    // A modal owns the keyboard: `q` waits behind the close — the
-    // window must neither quit nor drop the glass.
-    writer.write_all(b"q").expect("type q into the modal");
-    std::thread::sleep(Duration::from_millis(300));
-    let swallowed = screen_text(&captured);
+    // A PAGE, NOT A GLASS: the horde row stays visible above the
+    // body, the strip's label bold on the third stop.
+    let page = screen_text(&captured);
     assert!(
-        swallowed.contains(" logging (capacity "),
-        "the modal swallows q — it stays up: {swallowed:?}"
+        page.contains("○ 1 idle"),
+        "the horde row rides above the page: {page:?}"
     );
     assert!(
-        child.try_wait().expect("probe the window").is_none(),
-        "the window must not quit behind a modal"
+        page.contains("[3] log"),
+        "the strip's third stop labels the page: {page:?}"
     );
 
-    // The picker's toggle is swallowed too: `space` must not close the
-    // diary — the diary is not the picker, and a modal owns the
-    // keyboard.
-    writer.write_all(b" ").expect("type space into the modal");
-    std::thread::sleep(Duration::from_millis(150));
-    let space_kept = screen_text(&captured);
-    assert!(
-        space_kept.contains(" logging (capacity "),
-        "space is swallowed while the diary is up: {space_kept:?}"
-    );
-
-    // The toggle closes its own modal: the diary leaves the glass.
-    // And the strip — under the glass until now — speaks the pin's
-    // settle: the walk landed while the glass was up.
-    writer.write_all(b"D").expect("type D to close the diary");
-    std::thread::sleep(Duration::from_millis(150));
-    let closed = screen_text(&captured);
-    assert!(
-        !closed.contains("logging (capacity"),
-        "the second d closed the diary: {closed:?}"
-    );
-    assert!(
-        closed.contains("api · stopped"),
-        "the strip rode the same lifecycle, revealed: {closed:?}"
-    );
-
-    // Esc closes too: `L` opens, Esc shuts.
-    writer.write_all(b"D").expect("type D to reopen the diary");
-    wait_until(&captured, &[" logging (capacity "]);
-    writer.write_all(b"\x1b").expect("type Esc into the window");
-    std::thread::sleep(Duration::from_millis(150));
-    let esc_closed = screen_text(&captured);
-    assert!(
-        !esc_closed.contains("logging (capacity"),
-        "Esc closed the diary: {esc_closed:?}"
-    );
-
-    // `q` behind the close quits clean.
+    // `1` walks home; `q` quits clean.
+    writer.write_all(b"1").expect("type 1 into the window");
+    wait_until(&captured, &["[1] dashboard"]);
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
@@ -483,21 +426,21 @@ fn the_d_key_opens_the_live_log_modal_and_toggles_it_shut() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The diary's scrollback: the log modal's seat is END-ANCHORED
+/// The page's scrollback: the log page's seat is END-ANCHORED
 /// — scrolling up detaches the window from the live tail and the
 /// content HOLDS while new lines land (the pin), `G` releases it and
-/// the tail returns, the wheel is the diary's while the glass is up,
-/// and the title names the distance from home (`· ↑N`). The overflow
-/// gate makes the arithmetic self-verifying: the test may not detach
-/// until the OLDEST diary line (`the daemon answers …`) has fallen
-/// out of the live glass, because with fewer rows than the glass
-/// there is nothing to scroll. The detached proof rides a pin of the
-/// OTHER process (`web` — its `turned` lines are text-distinct from
+/// the tail returns, the wheel is the page's, and the bottom rule
+/// names the distance from home (`history ↑N`). The overflow gate
+/// makes the arithmetic self-verifying: the test may not detach until
+/// the OLDEST ring line (`the daemon answers …`) has fallen out of
+/// the live body, because with fewer rows than the body there is
+/// nothing to scroll. The detached proof rides a pin of the OTHER
+/// process (`web` — its `turned` lines are text-distinct from
 /// `api`'s): while the window sits on `api`'s oldest rows, `web`'s
 /// summon walk must NOT push in; `G` must surface it.
 #[test]
-fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
-    let dir = temp_dir("diary-scroll");
+fn the_page_scrolls_back_and_g_returns_to_the_live_tail() {
+    let dir = temp_dir("page-scroll");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
     extend_with_catalog(&config, &socket);
@@ -521,20 +464,18 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
     );
 
     wait_until(&captured, &["api * · alive", "q quit"]);
-    // The birth law raised web too: REGISTER its pin now so the walk
-    // pinned to the other process below is the unpin's real kill walk.
     let mut writer = master.take_writer().expect("take the pty writer");
-    open_log_modal(&mut writer, &captured);
+    open_log_page(&mut writer, &captured);
 
     // External control verbs (the window logs nothing for them but the
     // transitions): each half-cycle is gated on the DAEMON'S OWN truth
-    // (the wire snapshot — the strip is under the glass since the horde row's
-    // horde row, and diary lines are cumulative, so neither can gate a
-    // cycle) plus the glass surfacing the DEBUG `turned` line, which
-    // proves the render path per cycle. Each cycle fattens the diary
-    // by four ONE-row `turned` lines (rising/alive/stopping/stopped —
-    // the compact prefix leaves them whole), so three cycles on top of
-    // the eleven startup rows clear the glass's nineteen.
+    // (the wire snapshot — the strip stays visible on the page, and
+    // ring lines are cumulative, so neither can gate a cycle) plus the
+    // page surfacing the DEBUG `turned` line, which proves the render
+    // path per cycle. Each cycle fattens the ring by four ONE-row
+    // `turned` lines (rising/alive/stopping/stopped — the compact
+    // prefix leaves them whole), so three cycles on top of the eleven
+    // startup rows clear the body's twenty-two.
     let verb = |verb: &str, name: &str| {
         std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
             .args([verb, name])
@@ -579,18 +520,18 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
     }
 
     // The overflow gate: the oldest line has fallen out of the LIVE
-    // glass — the diary now holds more rows than the window shows.
+    // body — the ring now holds more rows than the page shows.
     wait_until_gone(&captured, "the daemon answers ");
 
     // To the top: pages clamp at the oldest retained row, and the
-    // title names the retained depth.
+    // bottom rule names the retained depth.
     for _ in 0..5 {
         writer
             .write_all(b"\x1b[5~")
-            .expect("type PageUp into the modal");
+            .expect("type PageUp into the page");
         std::thread::sleep(Duration::from_millis(40));
     }
-    wait_until(&captured, &["the daemon answers ", "· ↑"]);
+    wait_until(&captured, &["the daemon answers ", "history ↑"]);
 
     // THE UNPIN: a kill walk on the other process lands in the ring
     // BELOW the detached window — the oldest line holds its seat and
@@ -612,36 +553,30 @@ fn the_diary_scrolls_back_and_g_returns_to_the_live_tail() {
     );
     assert!(
         !held.contains("web turned stopping"),
-        "the landing did not push into the glass: {held:?}"
+        "the landing did not push into the window: {held:?}"
     );
 
     // `G` releases the seat: the tail returns and `web`'s walk
     // surfaces without a reopen.
-    writer.write_all(b"G").expect("type G into the modal");
+    writer.write_all(b"G").expect("type G into the page");
     wait_until(&captured, &["web turned stopped"]);
     let live_again = screen_text(&captured);
     assert!(
-        !live_again.contains("· ↑"),
+        !live_again.contains("history ↑"),
         "the released seat wears no marker: {live_again:?}"
     );
 
-    // The wheel is the diary's while the glass is up: two up-notches
-    // = six rows out, the title says so; two down-notches return to
-    // the live tail and the marker leaves with the seat.
+    // The wheel is the page's: two up-notches = six rows out, the
+    // rule says so; two down-notches return to the live tail and the
+    // marker leaves with the seat.
     wheel(&mut writer, 2, true);
-    wait_until(&captured, &["· ↑6"]);
+    wait_until(&captured, &["history ↑ 6"]);
     wheel(&mut writer, 2, false);
-    wait_until_gone(&captured, "· ↑");
+    wait_until_gone(&captured, "history ↑");
 
-    // The toggle still closes its own modal; `q` behind the close
-    // quits clean.
-    writer.write_all(b"D").expect("type D to close the diary");
+    // `1` walks home; `q` quits clean.
+    writer.write_all(b"1").expect("type 1 to walk home");
     std::thread::sleep(Duration::from_millis(150));
-    let closed = screen_text(&captured);
-    assert!(
-        !closed.contains("logging (capacity"),
-        "the second d closed the diary: {closed:?}"
-    );
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread

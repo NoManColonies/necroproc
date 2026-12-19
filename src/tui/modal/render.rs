@@ -1,7 +1,7 @@
 //! The modal paint: the chooser lists' shared face (the content-fit
 //! glass, the yellow cursor, the hover's cyan wrap, the corner
-//! hint's targets), the menu's seated glass, and the diary's
-//! near-full overlay — the render side of [`Kind`], split beside the
+//! hint's targets) and the menu's seated glass — the render side of
+//! [`Kind`], split beside the
 //! state (the house pattern). The corner hints record their targets
 //! through the session's sink here — the geometry settles at the
 //! render, the one site that always runs.
@@ -19,12 +19,9 @@ use ratatui::widgets::ListState;
 use ratatui::widgets::Paragraph;
 
 use super::Kind;
-use super::diary::Diary;
 use super::glass;
 use super::theme;
 use crate::tui::driver::settle_view;
-use crate::tui::text::diary_rows;
-use crate::tui::text::tail_rows;
 
 impl Kind {
     #[allow(clippy::too_many_arguments)]
@@ -267,89 +264,6 @@ impl Kind {
         );
     }
 
-    /// The log modal's glass: ~90% of the window, centered (the
-    /// ruling) — the same Clear-then-block overlay discipline, the
-    /// same title the old pane wore riding in from the seat. Two
-    /// seats: offset 0 renders
-    /// the live tail exactly as `tail_rows` always has (newest at the
-    /// bottom, whole lines, the watched event's tail concession); a
-    /// DETACHED offset reads a straight window out of the
-    /// wrapped grid ([`diary_rows`]) — rows cut at the glass edges
-    /// the way a pager cuts a page — and the title names the
-    /// distance from home (`· ↑N`). The bottom border's right corner
-    /// names the diary's own keys (`↑/↓ scroll · esc close` — the
-    /// wheel and the toggle stay unadvertised). The settle runs
-    /// first: the pin's reconciliation and both clamps ride the
-    /// render.
-    pub(super) fn render_diary(
-        diary: &mut Diary,
-        frame: &mut Frame,
-        area: Rect,
-        hint: &mut crate::tui::hint::HintSink,
-    ) {
-        let width = area.width * 9 / 10;
-        let height = area.height * 9 / 10;
-        let glass = Rect {
-            x: area.x + (area.width.saturating_sub(width)) / 2,
-            y: area.y + (area.height.saturating_sub(height)) / 2,
-            width,
-            height,
-        };
-        diary.glass = Some(glass);
-
-        frame.render_widget(Clear, glass);
-        // The dialog's floor: the same panel shade the other glasses
-        // recess onto (the chooser above, the progress walk beside).
-        frame
-            .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::panel()));
-        let view = glass.height.saturating_sub(2) as usize;
-        let body_width = glass.width.saturating_sub(2);
-        let lines = diary.settle(body_width, view);
-        let body = if diary.offset == 0 {
-            tail_rows(&lines, view, body_width)
-        } else {
-            let rows = diary_rows(&lines, body_width);
-            let end = rows.len() - diary.offset;
-            rows[end - view..end].to_vec()
-        };
-        // The detached seat names its distance from the live edge —
-        // the operator's answer to "how far from home am I".
-        let title = if diary.offset == 0 {
-            diary.title.clone()
-        } else {
-            format!("{} · ↑{} ", diary.title.trim_end(), diary.offset)
-        };
-        let hint_hover = hint.hovered();
-        let pane = Paragraph::new(body).block(
-            Block::default()
-                .borders(Borders::ALL)
-                .border_set(glass::DIALOG_BORDER)
-                .title(title.as_str())
-                // The diary earns its hint: the scroll and the close
-                // speak from the same corner the selector glasses
-                // do (the wheel and the toggle stay unadvertised).
-                // The hovered leg bolds; the targets record below.
-                .title_bottom(glass::diary_hint(hint_hover)),
-        );
-        frame.render_widget(pane, glass);
-        // The frame's recede: the same post-render dim the choosers
-        // ride — the glyphs quiet, the title and the hint's white
-        // keys untouched.
-        glass::dim_border(frame.buffer_mut(), glass);
-        // THE CORNER'S TARGETS: the chooser corner's own arithmetic
-        // (right-aligned behind its air, the floor keeping it whole).
-        let legs = glass::diary_legs();
-        let width = crate::tui::hint::width(&crate::tui::hint::padded(&legs, None)) as u16;
-        hint.row(
-            &legs,
-            glass.x + glass.width.saturating_sub(1 + width),
-            glass.y + glass.height.saturating_sub(1),
-            width,
-            true,
-        );
-    }
-
     /// The keybind catalog's glass: content-fit with the WIDE FACE —
     /// a quarter of the screen's width as the floor (documentation
     /// breathes; the words never clip), the widest row, the title,
@@ -362,7 +276,7 @@ impl Kind {
     /// content overflows the screen. No cursor,
     /// no hover: a [`Paragraph`] paints the words — documentation,
     /// not verbs — and the seat's clamp rides the render (the one
-    /// site that always runs, the diary's own shape). The corner
+    /// site that always runs). The corner
     /// advertises the scroll only while it exists.
     pub(super) fn render_hints(
         frame: &mut Frame,
@@ -476,8 +390,8 @@ pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
 }
 
 /// THE COMPOSED TITLE: the dropdown's base title with the search's
-/// input riding after it — ` processes · api · /w` — the diary's own
-/// composition shape. The input speaks WARN while EDITING (the
+/// input riding after it — ` processes · api · /w` — the composed
+/// title shape. The input speaks WARN while EDITING (the
 /// attention voice), the query's visible window under the budget
 /// (the tail-window law; the trimmed head wearing `…`) — and the
 /// seat INSIDE it is not painted: THE REAL CURSOR, the terminal's

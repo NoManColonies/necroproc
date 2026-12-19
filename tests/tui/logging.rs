@@ -1,6 +1,7 @@
-//! The logging window: the alt-screen open and the `q` close, the
-//! severity styles and the filter's gate, the ring-capacity layering,
-//! and ctrl-c's reflex exit.
+//! The log page: `3` lands it, the borders and the widget rule wear
+//! it, the cycle walks all three stops, the severity styles and the
+//! filter's gate, the ring-capacity layering, and ctrl-c's reflex
+//! exit.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -11,7 +12,7 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
-fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
+fn the_log_page_lands_on_three_and_the_cycle_walks_three_stops() {
     let dir = temp_dir("q");
     let (_daemon, _config) = raise_daemon(&dir);
     let Window {
@@ -23,21 +24,68 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 
     // The first frame: the dashboard (the no-flag landing) and the
     // footer — and, the retirement, NO ring content anywhere: the
-    // fixed pane is gone, the diary waits behind `D`.
+    // fixed pane is long gone and the page waits behind `3`.
     wait_until(&captured, &["[1] dashboard", "q quit"]);
     let bare = screen_text(&captured);
     assert!(
         !bare.contains("logging (capacity"),
-        "the fixed pane retired — the bare screen carries no diary: {bare:?}"
+        "the bare screen carries no log: {bare:?}"
     );
 
-    // `D` opens the diary: the startup event carried through the ring
-    // tee into the overlay, exactly as the pane once carried it.
     let mut writer = master.take_writer().expect("take the pty writer");
-    open_log_modal(&mut writer, &captured);
-    wait_until(&captured, &["the logging window"]);
 
-    // The alt-screen discipline is a raw-byte fact, not a screen cell.
+    // `3` lands the log page: the top rule names the ring (the
+    // capacity), the bottom rule carries the widget's own hint legs
+    // and the live-tail word — the borders the monitor page wears,
+    // at the same slots.
+    open_log_page(&mut writer, &captured);
+    wait_until(
+        &captured,
+        &[
+            "[3] log",
+            "logging (capacity",
+            "↑/↓ scroll · G tail",
+            "live tail",
+        ],
+    );
+
+    // THE PAGE'S FOOTER: the plain chrome face — the five legs, no
+    // process verbs, no `z freeze`, no `g category`, no `D debug`.
+    let footer = screen_text(&captured);
+    assert!(
+        footer.contains(" q quit · ? hint · s shutdown · c rescan · t theme "),
+        "the page's footer is the plain chrome: {footer:?}"
+    );
+    assert!(
+        !footer.contains("D debug")
+            && !footer.contains("z freeze")
+            && !footer.contains("g category"),
+        "no retired leg speaks on the page: {footer:?}"
+    );
+
+    // THE CYCLE: `H` walks back to the monitor, `L` forward again —
+    // the strip's ring carries three stops and both ends wrap.
+    writer.write_all(b"H").expect("type H into the window");
+    wait_until(&captured, &["[2] monitor: —"]);
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &["↑/↓ scroll · G tail"]);
+
+    // THE CATALOG: `?` opens the ACTIVE page's listing — the Log
+    // section's own rows.
+    writer.write_all(b"?").expect("type ? into the window");
+    wait_until(&captured, &[" keybinds ", "Open the log page"]);
+    writer.write_all(b"?").expect("type ? to close the catalog");
+    wait_until_gone(&captured, " keybinds ");
+
+    // THE MODE FLIP IS GLOBAL: `0` flips the palette on the log page
+    // too (141's law, the log page included).
+    writer.write_all(b"0").expect("type 0 into the window");
+    wait_until(&captured, &["☀"]);
+    writer.write_all(b"0").expect("type 0 to flip back");
+    wait_until(&captured, &["☾"]);
+
+    // The alt-screen discipline is a raw-byte fact, not a screen cell
+    // (the page rode it all along).
     assert!(
         String::from_utf8_lossy(
             &captured
@@ -48,36 +96,9 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
         "the window must open on the alternate screen"
     );
 
-    // THE GLASS'S BOTTOM ROW GROWS CONTENT: the diary earns its
-    // hint — the scroll and the close speak from the same corner
-    // the selector glasses do (the wheel and the toggle stay
-    // unadvertised; the footer's `D debug` leg already speaks the
-    // toggle, so the glass never names it twice).
-    let under = screen_text(&captured);
-    let bottom = under.lines().nth(21).unwrap_or_default().trim_end();
-    assert!(
-        bottom.ends_with("scroll · esc close ╜"),
-        "the diary's hint rides the glass's bottom border: {under:?}"
-    );
-
-    // THE OUTSIDE CLICK CLOSES — the global rule: a press off the
-    // diary's near-full glass (the top-left corner is chrome-free)
-    // is Esc's twin, the click consumed. The diary reopens for the
-    // toggle leg below.
-    click_at(&mut writer, 1, 1);
-    wait_until_gone(&captured, "logging (capacity");
-    open_log_modal(&mut writer, &captured);
-    wait_until(&captured, &["the logging window"]);
-
-    // The toggle closes its own modal; `q` (swallowed while it was up)
-    // quits only behind the close.
-    writer.write_all(b"D").expect("type D to close the diary");
-    std::thread::sleep(Duration::from_millis(150));
-    let closed = screen_text(&captured);
-    assert!(
-        !closed.contains("logging (capacity"),
-        "the second D closed the diary: {closed:?}"
-    );
+    // `1` walks home; `q` quits from the dashboard.
+    writer.write_all(b"1").expect("type 1 into the window");
+    wait_until(&captured, &["[1] dashboard"]);
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread
@@ -86,8 +107,7 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
 
     // The shell got its view back: alt screen left after the quit. The
     // DEBUG farewell stays uncaptured under the default filter — below
-    // it, nothing ever renders the window closed (and the modal was
-    // closed before `q`, so no glass stood at the farewell frame).
+    // it, nothing ever renders the window closed.
     let decoded = screen_text_before_exit(&captured);
     assert!(
         !decoded.contains("the logging window closes"),
@@ -104,18 +124,15 @@ fn the_logging_window_opens_on_the_alt_screen_and_q_closes_it() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The severity styling (through the log modal): the ring
+/// The severity styling (on the log page): the ring
 /// stays ANSI-free — the color lives in the structured level and
 /// happens ratatui-side at render. `RUST_LOG=debug` lets the
 /// lifecycle's per-transition diary lines through; an EXTERNAL pin
-/// drives the daemon while the modal is up, and the fresh DEBUG lines
-/// surfacing in the OPEN glass prove both the liveness (no reopen) and
-/// the render path end to end. The farewell still doubles as the
-/// canary: ctrl-c breaks the loop WITHOUT closing the modal (`q` would
-/// have to close it first), so the farewell frame renders the diary
-/// holding its own closing line — dim.
+/// drives the daemon while the page stands, and the fresh DEBUG lines
+/// surfacing on the OPEN page prove both the liveness (no reopen) and
+/// the render path end to end.
 #[test]
-fn the_pane_styles_severity_and_the_filter_gates_it() {
+fn the_page_styles_severity_and_the_filter_gates_it() {
     let dir = temp_dir("severity");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -158,15 +175,15 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     wait_until(&captured, &["api * · alive", "q quit"]);
 
     let mut writer = master.take_writer().expect("take the pty writer");
-    open_log_modal(&mut writer, &captured);
+    open_log_page(&mut writer, &captured);
     wait_until(
         &captured,
-        &["the logging window", "monitor::stream", "to api"],
+        &["logging (capacity", "monitor::stream", "subscribed"],
     );
 
-    // An EXTERNAL verb drives the daemon while the modal is up: the
+    // An EXTERNAL verb drives the daemon while the page stands: the
     // lifecycle transitions ride SSE, the DEBUG diary lines land in
-    // the ring, and the OPEN glass must show them without a reopen.
+    // the ring, and the OPEN page must show them without a reopen.
     // (Under the default filter these lines would never be in the
     // ring at all — that gate is the q test's bare screen.)
     let unpin = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
@@ -184,9 +201,7 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
     );
     wait_until(&captured, &["api turned stopped"]);
 
-    // ctrl-c keeps its reflex meaning with a modal up — and the
-    // farewell frame then paints the diary still holding the glass:
-    // the closing line renders through it.
+    // ctrl-c keeps its reflex meaning with the page up.
     writer
         .write_all(b"\x03")
         .expect("type ctrl-c into the window");
@@ -195,17 +210,8 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
         .join()
         .expect("the reader thread survives the run");
 
-    // The farewell rendered — and its dim styling rode the cells as
+    // The page rendered — and its dim severity rode the cells as
     // real SGR, ratatui-emitted, not ring-embedded.
-    let decoded = screen_text_before_exit(&captured);
-    assert!(
-        // The needle law at the diary's 70-column wrap: the compact
-        // prefix leaves the message's first ~20 cells on the first
-        // row, so the head names the line — `…window c` is the
-        // farewell's, where the opens line wears `…window o`.
-        decoded.contains("the logging window c"),
-        "the farewell frame renders: {decoded:?}"
-    );
     let guard = captured
         .lock()
         .expect("the capture lock cannot be poisoned");
@@ -221,8 +227,8 @@ fn the_pane_styles_severity_and_the_filter_gates_it() {
 /// The ring-capacity knob: the layer chain — flag >
 /// `NECROPROC_RING_CAPACITY` env > config `ui.ring_capacity` > default —
 /// driven through REAL windows. Each run is a full spawn, frame, quit;
-/// the winner is read back from the pane itself — the title names the
-/// bound it installed.
+/// the winner is read back from the page itself — the top rule names
+/// the bound it installed.
 #[test]
 fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     let dir = temp_dir("ring-capacity");
@@ -236,7 +242,7 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     std::fs::write(&config, text).expect("extend the raised config");
     // The edit lands a PENDING change (the daemon watches its config
     // now) — and every window this test spawns would boot GATED (the
-    // diary key swallowed). The ui knob is a CLIENT-side read (the
+    // keys swallowed). The ui knob is a CLIENT-side read (the
     // file's own words), so the daemon-side acknowledge is a pure
     // side-effect cleanup: wait for the pending to land (the watcher's
     // debounce), discard it — the file keeps the knob.
@@ -256,8 +262,8 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
     http_post(&socket, "/config/discard");
     let config_arg = config.to_str().expect("utf-8 temp dir");
 
-    // One cycle: spawn, open the diary (`d`), read the bound off the
-    // modal's title, close, quit, join the capture.
+    // One cycle: spawn, land the log page (`3`), read the bound off
+    // the top rule, walk home, quit, join the capture.
     fn capacity_for(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> String {
         let Window {
             mut child,
@@ -266,17 +272,28 @@ fn the_ring_capacity_layers_stack_flag_over_env_over_config() {
             reader_thread,
         } = spawn_tui(dir, args, env);
         let mut writer = master.take_writer().expect("take the pty writer");
-        open_log_modal(&mut writer, &captured);
-        // The title names the bound — read while the glass is up.
-        let screen = screen_text(&captured);
-        let bound = screen
-            .find("capacity ")
-            .unwrap_or_else(|| panic!("the title names the bound — screen: {screen:?}"));
-        let capacity = screen[bound + "capacity ".len()..]
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect();
-        writer.write_all(b"D").expect("type D to close the diary");
+        open_log_page(&mut writer, &captured);
+        // The top rule names the bound — read while the page stands,
+        // polling until the digits land whole (the needle's wait
+        // proves the rule's head, not the number's tail; a mid-paint
+        // read would take a prefix).
+        let mut capacity = String::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while capacity.is_empty() {
+            let screen = screen_text(&captured);
+            if let Some(bound) = screen.find("capacity ") {
+                capacity = screen[bound + "capacity ".len()..]
+                    .chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect();
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the rule never named the bound — screen: {screen:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        writer.write_all(b"1").expect("type 1 to walk home");
         std::thread::sleep(Duration::from_millis(100));
         writer.write_all(b"q").expect("type q into the window");
         wait_for_exit(&mut child, &captured);

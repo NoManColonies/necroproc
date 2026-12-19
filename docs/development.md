@@ -265,7 +265,7 @@ CLI uses. The hard-won rules:
   lifecycle facts (`wait_process` / `wait_for_process` helpers), never by
   sleeping alone.
 - **Wait helpers poll the decoded screen.** `wait_until` scans the current
-  screen render, not the raw stream — diary lines are cumulative and cannot
+  screen render, not the raw stream — ring lines are cumulative and cannot
   gate cycles.
 - **Decoder discipline.** A test that resizes its master PTY must decode at
   the new geometry — replaying old-geometry frames onto a fixed grid reads
@@ -389,7 +389,9 @@ which a per-chunk cost reads as a per-byte one.
 ## Debugging idioms
 
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
-  daemon's diary one `L` away, scrolled with arrows/wheel, frozen with `z`.
+  client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
+  `G` home to the live tail, the wheel riding too — the frozen pane's `z`
+  stays the monitor's.
 - A daemon that won't bind: check for a stale socket corpse at the tagged
   path and for summoned daemons loitering from earlier runs (their autoexec
   pids are harmless but noisy in `ps`).

@@ -267,12 +267,6 @@ pub(super) fn theme_legs() -> Vec<(&'static str, &'static str)> {
     vec![("↑/↓", "select"), ("enter", "choose"), ("esc", "close")]
 }
 
-/// The diary hint's legs — the corner's one truth, spoken by the
-/// hint's spans and the targets' recording alike.
-pub(super) fn diary_legs() -> Vec<(&'static str, &'static str)> {
-    vec![("↑/↓", "scroll"), ("esc", "close")]
-}
-
 /// The scrollable body dialogs' corner legs: `esc close` always —
 /// `↑/↓ scroll` joining only while the content overflows the glass
 /// (the chooser dropdown's own law: the hint advertises only what
@@ -283,14 +277,4 @@ pub(crate) fn scroll_legs(overflowing: bool) -> Vec<(&'static str, &'static str)
     } else {
         vec![("esc", "close")]
     }
-}
-
-/// The diary keys' hint — the log modal's bottom border's right
-/// corner, the same corner the selector glasses speak from: the
-/// scroll and the close in the hint template's own face (key white,
-/// action dim, separator dim, right-aligned behind one space of air
-/// each end). The wheel and the toggle (`L`) stay unadvertised —
-/// the surplus keys, like every other glass. The hovered leg bolds.
-pub(super) fn diary_hint(hovered: Option<usize>) -> Line<'static> {
-    Line::from(crate::tui::hint::padded(&diary_legs(), hovered)).right_aligned()
 }

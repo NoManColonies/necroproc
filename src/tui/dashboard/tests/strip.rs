@@ -159,5 +159,5 @@ fn the_click_targets_stay_the_labels_cells() {
         contested.1, plain.1,
         "the hits byte-identical with the warning standing"
     );
-    assert_eq!(contested.1.len(), 2, "one click rect per label");
+    assert_eq!(contested.1.len(), 3, "one click rect per label");
 }
