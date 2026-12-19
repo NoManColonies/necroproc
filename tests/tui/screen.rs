@@ -86,6 +86,23 @@ pub(crate) fn fg_at(
     decode::fg(&guard[..], rows, cols, row, col)
 }
 
+/// The cell's background color at an explicit geometry — the
+/// preview's probe (the page behind the glass and the glass floor
+/// wear the caret row's palette while the theme dialog stands).
+/// Same replay, same axis.
+pub(crate) fn bg_at(
+    captured: &Arc<Mutex<Vec<u8>>>,
+    rows: u16,
+    cols: u16,
+    row: u16,
+    col: u16,
+) -> Paint {
+    let guard = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned");
+    decode::bg(&guard[..], rows, cols, row, col)
+}
+
 /// The geometry-aware needle poll: [`wait_until`] at an explicit decode
 /// geometry — the companion of [`screen_text_at`].
 pub(crate) fn wait_screen_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u16, needle: &str) {

@@ -129,6 +129,39 @@ fn the_preview_follows_the_caret_and_only_the_theme_previews() {
     );
 }
 
+/// THE FIELD RECEDES IN THE PREVIEW'S VOICES: the dim patch reads
+/// the ACTIVE palette at patch time — the theme dialog's breath has
+/// the caret row's palette standing, so the field's recede wears the
+/// candidate's own page and dim voices (the preview is the whole
+/// frame's: the page, the glass, and the dim with it), and at the
+/// drop the session's voices return.
+#[test]
+fn the_dim_field_wears_the_breath_voices() {
+    use crate::tui::modal::glass;
+    use crate::tui::theme::Palette;
+    use crate::tui::theme::Swap;
+    crate::tui::theme::set_active(Palette::DRACULA);
+    {
+        let _breath = Swap::install(Palette::DRACULAR_LIGHT);
+        let style = glass::dim_field_style();
+        assert_eq!(
+            style.bg,
+            Some(Palette::DRACULAR_LIGHT.page),
+            "the field's floor is the candidate's page"
+        );
+        assert_eq!(
+            style.fg,
+            Some(Palette::DRACULAR_LIGHT.dim_text),
+            "the field's voice is the candidate's dim"
+        );
+    }
+    assert_eq!(
+        glass::dim_field_style().bg,
+        Some(Palette::DRACULA.page),
+        "the session's voices return at the drop"
+    );
+}
+
 /// THE PAINTED SEAT: the glass renders centered, the rect rides
 /// back in the variant (the outside-click dismiss's law), the
 /// painted rows hit-test through the same index law the choosers

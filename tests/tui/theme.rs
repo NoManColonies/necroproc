@@ -58,6 +58,25 @@ fn key_paint(captured: &Arc<Mutex<Vec<u8>>>) -> Paint {
     fg_at(captured, 24, 80, 23, 1)
 }
 
+/// Poll until a cell's background wears the palette's voice — the
+/// preview's repaint is the frame after the caret moves (the
+/// background probe: the field's recede and the glass's floor, the
+/// two faces the preview wears).
+fn wait_bg(captured: &Arc<Mutex<Vec<u8>>>, row: u16, col: u16, want: Paint) {
+    let start = std::time::Instant::now();
+    loop {
+        if bg_at(captured, 24, 80, row, col) == want {
+            return;
+        }
+        assert!(
+            start.elapsed() < WAIT_BUDGET,
+            "the cell at {row}×{col} never wore {want:?} — reads {:?}",
+            bg_at(captured, 24, 80, row, col),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
 /// Poll until the footer's key cell wears the palette's voice — the
 /// flip's repaint is the frame after the keypress.
 fn wait_paint(captured: &Arc<Mutex<Vec<u8>>>, want: Paint) {
@@ -123,17 +142,29 @@ fn the_mode_flip_and_the_dialog_speak_the_palette() {
     wait_until_gone(&captured, "☾");
 
     // THE DIALOG: `t` opens the CURRENT mode's glass — the light
-    // roster's row, the active marker riding, the corner's own map
+    // roster's rows, the active marker riding, the corner's own map
     // (`enter choose`).
     type_keys!(&mut writer, b"t");
     wait_until(&captured, &[" themes "]);
     wait_until(&captured, &["dracular-light · active"]);
     wait_until(&captured, &["enter choose"]);
 
+    // THE PREVIEW'S PAINT: the caret steps to `gruvbox-light` and
+    // the WHOLE FRAME wears the candidate — the field's recede the
+    // candidate's page (the footer's floor), the glass's own floor
+    // the candidate's panel — while the session's choice never
+    // moved.
+    type_keys!(&mut writer, b"\x1b[B");
+    wait_bg(&captured, 23, 30, Paint::Rgb(0xfb, 0xf1, 0xc7));
+    wait_bg(&captured, 10, 46, Paint::Rgb(0xeb, 0xdb, 0xb2));
+
     // ESC ROLLS BACK: the glass closes and nothing happened — the
-    // session's own face stands (the breath never touched it).
+    // frame repaints in the session's own palette (the field's
+    // floor back to the session's page), the breath never touched
+    // it.
     type_keys!(&mut writer, b"\x1b");
     wait_until_gone(&captured, " themes ");
+    wait_bg(&captured, 23, 30, Paint::Rgb(0xf8, 0xf8, 0xf2));
     wait_paint(&captured, LIGHT_KEY);
 
     // THE TOGGLE'S SECOND PRESS: `t` opens, `t` closes — the same

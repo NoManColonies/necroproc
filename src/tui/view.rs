@@ -310,14 +310,19 @@ pub(super) fn draw<B: Backend>(
         dashboard.search_caret = None;
 
         // THE PREVIEW'S BREATH: while the theme dialog stands, the
-        // page behind the glass paints in the CARET row's palette —
-        // the active palette pointed elsewhere for one frame's
-        // paint, the guard restoring the session's own at the drop
-        // (before the dialog itself paints: the glass is the
-        // viewer, chrome of the session's palette). The breath
-        // never touches the session's choice, so Esc's rollback is
-        // the close itself.
-        let breath = state
+        // WHOLE FRAME wears the CARET row's palette — the page
+        // behind the glass, the glass itself, and the field's
+        // recede (the dim reads the same active palette, so the
+        // candidate's own voices do the dimming) — the active
+        // palette pointed elsewhere for the frame's paint, the
+        // guard restoring the session's own at the closure's end.
+        // The breath never touches the session's choice, so Esc's
+        // rollback is the close itself: the frame after the close
+        // paints in the session's palette because nothing else
+        // ever moved. The binding holds the guard to the closure's
+        // end — the underscore keeps the name quiet, the scope
+        // keeps the breath standing.
+        let _breath = state
             .modal
             .as_ref()
             .and_then(|kind| kind.preview_palette())
@@ -594,11 +599,11 @@ pub(super) fn draw<B: Backend>(
         // truths. THE HINTS' SINK rides in: the glasses' corner
         // hints record their targets and bold the hovered leg —
         // the session's state split at the field level (the modal
-        // and the sink borrow different fields).
-        // THE BREATH DROPS FIRST: the preview ends where the page
-        // ended — the dialog paints in the session's own palette,
-        // the viewer never wearing the viewed.
-        drop(breath);
+        // and the sink borrow different fields). The breath still
+        // stands here: the glass and the field's recede paint in
+        // the caret row's palette with everything else — the
+        // preview is the whole frame's, the closure's end the
+        // guard's drop.
         let hover = state.hint_hover;
         let Session {
             modal, hint_hits, ..

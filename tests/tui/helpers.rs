@@ -18,6 +18,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::common::*;
+pub(crate) use crate::screen::bg_at;
 pub(crate) use crate::screen::cursor_at;
 pub(crate) use crate::screen::cursor_hidden_at;
 pub(crate) use crate::screen::fg_at;

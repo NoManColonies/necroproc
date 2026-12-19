@@ -103,7 +103,11 @@ pub(crate) fn dim_field_style() -> Style {
 /// through it if one ever does). NO clear-and-repaint: clearing the
 /// field would erase the page — the same post-render patch
 /// [`dim_border`] set, the whole field now instead of the perimeter.
-/// The glass's own cells never walk (the rect is the one
+/// The voices read the ACTIVE palette at patch time — the theme
+/// dialog's breath has the caret row's palette standing, so the
+/// field recedes in the CANDIDATE's own voices (the preview is the
+/// whole frame's: the page, the glass, and the dim with it). The
+/// glass's own cells never walk (the rect is the one
 /// exemption), so the speech inside keeps exactly the faces it
 /// spoke — the border's own dim, the rows, the corner hint. The
 /// throb keeps beating under the dim (a menu up over an in-flight
