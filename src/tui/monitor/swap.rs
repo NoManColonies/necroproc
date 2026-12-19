@@ -3,7 +3,7 @@
 //! the monitor's two rule rows, the rules themselves untouched —
 //! sweeps to the new process's screen: rows converting top → bottom,
 //! each row's colors washing OUT to the backdrop ([`crate::tui::
-//! theme::PANEL`], the pane's own floor) and the fresh row's colors
+//! theme::panel()`], the pane's own floor) and the fresh row's colors
 //! washing IN from it. The legs overlap — [`STAGGER`] starts the
 //! next row's wash as the previous row fades in — so the flight runs
 //! ≈ `STAGGER × (rows−1) + ROW_OUT + ROW_IN` (a 19-row body ≈
@@ -423,7 +423,7 @@ impl Sweep {
                         // from here, the next overlay re-stamping
                         // canvas truth beneath it).
                         let mut floored = cell;
-                        floored.set_style(Style::new().fg(theme::PANEL).bg(theme::PANEL));
+                        floored.set_style(Style::new().fg(theme::panel()).bg(theme::panel()));
                         buf[(self.rect.x + x, y)] = floored;
                     }
                 }
@@ -521,8 +521,8 @@ impl Layer {
                     out_leg: fx::delay(
                         FxDuration::from_millis(lead),
                         fx::fade_to(
-                            theme::PANEL,
-                            theme::PANEL,
+                            theme::panel(),
+                            theme::panel(),
                             EffectTimer::from_ms(
                                 u32::try_from(ROW_OUT.as_millis()).unwrap_or(u32::MAX),
                                 Interpolation::Linear,
@@ -532,8 +532,8 @@ impl Layer {
                     in_leg: fx::delay(
                         FxDuration::from_millis(lead + ROW_OUT.as_millis() as u32),
                         fx::fade_from(
-                            theme::PANEL,
-                            theme::PANEL,
+                            theme::panel(),
+                            theme::panel(),
                             EffectTimer::from_ms(
                                 u32::try_from(ROW_IN.as_millis()).unwrap_or(u32::MAX),
                                 Interpolation::Linear,

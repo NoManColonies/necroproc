@@ -791,7 +791,7 @@ fn draw_bare<B: Backend>(
         // speaks fg-only spans over it.
         frame
             .buffer_mut()
-            .set_style(area, Style::new().bg(theme::PAGE));
+            .set_style(area, Style::new().bg(theme::page()));
 
         let [body_area, footer_area] = bare_layout(area);
         match kind {

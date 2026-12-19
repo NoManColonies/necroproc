@@ -282,8 +282,8 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     // The logo's span wears the inversion, letters bold; the active
     // tab's span carries BOLD; the other carries DIM.
     let logo = &spans[0];
-    assert_eq!(logo.style.bg, Some(crate::tui::theme::BRAND));
-    assert_eq!(logo.style.fg, Some(crate::tui::theme::PAGE));
+    assert_eq!(logo.style.bg, Some(crate::tui::theme::brand()));
+    assert_eq!(logo.style.fg, Some(crate::tui::theme::page()));
     assert!(logo.style.add_modifier.contains(Modifier::BOLD));
     let active = &spans[2];
     assert!(active.style.add_modifier.contains(Modifier::BOLD));
@@ -495,26 +495,26 @@ fn the_table_rows_alternate_the_two_shades_over_the_base() {
     // no rows scroll in.
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
-    assert_eq!(bg(0, 21), theme::PANEL, "the header rides the floor");
+    assert_eq!(bg(0, 21), theme::panel(), "the header rides the floor");
     assert_eq!(
         bg(0, 22),
-        theme::PANEL_STRIPE,
+        theme::panel_stripe(),
         "the first row is the stripe"
     );
-    assert_eq!(bg(0, 23), theme::PANEL, "the second row rides the floor");
+    assert_eq!(bg(0, 23), theme::panel(), "the second row rides the floor");
     assert_eq!(
         bg(0, 24),
-        theme::PANEL_STRIPE,
+        theme::panel_stripe(),
         "the third row is the stripe again"
     );
     assert_eq!(
         bg(0, 26),
-        theme::PANEL,
+        theme::panel(),
         "the below-last-row glass is the floor"
     );
     assert_eq!(
         bg(12, 22),
-        theme::PANEL_STRIPE,
+        theme::panel_stripe(),
         "the gap cell rides the row's stripe — the widget paints the \
          row's style across its whole strip, gaps included, so the \
          stripes read CONTINUOUS; the floor shows only where no row \
@@ -673,13 +673,13 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
         bg(0, 22),
-        theme::PANEL_STRIPE,
+        theme::panel_stripe(),
         "row 0 keeps its stripe — no inverted bar"
     );
-    assert_eq!(bg(0, 23), theme::PANEL, "row 1 keeps its stripe");
+    assert_eq!(bg(0, 23), theme::panel(), "row 1 keeps its stripe");
     assert_eq!(
         bg(12, 22),
-        theme::PANEL_STRIPE,
+        theme::panel_stripe(),
         "the gap rides the row's own stripe — the marks, not a band"
     );
     // The gutter cell: the yellow `>` leads the selected row (the
@@ -688,7 +688,7 @@ fn the_selected_row_keeps_its_stripe_and_the_clamp_keeps_it_honest() {
     assert_eq!(gutter.symbol(), ">", "the selection's caret leads");
     assert_eq!(
         gutter.style().fg,
-        Some(theme::CARET),
+        Some(theme::caret()),
         "the caret speaks yellow"
     );
     assert_eq!(
@@ -795,14 +795,14 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     assert_eq!(gutter.symbol(), ">", "the hover's caret leads");
     assert_eq!(
         gutter.style().fg,
-        Some(theme::WORKING),
+        Some(theme::working()),
         "the hover speaks cyan"
     );
     let end = &buffer[(99, 23)];
     assert_eq!(end.symbol(), "<", "the hover's tail closes");
     assert_eq!(
         end.style().fg,
-        Some(theme::WORKING),
+        Some(theme::working()),
         "the tail speaks cyan too"
     );
 
@@ -811,7 +811,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     let gutter = &buffer[(0, 22)];
     assert_eq!(
         gutter.style().fg,
-        Some(theme::CARET),
+        Some(theme::caret()),
         "the unhovered selection keeps yellow"
     );
     assert_eq!(
@@ -827,7 +827,7 @@ fn the_hover_marks_its_row_at_both_ends_and_wins_the_gutter() {
     let buffer = terminal.backend().buffer();
     assert_eq!(
         buffer[(0, 22)].style().fg,
-        Some(theme::WORKING),
+        Some(theme::working()),
         "hover wins the gutter when they coincide"
     );
 

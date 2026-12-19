@@ -187,12 +187,12 @@ const UPTIME_CELLS: u16 = 6;
 const PIN_CELLS: u16 = 1;
 /// The gutter column — FIRST of all, before the pin: the selector's
 /// own mark. The keyboard-selected row carries the yellow `>`
-/// ([`theme::CARET`]), the mouse-hovered row the cyan `>`
-/// ([`theme::WORKING`]) — hover wins when they coincide — and an
+/// ([`theme::caret()`]), the mouse-hovered row the cyan `>`
+/// ([`theme::working()`]) — hover wins when they coincide — and an
 /// unmarked row spends a blank cell.
 const GUTTER_CELLS: u16 = 1;
 /// The hover-end column — LAST of all, after disk: the hovered row's
-/// cyan `<` ([`theme::WORKING`]); an unhovered row spends a blank.
+/// cyan `<` ([`theme::working()`]); an unhovered row spends a blank.
 const END_CELLS: u16 = 1;
 /// The runs column — the header names the summary's restarts plus
 /// the FIRST run (`runs`, 4 cells whole; extremes truncate honestly).
@@ -371,7 +371,7 @@ pub(super) fn strip_note_window(row_width: u16, chosen: Option<&ProcessName>) ->
 /// THE WARNING'S TAIL — the strip's carousel tenant: when the
 /// resize seat is contested (the caller hands the standing note) and
 /// the MONITOR tab is active (the PAGE GATE — one comparison), the
-/// walked chunk rides after the labels in `theme::WARN` yellow (the
+/// walked chunk rides after the labels in `theme::warn()` yellow (the
 /// log line's WARN severity voice), display-only and inert to the
 /// mouse (the click targets stay exactly the labels' cells). On the
 /// dashboard the row keeps today's plain labels even while the lock
@@ -427,7 +427,7 @@ pub(super) fn strip(
             spans.push(Span::raw("  "));
             spans.push(Span::styled(
                 chunk,
-                Style::new().fg(crate::tui::theme::WARN),
+                Style::new().fg(crate::tui::theme::warn()),
             ));
         }
     }
@@ -615,7 +615,7 @@ pub(super) fn render(
     // threads it into its rule beside the table's own.
     let rule_facts = driver
         .seated_category()
-        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
+        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::caret())));
     // THE SEARCH'S SPAN: the input riding the table rule's info slot
     // after the facts — the mode's own face ([`rules::search_span`]),
     // its window under the rule's own budget. THE REAL CURSOR'S

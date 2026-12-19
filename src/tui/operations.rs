@@ -456,7 +456,7 @@ impl Summary {
         // painted, the patch lays the dialog's own floor in.
         frame
             .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::PANEL));
+            .set_style(glass, Style::new().bg(theme::panel()));
         let window: Vec<Line<'static>> = self
             .rows
             .iter()

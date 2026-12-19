@@ -146,7 +146,7 @@ fn one_cell_falls_each_step_from_the_right() {
     let mut fresh = Buffer::empty(Rect::new(0, 0, 60, 1));
     Paragraph::new(row).render(area, &mut fresh);
     let mut air = Cell::default();
-    air.set_bg(theme::PAGE);
+    air.set_bg(theme::page());
 
     // FRAME 1: the last cell falls.
     let mut effect = backspace(21);
@@ -243,7 +243,7 @@ fn the_last_backspace_removes_the_row() {
     // holds ONE cell; monk's fresh line sits below at row 5.
     assert_eq!(one_left[(29, 4)].symbol(), "\u{25cf}", "the glyph stands");
     for x in 30..=49 {
-        assert_eq!(one_left[(x, 4)].bg, theme::PAGE, "the tail erased at {x}");
+        assert_eq!(one_left[(x, 4)].bg, theme::page(), "the tail erased at {x}");
     }
     assert_eq!(row_text(&one_left, 5, 29, 22), face_of(&monk), "monk below");
 
@@ -285,7 +285,7 @@ fn the_last_backspace_removes_the_row() {
 fn the_clock_is_the_clocks() {
     let area = Rect::new(0, 0, 21, 1);
     let mut air = Cell::default();
-    air.set_bg(theme::PAGE);
+    air.set_bg(theme::page());
     // ONE 55MS PAINT ERASES ELEVEN.
     let mut buf = Buffer::empty(area);
     Paragraph::new(Line::from("x".repeat(21))).render(area, &mut buf);
@@ -394,7 +394,7 @@ fn the_nesting_indent_is_not_backspaced() {
     }
     assert_eq!(flying[(pad + 4, 5)].bg, Color::Reset, "the glyph stands");
     for x in pad + 20..pad + 25 {
-        assert_eq!(flying[(x, 5)].bg, theme::PAGE, "the tail erased at {x}");
+        assert_eq!(flying[(x, 5)].bg, theme::page(), "the tail erased at {x}");
     }
     let _ = warm; // the seed frame seeded seen; its own face unpinned
 }
@@ -470,7 +470,7 @@ fn the_hold_keeps_every_line_in_its_place() {
         "the sketch's cells"
     );
     for x in 46..=50 {
-        assert_eq!(half[(x, 4)].bg, theme::PAGE, "the air at {x}");
+        assert_eq!(half[(x, 4)].bg, theme::page(), "the air at {x}");
     }
 
     // +110MS: the close — two rows float, api on 4, web on 5, monk
@@ -801,7 +801,7 @@ fn a_leaver_interrupted_is_spent_on_return() {
         for x in 0..80 {
             assert_ne!(
                 back[(x, y)].bg,
-                theme::PAGE,
+                theme::page(),
                 "no staircase frame at {x},{y}"
             );
         }

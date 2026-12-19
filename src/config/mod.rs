@@ -113,6 +113,7 @@ pub use client::read_integration_herdr_enabled;
 pub use client::read_ui_glyphs;
 pub use client::read_ui_ring_capacity;
 pub use client::read_ui_skip_intro;
+pub use client::read_ui_theme;
 pub use client::resolve_client_target;
 
 /// The absolute directory a config path resolves against: the
@@ -227,6 +228,26 @@ pub struct Ui {
     /// `tabular`'s alike. Defaults to false. The `--skip-intro` flag
     /// overrides this.
     pub skip_intro: Option<bool>,
+    /// The per-mode theme names (the `[ui.theme]` sub-section): the
+    /// light and the dark mode each take a theme name. The TUI reads
+    /// the section ONCE at boot — no hot-reload — and a name off the
+    /// theme roster reads the mode's default (a cosmetic preference
+    /// never fails a client). The daemon validates the structure but
+    /// never renders with it.
+    pub theme: Option<UiTheme>,
+}
+
+/// The per-mode theme selections (the `[ui.theme]` sub-section).
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UiTheme {
+    /// The light mode's theme: a theme name from the TUI's light
+    /// roster. Unknown or absent reads the light mode's default.
+    pub light: Option<String>,
+    /// The dark mode's theme: a theme name from the TUI's dark
+    /// roster. Unknown or absent reads the dark mode's default (the
+    /// boot's own face).
+    pub dark: Option<String>,
 }
 
 /// Client integration settings (the `[integration]` section).

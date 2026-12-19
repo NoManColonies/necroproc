@@ -343,7 +343,7 @@ impl Leavers {
 /// exactly when the clock says the visible tail starts falling.
 pub(crate) fn backspace(cells: usize) -> Effect {
     let mut air = Cell::default();
-    air.set_bg(theme::PAGE);
+    air.set_bg(theme::page());
     fx::effect_fn_buf(
         (cells, air),
         EffectTimer::from_ms(

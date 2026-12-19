@@ -66,7 +66,7 @@ fn the_footers_wear_the_template_on_their_spans() {
         .expect("the quit key speaks");
     assert_eq!(
         key.style.fg,
-        Some(theme::KEY),
+        Some(theme::key()),
         "the key speaks the key white"
     );
     let action = footer
@@ -187,6 +187,7 @@ fn the_dashboard_footer_records_each_legs_target() {
             (36, 6, "'?'".to_owned()),
             (45, 10, "'s'".to_owned()),
             (58, 8, "'c'".to_owned()),
+            (69, 7, "'t'".to_owned()),
         ],
         "the group splits per key, the rest a target whole"
     );
@@ -207,24 +208,24 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
             .collect()
     };
     // The census speaks — but the budget still governs: the hint
-    // leg claims first, so the full claim line (base + hint + the
-    // goodbye + the stroke + the dialog) is 87 cells — an 80-col
-    // row yields the category dialog whole, the 87-col one holds
-    // it. THE HINT'S OWN YIELD LAW, pinned: its claim runs FIRST,
-    // so at 80 the category dialog is the leg that drops — the
-    // scarcest cells go to the hint.
+    // leg claims first, then the goodbye, the stroke, the theme —
+    // 84 cells — and the category dialog the row's tail. At 87 the
+    // theme dialog holds and the category dialog yields (the
+    // global claim outranks the page-scoped one). THE HINT'S OWN
+    // YIELD LAW, pinned: its claim runs FIRST, so the scarcest
+    // cells go to the hint.
     assert_eq!(
         text(footer(0, 87).0),
-        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan · g category ",
-        "the widest claim row holds the hint, the goodbye, the stroke, and the dialog"
+        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan · t theme ",
+        "the widest claim row holds the hint, the goodbye, the stroke, and the theme"
     );
     // The census: the batch leg rides last (the permanent claims
-    // are the scarcer seats) — with everything aboard 98 cells, a
-    // 97-col row yields R, the 98-col one holds it.
+    // are the scarcer seats) — with everything aboard 108 cells, a
+    // 97-col row holds through the category dialog and R yields.
     assert_eq!(
         text(footer(1, 98).0),
-        " q quit · tab procs · R revive · z freeze · D debug · ? hint · s shutdown · c rescan · g category ",
-        "the widest row holds all of it"
+        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan · t theme · g category ",
+        "the widest row holds the theme and the dialog, the batch yields"
     );
     // No census, no batch leg — the hint leg rides the claims.
     assert_eq!(
@@ -269,13 +270,13 @@ fn the_footer_offers_the_batch_rite_where_crashes_exist_and_the_row_holds_it() {
     );
     assert_eq!(
         text(footer(1, 85).0),
-        " q quit · tab procs · R revive · z freeze · D debug · ? hint · s shutdown · c rescan ",
-        "the batch leg takes the row the dialog cannot"
+        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan · t theme ",
+        "the theme takes the row the batch cannot"
     );
     assert_eq!(
         text(footer(0, 85).0),
-        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan ",
-        "the dialog yields at 86"
+        " q quit · tab procs · z freeze · D debug · ? hint · s shutdown · c rescan · t theme ",
+        "the theme holds at 85"
     );
     assert_eq!(
         text(footer(1, 77).0),
@@ -314,13 +315,13 @@ fn the_dashboard_footer_speaks_its_set() {
     // table's rule now.
     assert_eq!(
         text(dash_footer(0, 80).0),
-        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan "
+        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan · t theme "
     );
-    // The census speaks; the row holds the leg at any working
-    // width — the full batch line is 78 cells.
+    // The census speaks — the theme still wins the row: through the
+    // stroke and the theme is 77 cells, the batch line 88.
     assert_eq!(
         text(dash_footer(1, 80).0),
-        " q quit · tab/←/→ focus · R revive · D debug · ? hint · s shutdown · c rescan "
+        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan · t theme "
     );
     // THE BUDGET LAW, ALL THREE CLAIMS: the base row is 34 cells,
     // with the hint 43 — a 42-col row yields the hint whole, the
@@ -361,13 +362,13 @@ fn the_dashboard_footer_speaks_its_set() {
     );
     assert_eq!(
         text(dash_footer(1, 78).0),
-        " q quit · tab/←/→ focus · R revive · D debug · ? hint · s shutdown · c rescan ",
-        "the widest row holds all of it"
+        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan · t theme ",
+        "the theme holds at 78, the batch yields"
     );
     assert_eq!(
         text(dash_footer(1, 77).0),
-        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan ",
-        "the batch leg yields at 77 against the held claims"
+        " q quit · tab/←/→ focus · D debug · ? hint · s shutdown · c rescan · t theme ",
+        "the theme holds at 77 exactly, the batch yields"
     );
     // The narrow surprise, pinned: below the goodbye's own
     // boundary the batch check runs against the SHORTER row — the

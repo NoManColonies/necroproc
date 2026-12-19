@@ -68,24 +68,27 @@ fn the_column_speaks_the_registry_and_the_seat_wears_the_caret() {
     // on one row (the chooser law).
     let seat_head = &rows[2].spans[0];
     assert_eq!(seat_head.content, String::from("> "));
-    assert_eq!(seat_head.style.fg, Some(super::super::super::theme::CARET));
+    assert_eq!(
+        seat_head.style.fg,
+        Some(super::super::super::theme::caret())
+    );
     let hovered = sidebar_rows(2, Some(1), &catalog);
     let hover_head = &hovered[1].spans[0];
     let hover_tail = hovered[1].spans.last().expect("the hover's tail");
     assert_eq!(hover_head.content, String::from("> "));
     assert_eq!(
         hover_head.style.fg,
-        Some(super::super::super::theme::WORKING)
+        Some(super::super::super::theme::working())
     );
     assert_eq!(hover_tail.content, String::from(" <"));
     assert_eq!(
         hover_tail.style.fg,
-        Some(super::super::super::theme::WORKING)
+        Some(super::super::super::theme::working())
     );
     let both = sidebar_rows(2, Some(2), &catalog);
     assert_eq!(
         both[2].spans[0].style.fg,
-        Some(super::super::super::theme::WORKING),
+        Some(super::super::super::theme::working()),
         "hover wins the head when both land on one row"
     );
     assert_eq!(row_texts(&both)[2], String::from("> web · 2 <"));
@@ -257,13 +260,13 @@ fn the_rule_is_the_word_at_its_seat_between_air() {
     assert_eq!(hovered.to_string(), "    categories    ");
     assert_eq!(
         hovered.spans[1].style.fg,
-        Some(crate::tui::theme::WORKING),
+        Some(crate::tui::theme::working()),
         "the hover speaks the working cyan"
     );
     let both = sidebar_rule(true, true, 18);
     assert_eq!(
         both.spans[1].style.fg,
-        Some(crate::tui::theme::WORKING),
+        Some(crate::tui::theme::working()),
         "the hover wins the color over the focus"
     );
     assert!(

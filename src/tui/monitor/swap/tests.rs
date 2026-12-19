@@ -127,7 +127,7 @@ fn the_backdrop_mid_state_walks_out_to_the_floor_and_back_in() {
     // an RGB average this pin would second-guess).
     let mid = buf[(0, 0)].style().fg.expect("a color stands");
     assert_ne!(mid, Color::Red, "the wash left the seed red");
-    assert_ne!(mid, theme::PANEL, "and has not reached the floor");
+    assert_ne!(mid, theme::panel(), "and has not reached the floor");
 
     // 6ms: the out leg completes — the stamp lands the fresh
     // symbol under the floor's colors (the invisible swap), the
@@ -145,7 +145,7 @@ fn the_backdrop_mid_state_walks_out_to_the_floor_and_back_in() {
     notches(&mut sweep, &screen, &mut buf, 3);
     assert_eq!(buf[(0, 0)].symbol(), "b", "the fresh symbol stands");
     let nine = buf[(0, 0)].style().fg.expect("a color stands");
-    assert_ne!(nine, theme::PANEL, "the wash left the floor");
+    assert_ne!(nine, theme::panel(), "the wash left the floor");
     assert_ne!(nine, Color::Red, "and has not reached the fresh red");
 
     // 12ms: the in leg done — the fresh body's own colors stand.

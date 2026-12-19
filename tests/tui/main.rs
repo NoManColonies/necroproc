@@ -40,4 +40,5 @@ mod seats;
 mod shutdown;
 mod splash;
 mod tabs;
+mod theme;
 mod version;

@@ -54,9 +54,9 @@ pub(in crate::tui) const SIDEBAR_FLOOR: u16 = 18;
 /// selected — then the registry in its resolved order, each row the
 /// item-50 face (`name · N`, the count dim beside the name). THE
 /// MARKS are the table's own law, split by the pointer: the SEATED
-/// row speaks the gutter's single yellow `>` ([`theme::CARET`]) —
+/// row speaks the gutter's single yellow `>` ([`theme::caret()`]) —
 /// no tail, no inverted bar; the HOVERED row speaks the cyan `>` and
-/// the cyan tail `<` ([`theme::WORKING`]) — and ONLY while the
+/// the cyan tail `<` ([`theme::working()`]) — and ONLY while the
 /// pointer rests there (the carets are the hover's whole voice);
 /// hover wins the head when both land on one row (the chooser law);
 /// every other row spends its blank head cell — the text column
@@ -94,14 +94,14 @@ pub(in crate::tui) fn sidebar_rows(
 fn row_line(seated: bool, hovered: bool, text: &[Span<'static>]) -> Line<'static> {
     let mut spans = Vec::with_capacity(text.len() + 3);
     if hovered {
-        let caret = Style::new().fg(theme::WORKING);
+        let caret = Style::new().fg(theme::working());
         spans.push(Span::styled(String::from("> "), caret));
         spans.extend(text.iter().cloned());
         spans.push(Span::styled(String::from(" <"), caret));
     } else if seated {
         spans.push(Span::styled(
             String::from("> "),
-            Style::new().fg(theme::CARET),
+            Style::new().fg(theme::caret()),
         ));
         spans.extend(text.iter().cloned());
     } else {
@@ -196,9 +196,9 @@ pub(in crate::tui) fn sidebar_hints(
 pub(in crate::tui) fn sidebar_rule(focused: bool, hovered: bool, width: u16) -> Line<'static> {
     let title_style = match (hovered, focused) {
         (true, true) => Style::new()
-            .fg(crate::tui::theme::WORKING)
+            .fg(crate::tui::theme::working())
             .add_modifier(Modifier::BOLD),
-        (true, false) => Style::new().fg(crate::tui::theme::WORKING),
+        (true, false) => Style::new().fg(crate::tui::theme::working()),
         (false, true) => Style::new().add_modifier(Modifier::BOLD),
         (false, false) => Style::new().add_modifier(Modifier::DIM),
     };
@@ -219,7 +219,7 @@ pub(in crate::tui) fn sidebar_rule(focused: bool, hovered: bool, width: u16) -> 
 /// grammar — the gated legs present only while the column is
 /// focused over a real seat, blank floor otherwise. THE BACKDROP:
 /// the WHOLE column recesses on the monitor pane's own floor
-/// ([`theme::PANEL`]) — from the column's top edge (the rule row
+/// ([`theme::panel()`]) — from the column's top edge (the rule row
 /// under the floor) and out across the retired seam's cell (the
 /// recorded rect grown by it, paint and routing alike) — the column
 /// reads as one seamless panel, not as loose text on the page. The
@@ -260,7 +260,7 @@ pub(in crate::tui) fn render_sidebar_half(
     // THE PANEL'S FLOOR: the monitor pane's own recess, painted under
     // the rows and the float first — the column's backdrop, not the
     // page's wash.
-    buf.set_style(area, Style::new().bg(theme::PANEL));
+    buf.set_style(area, Style::new().bg(theme::panel()));
     let view: Vec<Line<'static>> = rows.iter().skip(*scroll).take(budget).cloned().collect();
     Paragraph::new(view).render(body, buf);
     Paragraph::new(sidebar_rule(focused, hovered, area.width))

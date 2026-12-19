@@ -228,7 +228,7 @@ fn the_first_paint_seeds_silently_and_a_change_ripples() {
     assert_eq!(ripples.flying_count(), 1, "ONE ripple per change");
     let (name, tint, born) = ripples.newest();
     assert_eq!(name.to_string(), "api");
-    assert_eq!(tint, theme::CRASHED_BACKDROP, "the corpse ripples red");
+    assert_eq!(tint, theme::crashed_backdrop(), "the corpse ripples red");
     assert_eq!(
         born,
         t0 + Duration::from_millis(2),
@@ -294,7 +294,7 @@ fn changes_stack_and_the_newest_tent_wins() {
     // second rung, tip 240).
     let now = t0 + Duration::from_millis(116);
     let mut buf = Buffer::empty(Rect::new(0, 0, 41, 1));
-    buf.set_style(buf.area, Style::new().bg(theme::PAGE));
+    buf.set_style(buf.area, Style::new().bg(theme::page()));
     ripples.wash(
         &mut buf,
         Rect::new(0, 0, 41, 1),
@@ -302,18 +302,18 @@ fn changes_stack_and_the_newest_tent_wins() {
         now,
         ripple::Origin::Centre,
     );
-    let red = theme::CRASHED_BACKDROP;
-    let yellow = theme::DEGRADED_BACKDROP;
+    let red = theme::crashed_backdrop();
+    let yellow = theme::degraded_backdrop();
     let at = |x: u16| buf[(x, 0)].bg;
     assert_eq!(
         at(20),
-        theme::mix(theme::PAGE, red, 240),
+        theme::mix(theme::page(), red, 240),
         "the newborn's centre"
     );
     for x in [19u16, 21] {
         assert_eq!(
             at(x),
-            theme::mix(theme::PAGE, red, 40),
+            theme::mix(theme::page(), red, 40),
             "the newborn's first ring at {x}"
         );
     }
@@ -323,16 +323,16 @@ fn changes_stack_and_the_newest_tent_wins() {
         for x in [20 - d, 20 + d] {
             assert_eq!(
                 at(x),
-                theme::mix(theme::PAGE, yellow, *permille),
+                theme::mix(theme::page(), yellow, *permille),
                 "the elder alone at {x}: {permille}‰"
             );
         }
     }
     for x in [14u16, 26] {
-        assert_eq!(at(x), theme::PAGE, "the elder's tent dies at {x}");
+        assert_eq!(at(x), theme::page(), "the elder's tent dies at {x}");
     }
-    assert_eq!(at(12), theme::PAGE, "beyond both tents the wash stands");
-    assert_eq!(at(28), theme::PAGE, "beyond both tents the wash stands");
+    assert_eq!(at(12), theme::page(), "beyond both tents the wash stands");
+    assert_eq!(at(28), theme::page(), "beyond both tents the wash stands");
 }
 
 /// THE TINTS FOLLOW THE STATE FAMILIES: all twelve variants to the
@@ -341,11 +341,11 @@ fn changes_stack_and_the_newest_tent_wins() {
 /// the corpse red; the quiet and dying the comment grey.
 #[test]
 fn the_tints_follow_the_state_families() {
-    let green = theme::ALIVE_BACKDROP;
-    let cyan = theme::WORKING_BACKDROP;
-    let yellow = theme::DEGRADED_BACKDROP;
-    let red = theme::CRASHED_BACKDROP;
-    let grey = theme::DIM_TEXT;
+    let green = theme::alive_backdrop();
+    let cyan = theme::working_backdrop();
+    let yellow = theme::degraded_backdrop();
+    let red = theme::crashed_backdrop();
+    let grey = theme::dim_text();
     let cases: [(State, Color); 12] = [
         (State::Alive, green),
         (State::Summoning, cyan),
@@ -418,7 +418,7 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
     .into_iter()
     .unzip();
     let mut buf = Buffer::empty(Rect::new(0, 0, 80, 9));
-    buf.set_style(buf.area, Style::new().bg(theme::PAGE));
+    buf.set_style(buf.area, Style::new().bg(theme::page()));
     let mut scroll = 0usize;
     super::render_tree_body(
         &mut buf,
@@ -435,8 +435,8 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
     // The geometry: the widest row 22 (db's nested row), the pad 29,
     // api's text twenty-one columns — 29..49, its left edge 29; one
     // row of air above (the block floating mid-glass).
-    let page = theme::PAGE;
-    let red = theme::CRASHED_BACKDROP;
+    let page = theme::page();
+    let red = theme::crashed_backdrop();
     let at = |x: u16, y: u16| buf[(x, y)].bg;
     assert_eq!(
         at(29, 1),
@@ -513,7 +513,7 @@ fn a_trees_row_is_its_text() {
     .into_iter()
     .unzip();
     let mut buf = Buffer::empty(Rect::new(0, 0, 80, 7));
-    buf.set_style(buf.area, Style::new().bg(theme::PAGE));
+    buf.set_style(buf.area, Style::new().bg(theme::page()));
     let mut scroll = 0usize;
     super::render_tree_body(
         &mut buf,
@@ -530,8 +530,8 @@ fn a_trees_row_is_its_text() {
     // The block: the widest row 41 → pad 19 — both plain rows start
     // at column 19; two rows of air open the view (api 2, long 3,
     // the nested z 4).
-    let page = theme::PAGE;
-    let red = theme::CRASHED_BACKDROP;
+    let page = theme::page();
+    let red = theme::crashed_backdrop();
     let rung = |x: u16, y: u16, permille: u16| {
         assert_eq!(
             buf[(x, y)].bg,
@@ -612,7 +612,7 @@ fn the_table_washes_the_seated_strip_whole() {
         &mut hits,
     );
     let mut buf = Buffer::empty(Rect::new(0, 0, 100, 5));
-    buf.set_style(buf.area, Style::new().bg(theme::PAGE));
+    buf.set_style(buf.area, Style::new().bg(theme::page()));
     render_table_half(
         &mut buf,
         Rect::new(0, 0, 100, 5),
@@ -630,10 +630,10 @@ fn the_table_washes_the_seated_strip_whole() {
     // Row 1's screen row: the rule spends row 0, the header row 1,
     // the data rows 2.. — row 1 at y 3, the body's FULL width its
     // strip (cx 50, half 50: 40 hundredths a column).
-    let page = theme::PAGE;
-    let red = theme::CRASHED_BACKDROP;
-    let floor = theme::PANEL;
-    let stripe = theme::PANEL_STRIPE;
+    let page = theme::page();
+    let red = theme::crashed_backdrop();
+    let floor = theme::panel();
+    let stripe = theme::panel_stripe();
     let at = |x: u16, y: u16| buf[(x, y)].bg;
     assert_eq!(
         at(50, 3),
@@ -673,13 +673,17 @@ fn the_table_washes_the_seated_strip_whole() {
     assert_eq!(at(99, 3), floor, "the far edge untouched");
     assert_eq!(
         buf[(0, 3)].fg,
-        theme::WORKING,
+        theme::working(),
         "the hovered row's cyan `>` still cyan"
     );
     assert_eq!(at(50, 2), stripe, "the even row's stripe untouched");
     assert_eq!(at(50, 4), page, "past the body's glass untouched");
     assert_eq!(at(50, 0), page, "the rule's row untouched");
-    assert_eq!(at(50, 1), theme::PANEL, "the header's row rides the floor");
+    assert_eq!(
+        at(50, 1),
+        theme::panel(),
+        "the header's row rides the floor"
+    );
 }
 
 /// EVERY LINE OF A SHARED OWNER RIPPLES: db under two referents
@@ -719,7 +723,7 @@ fn every_line_of_a_shared_owner_ripples() {
     .into_iter()
     .unzip();
     let mut buf = Buffer::empty(Rect::new(0, 0, 80, 9));
-    buf.set_style(buf.area, Style::new().bg(theme::PAGE));
+    buf.set_style(buf.area, Style::new().bg(theme::page()));
     let mut scroll = 0usize;
     super::render_tree_body(
         &mut buf,
@@ -748,8 +752,8 @@ fn every_line_of_a_shared_owner_ripples() {
         .map(|i| air as u16 + i as u16)
         .collect();
     assert_eq!(db_rows.len(), 2, "db renders shallow under each referent");
-    let red = theme::CRASHED_BACKDROP;
-    let page = theme::PAGE;
+    let red = theme::crashed_backdrop();
+    let page = theme::page();
     for y in &db_rows {
         assert_eq!(
             buf[(31, *y)].bg,

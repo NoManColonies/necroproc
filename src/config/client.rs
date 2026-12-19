@@ -24,6 +24,7 @@ use serde::Deserialize;
 use snafu::prelude::*;
 
 use crate::config::GlyphTheme;
+use crate::config::UiTheme;
 use crate::error::config::ConfigError;
 use crate::error::config::ParseSnafu;
 use crate::error::config::ReadSnafu;
@@ -109,6 +110,7 @@ struct UiPeek {
     glyphs: Option<GlyphTheme>,
     ring_capacity: Option<usize>,
     skip_intro: Option<bool>,
+    theme: Option<UiTheme>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,6 +163,15 @@ pub fn read_ui_ring_capacity(path: &Path) -> Result<Option<usize>, ConfigError> 
 /// field above.
 pub fn read_ui_skip_intro(path: &Path) -> Result<Option<bool>, ConfigError> {
     Ok(peek(path)?.ui.and_then(|ui| ui.skip_intro))
+}
+
+/// The `ui.theme` section — the per-mode theme names. Same parse
+/// rules, same "peek error is layer absent" leniency as the `ui`
+/// fields above: the TUI's boot resolution treats an unreadable
+/// layer as no section, and a name off the theme roster reads the
+/// mode's default (a cosmetic preference never fails a boot).
+pub fn read_ui_theme(path: &Path) -> Result<Option<UiTheme>, ConfigError> {
+    Ok(peek(path)?.ui.and_then(|ui| ui.theme))
 }
 
 /// The `integration.herdr.enabled` field — the Herdr integration's
@@ -384,6 +395,47 @@ mod tests {
         // fails a window).
         std::fs::write(&path, "ui:\n  skip_intro: later\n").expect("write the config");
         assert!(super::read_ui_skip_intro(&path).is_err(), "invalid value");
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_ui_theme_peek_reads_the_mode_section() {
+        let dir = std::env::temp_dir().join(format!("necroproc-peek-theme-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("create the temp dir");
+        let path = dir.join("necroproc.yaml");
+        std::fs::write(
+            &path,
+            "server:\n  socket: /tmp/peeked.sock\nui:\n  theme:\n    light: dracular-light\n    dark: dracula\n\nprocesses: []\n",
+        )
+        .expect("write the config");
+        let theme = super::read_ui_theme(&path).expect("peek a valid config");
+        assert_eq!(
+            theme.as_ref().and_then(|theme| theme.light.as_deref()),
+            Some("dracular-light")
+        );
+        assert_eq!(
+            theme.as_ref().and_then(|theme| theme.dark.as_deref()),
+            Some("dracula")
+        );
+
+        // No ui section: the layer is simply absent.
+        std::fs::write(&path, "processes: []\n").expect("write the config");
+        assert!(
+            super::read_ui_theme(&path).expect("peek").is_none(),
+            "the layer absent reads none"
+        );
+
+        // An unknown leaf under the section fails the parse — the
+        // same structure the daemon validates (the VALUES are
+        // free strings; the roster's leniency is the resolver's,
+        // never the parse's).
+        std::fs::write(
+            &path,
+            "ui:\n  theme:\n    light: dracular-light\n    mood: grumpy\n",
+        )
+        .expect("write the config");
+        assert!(super::read_ui_theme(&path).is_err(), "unknown leaf");
 
         std::fs::remove_dir_all(&dir).ok();
     }

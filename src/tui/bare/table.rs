@@ -80,7 +80,7 @@ pub(super) fn bare_table_body(
     // glass shows the floor, as the half's does).
     frame
         .buffer_mut()
-        .set_style(area, Style::new().bg(theme::PANEL));
+        .set_style(area, Style::new().bg(theme::panel()));
     let table = Table::new(rows, widths).header(header).column_spacing(air);
     frame.render_stateful_widget(
         table,

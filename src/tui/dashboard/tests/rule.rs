@@ -171,7 +171,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     let facts = || {
         Some(Span::styled(
             String::from("web"),
-            Style::new().fg(crate::tui::theme::CARET),
+            Style::new().fg(crate::tui::theme::caret()),
         ))
     };
     let needle = |count: usize| {
@@ -192,7 +192,7 @@ fn the_tree_rule_names_the_filter_beside_the_needle() {
     assert_eq!(line.spans[4].content, "web");
     assert_eq!(
         line.spans[4].style.fg,
-        Some(crate::tui::theme::CARET),
+        Some(crate::tui::theme::caret()),
         "the mark speaks the caret's yellow through the grammar"
     );
 
@@ -367,7 +367,7 @@ fn the_tree_rule_names_the_filter_as_the_table_does() {
         .expect("the tree's rule names the filter");
     let mark = &buffer[(at as u16 + 7, 0)];
     assert_eq!(mark.symbol(), "w", "the mark's own cell");
-    assert_eq!(mark.style().fg, Some(theme::CARET), "the caret's yellow");
+    assert_eq!(mark.style().fg, Some(theme::caret()), "the caret's yellow");
     let seated = screen(&terminal);
     assert!(
         seated[20].contains("processes · web"),
@@ -645,7 +645,7 @@ fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
     let hovered = title(false, true);
     assert_eq!(
         hovered.fg,
-        Some(crate::tui::theme::WORKING),
+        Some(crate::tui::theme::working()),
         "the hover speaks the working cyan"
     );
     assert!(
@@ -655,7 +655,7 @@ fn the_title_hover_speaks_cyan_and_wins_over_the_focus() {
     let both = title(true, true);
     assert_eq!(
         both.fg,
-        Some(crate::tui::theme::WORKING),
+        Some(crate::tui::theme::working()),
         "the hover wins the color"
     );
     assert!(
@@ -689,7 +689,7 @@ fn the_search_span_speaks_the_mode_voices() {
         "/",
         "the bare input — the cursor is the seat, nothing painted"
     );
-    assert_eq!(span.style.fg, Some(theme::WARN), "the attention voice");
+    assert_eq!(span.style.fg, Some(theme::warn()), "the attention voice");
     search.push('a');
     search.push('b');
     let span = super::super::rules::search_span(&search, 20).expect("editing: the input speaks");
@@ -724,7 +724,7 @@ fn the_search_span_speaks_the_mode_voices() {
     let span =
         super::super::rules::search_span(&search, 20).expect("submitted: the filter fact speaks");
     assert_eq!(span.content.as_ref(), "/ab");
-    assert_eq!(span.style.fg, Some(theme::CARET), "the facts family");
+    assert_eq!(span.style.fg, Some(theme::caret()), "the facts family");
     assert!(
         super::super::rules::search_caret_cell(&search, 80, "processes".len() as u16, 0).is_none(),
         "the standing fact claims no cursor"

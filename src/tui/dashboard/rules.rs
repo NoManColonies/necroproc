@@ -75,7 +75,7 @@ pub(super) fn render_bottom_rule(
 /// word sits exactly at column 4 (the horde summary's own indent).
 /// The dashboard's halves carry
 /// the focus in the TITLE (bold where the other half recedes dim),
-/// and the hover in the same slot — CYAN ([`theme::WORKING`], the
+/// and the hover in the same slot — CYAN ([`theme::working()`], the
 /// pointer resting on the rule row), HOVER WINS where the voices
 /// coincide (cyan bold). The info slot may carry FACTS beside the
 /// title — the table
@@ -108,8 +108,10 @@ pub(in crate::tui) fn top_rule(
 ) -> Line<'static> {
     let dim = Style::new().add_modifier(Modifier::DIM);
     let title_style = match (hovered, focused) {
-        (true, true) => Style::new().fg(theme::WORKING).add_modifier(Modifier::BOLD),
-        (true, false) => Style::new().fg(theme::WORKING),
+        (true, true) => Style::new()
+            .fg(theme::working())
+            .add_modifier(Modifier::BOLD),
+        (true, false) => Style::new().fg(theme::working()),
         (false, true) => Style::new().add_modifier(Modifier::BOLD),
         (false, false) => dim,
     };
@@ -198,13 +200,13 @@ pub(super) fn search_span(search: &Search, budget: u16) -> Option<Span<'static>>
         let window = crate::tui::search::query_window(search.query(), search.caret(), budget);
         return Some(Span::styled(
             format!("/{}", window.text),
-            Style::new().fg(theme::WARN),
+            Style::new().fg(theme::warn()),
         ));
     }
     if search.filtering() {
         return Some(Span::styled(
             format!("/{}", search.query()),
-            Style::new().fg(theme::CARET),
+            Style::new().fg(theme::caret()),
         ));
     }
     None

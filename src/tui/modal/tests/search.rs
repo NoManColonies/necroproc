@@ -358,7 +358,7 @@ fn the_empty_result_holds_the_glass_and_blanks_the_body() {
             assert_eq!(cell.fg, ratatui::style::Color::Reset, "no tint at {x},{y}");
             assert_eq!(
                 cell.bg,
-                crate::tui::theme::PANEL,
+                crate::tui::theme::panel(),
                 "the panel's floor at {x},{y}"
             );
         }
@@ -562,7 +562,7 @@ fn a_stale_hover_never_lands_on_a_held_row() {
     let frame = painted_of(&mut kind, &summaries, &mut terminal);
     for y in glass.y + 2..glass.y + glass.height - 1 {
         let gutter = &frame[(glass.x + 1, y)];
-        assert_ne!(gutter.fg, crate::tui::theme::WORKING, "no cyan at {y}");
+        assert_ne!(gutter.fg, crate::tui::theme::working(), "no cyan at {y}");
         assert_ne!(gutter.symbol(), ">", "no mark at {y}");
     }
 }

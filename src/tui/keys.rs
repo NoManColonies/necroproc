@@ -28,6 +28,7 @@ use super::monitor::Settled;
 use super::note::Note;
 use super::session::Session;
 use super::throb_deadline;
+pub(in crate::tui) use verbs::dispatch_modal;
 
 /// What one keypress asks of the window: the ordinary redraw (the
 /// loop's tail paints every iteration anyway), the quit, the freeze
@@ -208,6 +209,14 @@ pub(super) fn handle_key(
             // stays swallowed: the glass owns the keyboard, the
             // catalog is read-only documentation.
             crossterm::event::KeyCode::Char('?') if kind.is_hints() => {
+                state.modal = None;
+                Flow::Continue
+            }
+            // The theme selector's toggle: `t` a second time closes
+            // the glass — the same law's newest arm. The preview's
+            // breath never touched the session's palette, so the
+            // close IS Esc's rollback: nothing happened.
+            crossterm::event::KeyCode::Char('t') if kind.is_themes() => {
                 state.modal = None;
                 Flow::Continue
             }
@@ -470,6 +479,31 @@ pub(super) fn handle_key(
                 state.modal = Some(Kind::hints(state.active));
                 Flow::Continue
             }
+            // THE THEME SELECTOR (`t`): the palette's session
+            // chooser — the CURRENT mode's roster in the glass, the
+            // page previewing under the caret, Enter keeping one for
+            // the session. GLOBAL chrome — both pages speak the key;
+            // the bare windows stay unmapped (their own dispatch,
+            // their own set). `t` TOGGLES: the second press closes
+            // (the toggle law's arm above). The config gate above
+            // swallows it; a modal up swallows it — the glass's OWN
+            // glass excepted.
+            crossterm::event::KeyCode::Char('t') => {
+                state.modal = Some(Kind::themes(state.theme_mode, state.theme_name()));
+                Flow::Continue
+            }
+            // THE MODE FLIP (`0`): the digit layer's third key,
+            // beside the tabs' `1`/`2` — the corner's click's same
+            // toggle. The flip re-resolves the OTHER mode's theme
+            // (the session's pick for it first, then the boot
+            // snapshot's, then its default — the per-mode memory),
+            // session-only, the config never moving. GLOBAL chrome —
+            // gated like every key, swallowed under a modal (the
+            // tabs' digits' own law).
+            crossterm::event::KeyCode::Char('0') => {
+                state.flip_mode();
+                Flow::Continue
+            }
             // THE SCREEN-SCOPED SETS: the monitor's verbs act on the
             // chosen pane (which the dashboard doesn't show — the
             // read-only screen's navigation takes its place), so each
@@ -722,184 +756,6 @@ pub(super) fn config_flow<T: Send + 'static>(
     }
 }
 
-/// THE CHOOSERS' DISPATCH — Enter's path at the cursor, the mouse's
-/// row-click path at the clicked row (the cursor seats there first).
-/// The modal is TAKEN before the call: every choice closes the glass
-/// behind it. The dropdown selects and opens its pane; the picker
-/// pins the preset on the chosen process; the menu fires its verb —
-/// quietly (the tree above speaks the walk), the pane-opening `view
-/// output` the one loud exception.
-pub(super) fn dispatch_modal(
-    kind: Kind,
-    state: &mut Session,
-    monitor: &mut Monitor,
-    _monitor_driver: &mut MonitorDriver,
-    _dashboard_driver: &mut DashboardDriver,
-) -> Flow {
-    // THE CONFIRM: the act under the cursor IS the choice. The
-    // confirm row (cursor 0) fires the action's wire work — the
-    // glass already taken closes behind it, exactly every chooser's
-    // law; the cancel row (and any stray seat past the two rows)
-    // closes without a wire. The cursor is BORN on cancel, so the
-    // bare Enter is always the safe close. Each action maps back to
-    // the exact flow its bare key builds — the batch rite keeps its
-    // screen scoping (quiet on the dashboard, loud on the monitor).
-    // The config verbs confirm NO MORE: their keys dispatch on the
-    // press itself (the gate arm and the global arms above).
-    if let Kind::Confirm { action, cursor, .. } = kind {
-        if cursor != 0 {
-            return Flow::Continue;
-        }
-        return match action {
-            // THE GOODBYE: the wire goes out AND the page rises — the
-            // loop's install arms hand the flow to [`shutdown::rise`]
-            // (the bare windows take the wire plain).
-            ConfirmAction::Shutdown => Flow::Shutdown(monitor.shutdown_daemon()),
-            ConfirmAction::RestartDaemon => {
-                // THE VERSION DIALOG'S RESTART: the shutdown wire is
-                // the remedy's first half — the session's mark turns
-                // the settle into the window's Restart ending (the
-                // boot re-runs above the loop; the fresh summon
-                // launches `current_exe`, the upgraded binary, so the
-                // re-init lands matched) instead of the goodbye. The
-                // goodbye page rises with it — the same lockdown
-                // glass while the daemon settles.
-                state.restarting = true;
-                Flow::Shutdown(monitor.shutdown_daemon())
-            }
-            ConfirmAction::Pin(name) => match state.active {
-                // THE QUIET LAW, ROW-SCOPED: the row verbs ride the
-                // `Revive` arm's tab split — on the dashboard the
-                // table IS the progress view (the row throbs its own
-                // walk, a second glass would say nothing the row
-                // doesn't); the monitor keeps the loud dialog (the
-                // pane speaks the stages). The bare tabular rides the
-                // Dashboard arm — its window being a Dashboard face,
-                // already quiet.
-                Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, None)),
-                Tab::Monitor => Flow::Control(monitor.pin_process(name, None)),
-            },
-            ConfirmAction::Unpin(name) => {
-                let unpinning = monitor.unpin_process(name);
-                let call = Box::pin(async move { unpinning.await.map(Settled::Unpinned) });
-                match state.active {
-                    Tab::Dashboard => Flow::Quiet(call),
-                    Tab::Monitor => Flow::Control(call),
-                }
-            }
-            ConfirmAction::Restart(name) => match state.active {
-                Tab::Dashboard => Flow::Quiet(monitor.restart_process(name)),
-                Tab::Monitor => Flow::Control(monitor.restart_process(name)),
-            },
-            // THE SIDEBAR'S QUICK VERBS: the glass asked (like every
-            // control verb); the confirm walks QUIETLY — the dashboard
-            // is the quiet law's page, no progress dialog (the rows
-            // speak the walk). No screen split: the sidebar only ever
-            // stands on the dashboard, the glass cannot be raised
-            // anywhere else.
-            ConfirmAction::PinCategory(category) => Flow::Quiet(monitor.pin_category(category)),
-            ConfirmAction::UnpinCategory(category) => {
-                let unpinning = monitor.unpin_category(category);
-                Flow::Quiet(Box::pin(
-                    async move { unpinning.await.map(Settled::Unpinned) },
-                ))
-            }
-            ConfirmAction::Revive => match state.active {
-                // THE QUIET LAW: on the dashboard the tree half IS
-                // the progress view — the same walk, no dialog.
-                Tab::Dashboard => Flow::Quiet(monitor.revive()),
-                Tab::Monitor => Flow::Control(monitor.revive()),
-            },
-        };
-    }
-    match kind.selected(&monitor.summaries) {
-        Some(Payload::Process(name)) => {
-            monitor.switch_to(&name);
-            Flow::Continue
-        }
-        Some(Payload::Preset(preset)) => {
-            // The chooser's OWN name dispatches — the raiser's
-            // referent, not the monitor's chosen at Enter time (the
-            // dashboard's seated row and the monitor's pane raise the
-            // same glass).
-            let Kind::Presets { name, .. } = kind else {
-                return Flow::Continue;
-            };
-            match state.active {
-                // THE QUIET LAW, ROW-SCOPED: the swap rides item 27's
-                // tab split — on the dashboard the table IS the
-                // progress view (the seated row throbs its own swap);
-                // the monitor keeps the loud dialog (the pane speaks
-                // the stages). The bare tabular rides the Dashboard
-                // arm. The streamed pin resolves itself: the future
-                // detaches at `validated` (or speaks the pre-walk
-                // refusal itself).
-                Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, Some(preset))),
-                Tab::Monitor => Flow::Control(monitor.pin_process(name, Some(preset))),
-            }
-        }
-        // The verb menu: dispatch at the cursor, the glass closing
-        // behind every verb (the walk speaks in the tree; the pane
-        // opens itself).
-        Some(Payload::Menu(verb)) => {
-            let Kind::Menu { name, anchor, .. } = kind else {
-                return Flow::Continue;
-            };
-            let name = name.clone();
-            match verb {
-                // `view output` is the procs modal's Enter path,
-                // lifted: the pane selects AND the monitor screen
-                // rises — the menu lives on the dashboard, so "opens
-                // its pane" carries the tab switch the dropdown never
-                // needed.
-                MenuVerb::View => {
-                    monitor.switch_to(&name);
-                    switch_tab(state, monitor, Tab::Monitor);
-                    Flow::Continue
-                }
-                // The QUIET dispatches: the menu's verbs fire without
-                // a dialog — the tree above IS the progress view (its
-                // in-flight rows throbbing the walk), the diary
-                // carrying the stages; a refusal still speaks the
-                // footer note. `view output` is the one loud path (it
-                // opens the pane, and the pane is the point).
-                MenuVerb::Pin => Flow::Quiet(monitor.pin_process(name, None)),
-                MenuVerb::Unpin => {
-                    let unpinning = monitor.unpin_process(name);
-                    Flow::Quiet(Box::pin(
-                        async move { unpinning.await.map(Settled::Unpinned) },
-                    ))
-                }
-                MenuVerb::Restart => Flow::Quiet(monitor.restart_process(name)),
-                // The presets chooser RE-RAISES: the menu closes
-                // behind it, the glass seating on the SAME row (the
-                // menu's own anchor carried over). The payloads read
-                // the summaries — the dispatch owns the monitor — and
-                // the name binding is the menu's own (the dispatch's
-                // authoritative referent).
-                MenuVerb::Presets => {
-                    if let Some(summary) = monitor.summaries.iter().find(|s| s.name == name)
-                        && let Some(kind) = Kind::presets(
-                            &summary.presets,
-                            summary.active_preset.as_ref(),
-                            &summary.name,
-                            Some(anchor),
-                        )
-                    {
-                        state.modal = Some(kind);
-                    }
-                    Flow::Continue
-                }
-                // The GLOBAL batch rite: no name rides it — the sweep
-                // claims every crashed corpse.
-                MenuVerb::Revive => Flow::Quiet(monitor.revive()),
-            }
-        }
-        // An empty modal cannot open.
-        None => Flow::Continue,
-    }
-}
-
 /// THE SCREEN SWITCH: the gesture arms the pager's slide instead of
 /// teleporting — the session's truth is the DESTINATION from the
 /// arm's instant (the strip's bold label, the footer, the keys all
@@ -973,6 +829,7 @@ mod tests;
 
 mod dash;
 mod search;
+mod verbs;
 
 /// One scroll step, saturating: down (positive) never wraps past the
 /// last row's neighborhood — the render is the final clamp; up stops

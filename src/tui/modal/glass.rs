@@ -80,14 +80,17 @@ pub(crate) fn dim_border(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
 
 /// The dialog's dimmed field — the face the whole page recedes to
 /// under a glass: the dim voice in the foreground
-/// ([`super::theme::DIM_TEXT`]), the page's own wash in the
-/// background ([`super::theme::PAGE`]), `DIM` riding the conventions
+/// ([`super::theme::dim_text()`]), the page's own wash in the
+/// background ([`super::theme::page()`]), `DIM` riding the conventions
 /// stack exactly as the footer's dim spans always have (widely
-/// supported, graceful under `TERM=dumb`).
-pub(crate) const DIM_FIELD: Style = Style::new()
-    .fg(super::theme::DIM_TEXT)
-    .bg(super::theme::PAGE)
-    .add_modifier(Modifier::DIM);
+/// supported, graceful under `TERM=dumb`). Runtime-resolved — the
+/// palette is the active one, so the dim rides the session's theme.
+pub(crate) fn dim_field_style() -> Style {
+    Style::new()
+        .fg(super::theme::dim_text())
+        .bg(super::theme::page())
+        .add_modifier(Modifier::DIM)
+}
 
 /// The dialog's dimmed field: every cell of the frame the glass does
 /// NOT cover patched to [`DIM_FIELD`], in place. The patch rides
@@ -114,7 +117,7 @@ pub(crate) fn dim_field(buf: &mut ratatui::buffer::Buffer, glass: Rect) {
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
             if !glass.contains(ratatui::layout::Position { x, y }) {
-                buf[(x, y)].set_style(DIM_FIELD);
+                buf[(x, y)].set_style(dim_field_style());
             }
         }
     }
@@ -251,6 +254,13 @@ pub(super) fn search_legs() -> Vec<(&'static str, &'static str)> {
 /// part there, so no row speaks it).
 pub(super) fn categories_legs() -> Vec<(&'static str, &'static str)> {
     vec![("p", "pin"), ("P", "unpin"), ("esc", "close")]
+}
+
+/// The theme selector's corner legs — the chooser's walk with the
+/// commit's own word (the caret's theme is CHOSEN, not selected
+/// into: Enter takes it for the session, Esc unhappens it).
+pub(super) fn theme_legs() -> Vec<(&'static str, &'static str)> {
+    vec![("↑/↓", "select"), ("enter", "choose"), ("esc", "close")]
 }
 
 /// The diary hint's legs — the corner's one truth, spoken by the

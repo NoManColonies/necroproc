@@ -114,8 +114,8 @@ pub(super) fn diary_rows<'a>(lines: &'a [LogLine], width: u16) -> Vec<Line<'a>> 
 /// a re-theme revises this one function.
 fn severity_style(level: Level) -> Style {
     match level {
-        Level::ERROR => Style::new().fg(theme::ERROR).add_modifier(Modifier::BOLD),
-        Level::WARN => Style::new().fg(theme::WARN),
+        Level::ERROR => Style::new().fg(theme::error()).add_modifier(Modifier::BOLD),
+        Level::WARN => Style::new().fg(theme::warn()),
         Level::DEBUG | Level::TRACE => Style::new().add_modifier(Modifier::DIM),
         Level::INFO => Style::new(),
     }
@@ -228,10 +228,10 @@ mod tests {
         // warnings the message-yellow, INFO uncolored, the quiet tail
         // dim.
         let error = severity_style(Level::ERROR);
-        assert_eq!(error.fg, Some(theme::ERROR));
+        assert_eq!(error.fg, Some(theme::error()));
         assert!(error.add_modifier.contains(Modifier::BOLD));
 
-        assert_eq!(severity_style(Level::WARN).fg, Some(theme::WARN));
+        assert_eq!(severity_style(Level::WARN).fg, Some(theme::warn()));
 
         assert_eq!(
             severity_style(Level::INFO),

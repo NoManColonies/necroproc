@@ -93,7 +93,7 @@ pub(super) fn table_row(
     let pin_cell = if summary.pinned {
         Cell::from(Span::styled(
             glyphs.pin.trim_end().to_string(),
-            Style::new().fg(theme::PIN),
+            Style::new().fg(theme::pin()),
         ))
     } else {
         Cell::from("")
@@ -180,19 +180,19 @@ pub(in crate::tui) fn table_rows(
             // chooser law: the pointer's word is the fresher) — the
             // selected row's yellow `>` rides where the hover doesn't.
             let mark = if hover == Some(index) {
-                Some(theme::WORKING)
+                Some(theme::working())
             } else if selected == Some(index) {
-                Some(theme::CARET)
+                Some(theme::caret())
             } else {
                 None
             };
-            let tail = (hover == Some(index)).then_some(theme::WORKING);
+            let tail = (hover == Some(index)).then_some(theme::working());
             // THE STRIPE PLAIN: the shades alternate, nothing lits —
             // the marks carry the cursor now.
             let shade = if index % 2 == 0 {
-                theme::PANEL_STRIPE
+                theme::panel_stripe()
             } else {
-                theme::PANEL
+                theme::panel()
             };
             table_row(summary, row, glyphs, mark, tail).style(Style::new().bg(shade))
         })

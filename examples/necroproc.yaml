@@ -31,6 +31,9 @@ ui:
   # valid 1–1,000,000). `NECROPROC_RING_CAPACITY` and the tui's
   # `--ring-capacity` flag both override this.
   ring_capacity: 2000
+  theme:
+    light: "dracula-light"
+    dark: "dracula"
 
 categories:
   - gateway

@@ -123,7 +123,7 @@ pub(super) fn render(
     // whole width).
     let rule_facts = driver
         .seated_category()
-        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::CARET)));
+        .map(|name| Span::styled(name.to_string(), Style::new().fg(theme::caret())));
     let facts_cells = rule_facts
         .as_ref()
         .map_or(0, |span| 3 + span.width() as u16);

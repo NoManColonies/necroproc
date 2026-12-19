@@ -328,6 +328,23 @@ pub(super) fn handle_mouse(
                 return Flow::Continue;
             }
         }
+        // THE MODE ICON'S CLICK: the corner affordance's rect — the
+        // flip replayed as the `0` key through the REAL dispatch, so
+        // the gate's and the modal's laws ride free (the labels'
+        // guard above keeps parity; here the synthesized key meets
+        // them anyway).
+        if let Some(rect) = state.mode_hit
+            && rect_covers(&rect, mouse.column, mouse.row)
+        {
+            return keys::handle_key(
+                KeyEvent::new(crossterm::event::KeyCode::Char('0'), KeyModifiers::NONE),
+                state,
+                monitor,
+                monitor_driver,
+                dashboard_driver,
+                tee,
+            );
+        }
     }
     // THE TITLES' CLICKS: a LEFT press on a recorded half's RULE row
     // (row 0 of its area — full halves and the collapsed face's

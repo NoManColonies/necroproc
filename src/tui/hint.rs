@@ -216,7 +216,7 @@ fn dim() -> Style {
 /// both spans — colors and width untouched (white→bold-white,
 /// dim→bold-dim); an unhovered row renders byte-identical.
 pub(crate) fn leg(key: &str, action: &str, hovered: bool) -> Vec<Span<'static>> {
-    let mut key_style = Style::new().fg(theme::KEY);
+    let mut key_style = Style::new().fg(theme::key());
     let mut action_style = dim();
     if hovered {
         key_style = key_style.add_modifier(Modifier::BOLD);
@@ -281,7 +281,11 @@ mod tests {
         let spans = leg("q", "quit", false);
         assert_eq!(spans.len(), 2, "key and action, one leg");
         assert_eq!(spans[0].content, "q");
-        assert_eq!(spans[0].style.fg, Some(theme::KEY), "the key speaks white");
+        assert_eq!(
+            spans[0].style.fg,
+            Some(theme::key()),
+            "the key speaks white"
+        );
         assert_eq!(spans[1].content, " quit");
         assert!(
             spans[1].style.fg.is_none() && spans[1].style.add_modifier.contains(Modifier::DIM),
@@ -301,7 +305,7 @@ mod tests {
         assert!(!spans[1].style.add_modifier.contains(Modifier::BOLD));
         // The hovered leg: BOLD on both spans, colors untouched.
         assert!(
-            spans[3].style.fg == Some(theme::KEY)
+            spans[3].style.fg == Some(theme::key())
                 && spans[3].style.add_modifier.contains(Modifier::BOLD),
             "the key speaks bold white"
         );

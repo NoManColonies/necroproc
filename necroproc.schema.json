@@ -2731,6 +2731,38 @@
             "boolean",
             "null"
           ]
+        },
+        "theme": {
+          "description": "The per-mode theme names (the `[ui.theme]` sub-section): the\nlight and the dark mode each take a theme name. The TUI reads\nthe section ONCE at boot — no hot-reload — and a name off the\ntheme roster reads the mode's default (a cosmetic preference\nnever fails a client). The daemon validates the structure but\nnever renders with it.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UiTheme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "UiTheme": {
+      "description": "The per-mode theme selections (the `[ui.theme]` sub-section).",
+      "type": "object",
+      "properties": {
+        "dark": {
+          "description": "The dark mode's theme: a theme name from the TUI's dark\nroster. Unknown or absent reads the dark mode's default (the\nboot's own face).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "light": {
+          "description": "The light mode's theme: a theme name from the TUI's light\nroster. Unknown or absent reads the light mode's default.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

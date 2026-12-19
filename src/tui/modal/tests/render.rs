@@ -41,7 +41,7 @@ fn the_composed_title_speaks_the_mode_voices() {
         .iter()
         .find(|span| span.content.as_ref() == "/w")
         .expect("the input span");
-    assert_eq!(warn.style.fg, Some(theme::WARN), "the attention voice");
+    assert_eq!(warn.style.fg, Some(theme::warn()), "the attention voice");
 
     // THE CARET'S CELL: the composed prefix measured to the seat —
     // and it always matches the paint (the cell in cell terms, the
@@ -78,7 +78,7 @@ fn the_composed_title_speaks_the_mode_voices() {
         .iter()
         .find(|span| span.content.as_ref() == "/w")
         .expect("the fact span");
-    assert_eq!(fact.style.fg, Some(theme::CARET), "the facts family");
+    assert_eq!(fact.style.fg, Some(theme::caret()), "the facts family");
     assert!(
         composed_caret_cell(base, &search, 20).is_none(),
         "the standing fact claims no cursor"

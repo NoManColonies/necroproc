@@ -204,7 +204,7 @@ fn map_color(paint: Paint) -> Color {
 }
 
 /// The pane's BACKGROUND mapping — the one themed arm. The child's
-/// default background lands on the panel's floor ([`theme::PANEL`]):
+/// default background lands on the panel's floor ([`theme::panel()`]):
 /// the pane recesses onto it, so a default-styled child blends into the
 /// surface instead of punching bare terminal default through it. Any
 /// color the child names passes through whole — the child's truth is
@@ -212,7 +212,7 @@ fn map_color(paint: Paint) -> Color {
 /// shade through the same arm: a blank cell in default colours.
 fn map_bg(paint: Paint) -> Color {
     match paint {
-        Paint::Default => theme::PANEL,
+        Paint::Default => theme::panel(),
         Paint::Idx(i) => Color::Indexed(i),
         Paint::Rgb(r, g, b) => Color::Rgb(r, g, b),
     }
@@ -319,7 +319,7 @@ mod tests {
         floor.apply(&mut cell);
         assert_eq!(
             cell.style().bg,
-            Some(theme::PANEL),
+            Some(theme::panel()),
             "the past-viewport cell carries the panel's floor"
         );
         assert_eq!(
@@ -427,7 +427,7 @@ mod tests {
         pane.cell(0, 0).expect("row 0 maps").apply(&mut cell);
         assert_eq!(
             cell.style().bg,
-            Some(theme::PANEL),
+            Some(theme::panel()),
             "the default bg lands on the floor"
         );
         assert_eq!(

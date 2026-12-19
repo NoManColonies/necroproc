@@ -159,7 +159,12 @@ plus the split key:
   `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
   themeless set every surface speaks), `ring_capacity` (the TUI
   logging window's line budget), `skip_intro` (the boot splash's
-  switch — false by default; the `--skip-intro` flag overrides it).
+  switch — false by default; the `--skip-intro` flag overrides it),
+  `theme` (the per-mode theme names — a `light` and a `dark` leaf,
+  each a theme name from the TUI's roster for its mode; read ONCE
+  at boot, no hot-reload, and a name off the roster reads the
+  mode's default — a cosmetic preference never fails a client; the
+  daemon validates the structure but never renders with it).
 - `integration` — the clients' optional integrations. `herdr.enabled`
   (false by default): when the TUI runs inside a Herdr pane, it
   reports itself an agent through the pane's own door — the forest

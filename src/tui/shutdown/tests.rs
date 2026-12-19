@@ -236,7 +236,7 @@ fn the_paint_is_the_page_alone() {
     // NO CHROME anywhere: no strip logo, no horde line, no footer
     // legs — the last row the bare wash.
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
-    assert_eq!(bg(0, 11), crate::tui::theme::PAGE, "no footer row");
+    assert_eq!(bg(0, 11), crate::tui::theme::page(), "no footer row");
     assert!(session.hint_hits.is_empty(), "the page answers no hints");
 
     // THE EMPTY WORLD: the title alone — no body row anywhere.

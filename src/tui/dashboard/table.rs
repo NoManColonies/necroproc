@@ -54,7 +54,7 @@ pub(super) fn render_table_half(
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak — the stripes land
     // over one floor.
-    buf.set_style(body, Style::new().bg(theme::PANEL));
+    buf.set_style(body, Style::new().bg(theme::panel()));
 
     let (air, widths) = columns(body.width, facts.0, facts.1);
     let catalog = rows.len();

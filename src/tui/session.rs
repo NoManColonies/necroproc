@@ -83,6 +83,12 @@ pub(super) struct Session {
     // one site that always runs) — a MouseDown routes by label. Empty
     // before the first frame (a click routed nowhere).
     pub(super) strip_hits: Vec<(Rect, Tab)>,
+    // THE MODE ICON'S CLICK TARGET: the strip's right-end rect —
+    // the corner affordance's cells, written at every render (the
+    // strip_hits law), a MouseDown replaying the `0` flip through
+    // the real dispatch (the corner's click and `0` are the same
+    // toggle). `None` before the first frame.
+    pub(super) mode_hit: Option<Rect>,
     // THE HINTS' CLICK TARGETS: every hint site's leg targets,
     // recorded at render (the strip_hits law — the geometry settles
     // at the one site that always runs), cleared and refilled each
@@ -177,9 +183,66 @@ pub(super) struct Session {
     // farewell frame — the page the glass's last sight. Its stored
     // wake is the carousel's third tenant ([`Session::carousel_wake`]).
     pub(super) shutdown: Option<super::shutdown::Page>,
+    // THE THEME'S SESSION: the current mode, the boot snapshot's
+    // per-mode selections (read once at boot — the module's own
+    // install), and the session's own Enter'd picks per mode. The
+    // active palette itself lives in the theme module (the render
+    // reads it through the role accessors); the session holds the
+    // RESOLUTION's inputs — pick > snapshot > default, per mode —
+    // and re-installs at every mover: the dialog's Enter, the mode
+    // flip (the corner's click, `0`). Nothing here persists; the
+    // next boot reads the config fresh.
+    pub(super) theme_mode: crate::tui::theme::Mode,
+    pub(super) theme_snapshot: crate::tui::theme::Snapshot,
+    pub(super) theme_pick: [Option<&'static str>; 2],
 }
 
 impl Session {
+    /// The mode's name this session currently serves — the
+    /// resolution's own truth (pick > snapshot > default), the
+    /// dialog's ` · active` marker and cursor anchor.
+    pub(super) fn theme_name(&self) -> &'static str {
+        let mode = self.theme_mode;
+        crate::tui::theme::resolve_name(
+            mode,
+            self.theme_pick[mode.index()],
+            self.theme_snapshot[mode.index()],
+        )
+    }
+
+    /// THE FLIP: the other mode becomes current, and the active
+    /// palette re-resolves for it — the session's own pick for that
+    /// mode first, then the boot snapshot's, then the mode's
+    /// default. THE PER-MODE MEMORY: a theme Enter'd this session
+    /// survives the flip round-trip, per mode. Session-only — the
+    /// config never moves.
+    pub(super) fn flip_mode(&mut self) {
+        self.theme_mode = self.theme_mode.flip();
+        self.install_theme();
+    }
+
+    /// THE COMMIT: the dialog's Enter — the caret's theme becomes
+    /// the session's own pick for the dialog's mode (remembered per
+    /// mode, per the flip's law), and the active palette re-resolves.
+    /// Session-only: never the config, never disk.
+    pub(super) fn commit_theme(&mut self, mode: crate::tui::theme::Mode, name: &'static str) {
+        self.theme_pick[mode.index()] = Some(name);
+        if self.theme_mode == mode {
+            self.install_theme();
+        }
+    }
+
+    /// Point the active palette at the current mode's resolution —
+    /// the one re-install both movers speak through.
+    fn install_theme(&mut self) {
+        let mode = self.theme_mode;
+        crate::tui::theme::set_active(crate::tui::theme::resolve(
+            mode,
+            self.theme_pick[mode.index()],
+            self.theme_snapshot[mode.index()],
+        ));
+    }
+
     /// The note's fade re-arm: the ONE re-derivation of the stored
     /// deadline — every note-speaker calls this right after speaking
     /// (the footer's printable width is the walk's bound; nowhere
@@ -302,6 +365,7 @@ impl Session {
             note: None,
             advance_at: None,
             strip_hits: Vec::new(),
+            mode_hit: None,
             hint_hits: Vec::new(),
             hint_hover: None,
             cols: size().map_or(80, |(found, _)| found),
@@ -316,6 +380,9 @@ impl Session {
             strip_note: None,
             strip_note_at: None,
             shutdown: None,
+            theme_mode: crate::tui::theme::Mode::DEFAULT,
+            theme_snapshot: *crate::tui::theme::boot_snapshot(),
+            theme_pick: [None, None],
         }
     }
 }
@@ -336,6 +403,71 @@ mod tests {
 
     fn a_session() -> Session {
         Session::new(Arc::new(Mutex::new(None)), Tab::Monitor)
+    }
+
+    /// THE THEME'S SESSION LAW: a bare session boots dark on the
+    /// mode's default (the unit-test snapshot carries no config —
+    /// the install's layers absent); the flip re-resolves the OTHER
+    /// mode (its default with no pick, no snapshot); the commit
+    /// records the session's own pick per mode and re-installs; the
+    /// flip round-trip restores the committed pick (the per-mode
+    /// memory); and nothing here ever touches a config — the picks
+    /// die with the session.
+    #[test]
+    fn the_theme_session_resolves_flips_and_remembers_per_mode() {
+        use crate::tui::theme;
+
+        // The process-wide palette is the session's read — pin it
+        // to the dark seat at the head so the assertions read this
+        // test's own moves alone (the static is global, the suites'
+        // order nobody's contract).
+        theme::set_active(theme::Palette::DRACULA);
+        let mut session = a_session();
+        assert_eq!(session.theme_mode, theme::Mode::Dark, "bare boots dark");
+        assert_eq!(session.theme_name(), "dracula", "the dark default");
+        assert_eq!(
+            theme::active(),
+            theme::Palette::DRACULA,
+            "the unit default is the dark seat"
+        );
+
+        // THE FLIP: light serves, its default installed.
+        session.flip_mode();
+        assert_eq!(session.theme_mode, theme::Mode::Light);
+        assert_eq!(session.theme_name(), "dracular-light");
+        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+
+        // THE COMMIT: the session's own pick for the light mode —
+        // the roster's own name spoken back.
+        session.commit_theme(theme::Mode::Light, "dracular-light");
+        assert_eq!(session.theme_name(), "dracular-light");
+        assert_eq!(
+            session.theme_pick[theme::Mode::Light.index()],
+            Some("dracular-light"),
+            "the pick rides the mode's own slot"
+        );
+
+        // THE PER-MODE MEMORY: flip away and back — the pick
+        // restores (the same palette at launch, the LAW is the
+        // resolution's order: pick > snapshot > default).
+        session.flip_mode();
+        assert_eq!(session.theme_name(), "dracula", "the dark mode's own");
+        session.flip_mode();
+        assert_eq!(session.theme_mode, theme::Mode::Light);
+        assert_eq!(session.theme_name(), "dracular-light");
+        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+
+        // THE OTHER MODE'S COMMIT DOES NOT MOVE THE CURRENT FACE:
+        // the pick records for its mode, the active palette stays
+        // the current mode's resolution.
+        session.commit_theme(theme::Mode::Dark, "dracula");
+        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+        session.flip_mode();
+        assert_eq!(
+            theme::active(),
+            theme::Palette::DRACULA,
+            "the flipped-to mode serves its pick"
+        );
     }
 
     fn prose() -> String {

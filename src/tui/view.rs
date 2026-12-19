@@ -15,6 +15,7 @@ use ratatui::layout::Rect;
 use ratatui::prelude::Widget;
 use ratatui::style::Style;
 use ratatui::text::Line;
+use ratatui::text::Span;
 use ratatui::widgets::Paragraph;
 use tui_term::widget::PseudoTerminal;
 
@@ -132,13 +133,15 @@ fn footer_line(
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
     // the scarcest cells going to the hint), then the goodbye, the
-    // manual stroke, the category dialog (the checks run before the
-    // batch rite's, so the row's scarcest cells go to the permanent
-    // legs first; the base row is chrome, the legs are claims).
+    // manual stroke, the theme dialog, the category dialog (the
+    // checks run before the batch rite's, so the row's scarcest
+    // cells go to the permanent legs first; the base row is chrome,
+    // the legs are claims).
     for (key, verb) in [
         ("?", "hint"),
         ("s", "shutdown"),
         ("c", "rescan"),
+        ("t", "theme"),
         ("g", "category"),
     ] {
         let mut with_leg = legs.clone();
@@ -203,9 +206,15 @@ fn dashboard_footer_line(
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
     // the scarcest cells going to the hint), then the goodbye, the
-    // manual stroke (the checks run BEFORE the batch rite's, so the
-    // row's scarcest cells go to the permanent legs first).
-    for (key, verb) in [("?", "hint"), ("s", "shutdown"), ("c", "rescan")] {
+    // manual stroke, the theme dialog (the checks run BEFORE the
+    // batch rite's, so the row's scarcest cells go to the permanent
+    // legs first).
+    for (key, verb) in [
+        ("?", "hint"),
+        ("s", "shutdown"),
+        ("c", "rescan"),
+        ("t", "theme"),
+    ] {
         let mut with_leg = legs.clone();
         with_leg.push((key, verb));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
@@ -300,6 +309,20 @@ pub(super) fn draw<B: Backend>(
         // behind).
         dashboard.search_caret = None;
 
+        // THE PREVIEW'S BREATH: while the theme dialog stands, the
+        // page behind the glass paints in the CARET row's palette —
+        // the active palette pointed elsewhere for one frame's
+        // paint, the guard restoring the session's own at the drop
+        // (before the dialog itself paints: the glass is the
+        // viewer, chrome of the session's palette). The breath
+        // never touches the session's choice, so Esc's rollback is
+        // the close itself.
+        let breath = state
+            .modal
+            .as_ref()
+            .and_then(|kind| kind.preview_palette())
+            .map(crate::tui::theme::Swap::install);
+
         // THE PAGE'S WASH: the whole frame first painted the splash's
         // backdrop — the field every layer stands on. The chrome
         // (strip, horde, rules, footer) speaks fg-only spans, so the
@@ -308,7 +331,7 @@ pub(super) fn draw<B: Backend>(
         // recess onto the panel's darker shade over it.
         frame
             .buffer_mut()
-            .set_style(area, Style::new().bg(theme::PAGE));
+            .set_style(area, Style::new().bg(theme::page()));
 
         // THE TAB STRIP: both screens' topmost row — the labels,
         // the active one bold; the click rects land in the
@@ -316,17 +339,50 @@ pub(super) fn draw<B: Backend>(
         // one site that always runs). The strip's warning tenant
         // rides the same row — the resize-lock contest's walked
         // chunk, page-gated inside the builder (the monitor tab
-        // only).
+        // only). THE MODE'S RESERVATION: the icon owns the row's
+        // right end (the version corner's law — the corner never
+        // yields), so the strip's whole world ends where the icon
+        // begins: the labels' rects, the note's window, the
+        // truncation — all inside the shrunk row.
+        let icon = theme::mode_icon(state.theme_mode, monitor.glyphs);
+        let icon_cells = icon.width() as u16 + 2; // one air cell each side
+        let strip_world = Rect {
+            width: strip_area.width.saturating_sub(icon_cells),
+            ..strip_area
+        };
         let (strip_spans, strip_hits) = dashboard::strip(
             state.active,
             monitor.chosen.as_ref(),
             state.strip_note.as_ref(),
-            strip_area,
+            strip_world,
         );
         state.strip_hits = strip_hits;
+        state.mode_hit = None;
         frame.render_widget(
-            Paragraph::new(Line::from(truncate_spans(&strip_spans, strip_area.width))),
-            strip_area,
+            Paragraph::new(Line::from(truncate_spans(&strip_spans, strip_world.width))),
+            strip_world,
+        );
+        // THE MODE ICON: the strip's right end — the current mode's
+        // glyph (the sun while light, the moon while dark, per the
+        // glyph theme), the click target's rect the icon's own cells
+        // plus their air (the corner's click and `0` are the same
+        // toggle). Painted after the strip, over the wash — the
+        // strip's world cannot reach it.
+        let icon_x = strip_area.x + strip_area.width.saturating_sub(icon_cells);
+        state.mode_hit = Some(Rect {
+            x: icon_x,
+            y: strip_area.y,
+            width: icon_cells,
+            height: 1,
+        });
+        frame.render_widget(
+            Paragraph::new(Line::from(vec![Span::raw(" "), icon, Span::raw(" ")])),
+            Rect {
+                x: icon_x,
+                y: strip_area.y,
+                width: icon_cells,
+                height: 1,
+            },
         );
 
         // The horde summary: one borderless line — the world at a
@@ -388,7 +444,7 @@ pub(super) fn draw<B: Backend>(
                 // camera blits the clean slices.
                 let mut scratch = Vec::new();
                 let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
-                outgoing.set_style(content_area, Style::new().bg(theme::PAGE));
+                outgoing.set_style(content_area, Style::new().bg(theme::page()));
                 render_page(
                     &mut outgoing,
                     content_area,
@@ -400,7 +456,7 @@ pub(super) fn draw<B: Backend>(
                     &mut scratch,
                 );
                 let mut incoming = ratatui::buffer::Buffer::empty(content_area);
-                incoming.set_style(content_area, Style::new().bg(theme::PAGE));
+                incoming.set_style(content_area, Style::new().bg(theme::page()));
                 render_page(
                     &mut incoming,
                     content_area,
@@ -417,7 +473,7 @@ pub(super) fn draw<B: Backend>(
                 // edge, no gap).
                 frame
                     .buffer_mut()
-                    .set_style(content_area, Style::new().bg(theme::PAGE));
+                    .set_style(content_area, Style::new().bg(theme::page()));
                 crate::tui::pager::blit(frame.buffer_mut(), &outgoing, from_x);
                 crate::tui::pager::blit(frame.buffer_mut(), &incoming, to_x);
             }
@@ -461,7 +517,7 @@ pub(super) fn draw<B: Backend>(
         let footer = match state.note.as_ref() {
             Some(note) => {
                 let text = note.visible(footer_width.saturating_sub(2) as usize);
-                Line::styled(text, Style::new().fg(theme::ERROR))
+                Line::styled(text, Style::new().fg(theme::error()))
             }
             None => {
                 if let Some(leg) = state.modal.as_ref().and_then(|kind| kind.toggle_leg()) {
@@ -539,6 +595,10 @@ pub(super) fn draw<B: Backend>(
         // hints record their targets and bold the hovered leg —
         // the session's state split at the field level (the modal
         // and the sink borrow different fields).
+        // THE BREATH DROPS FIRST: the preview ends where the page
+        // ended — the dialog paints in the session's own palette,
+        // the viewer never wearing the viewed.
+        drop(breath);
         let hover = state.hint_hover;
         let Session {
             modal, hint_hits, ..
@@ -656,7 +716,7 @@ fn render_page(
             // default backgrounds ON this floor), and a quiet pane
             // — no screen yet — keeps the bare floor between its
             // rules.
-            buf.set_style(body, Style::new().bg(theme::PANEL));
+            buf.set_style(body, Style::new().bg(theme::panel()));
             if let Some(pane) = monitor.chosen_pane() {
                 // THE FRAME, pulled (129): the pane's window, asked of
                 // its owner when the pane changed since the last frame.

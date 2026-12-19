@@ -83,7 +83,7 @@ pub(super) fn horde_spans(
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (glyph, count, word, style) in [
-        ("●", alive, "alive", Style::new().fg(theme::ALIVE)),
+        ("●", alive, "alive", Style::new().fg(theme::alive())),
         (
             // The throbber's own face — the two frames walk by the
             // tick's parity; the const carries a trailing pad, and
@@ -91,7 +91,7 @@ pub(super) fn horde_spans(
             crate::cli::glyphs::throb_glyph(tick).trim_end(),
             busy,
             "in-progress",
-            Style::new().fg(theme::WORKING),
+            Style::new().fg(theme::working()),
         ),
         (
             // The warning yellow — the strip's degraded hue, the
@@ -99,9 +99,9 @@ pub(super) fn horde_spans(
             "●",
             degraded,
             "degraded",
-            Style::new().fg(theme::DEGRADED),
+            Style::new().fg(theme::degraded()),
         ),
-        ("◉", crashed, "crashed", Style::new().fg(theme::CRASHED)),
+        ("◉", crashed, "crashed", Style::new().fg(theme::crashed())),
         ("○", idle, "idle", rule_style()),
     ] {
         if count == 0 {
@@ -440,20 +440,20 @@ pub(super) fn strip(summary: &ProcessSummary, glyphs: &Glyphs) -> Vec<Span<'stat
 /// palette.
 pub(crate) fn state_style(state: State) -> Style {
     match state {
-        State::Alive => Style::new().fg(theme::ALIVE),
+        State::Alive => Style::new().fg(theme::alive()),
         // The retry cascade's command state rides with the other
         // `*-ing` states (cyan): work in progress.
         State::Summoning
         | State::Rising
         | State::RetryingDeps
         | State::Restarting
-        | State::SwappingPreset(_) => Style::new().fg(theme::WORKING),
+        | State::SwappingPreset(_) => Style::new().fg(theme::working()),
         // The warning pair: the degraded run and the deps-failed hold
         // stay the failed palette's yellow — a human should look, but
         // neither is the corpse's alarm.
-        State::Degraded(_) | State::DepsFailed => Style::new().fg(theme::DEGRADED),
+        State::Degraded(_) | State::DepsFailed => Style::new().fg(theme::degraded()),
         // The corpse speaks red — glyph and word agree.
-        State::Crashed(_) => Style::new().fg(theme::CRASHED),
+        State::Crashed(_) => Style::new().fg(theme::crashed()),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
 }

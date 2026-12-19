@@ -146,27 +146,27 @@ fn the_floor_covers_the_rule_row_and_the_former_seam_cell() {
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
         bg(5, 0),
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the rule row rides the floor"
     );
     assert_eq!(
         bg(18, 0),
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the rule row's grown band rides the floor"
     );
     assert_eq!(
         bg(18, 10),
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the former seam cell rides the floor"
     );
     assert_eq!(
         bg(0, 5),
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the body rides the floor"
     );
     assert_ne!(
         bg(19, 0),
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the tree's band keeps the page"
     );
 }

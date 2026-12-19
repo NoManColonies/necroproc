@@ -106,10 +106,14 @@ fn the_field_dims_beside_the_glass_and_the_inside_is_untouched() {
     let out = &up[(0, 0)];
     assert_eq!(
         out.fg,
-        crate::tui::theme::DIM_TEXT,
+        crate::tui::theme::dim_text(),
         "the fg overrides: {up:?}"
     );
-    assert_eq!(out.bg, crate::tui::theme::PAGE, "the bg overrides: {up:?}");
+    assert_eq!(
+        out.bg,
+        crate::tui::theme::page(),
+        "the bg overrides: {up:?}"
+    );
     assert!(out.modifier.contains(Modifier::DIM), "DIM rides: {up:?}");
     assert_ne!(
         (before[(0, 0)].fg, before[(0, 0)].bg),
@@ -121,7 +125,7 @@ fn the_field_dims_beside_the_glass_and_the_inside_is_untouched() {
     let inside = &up[(glass.x + glass.width / 2, glass.y + glass.height / 2)];
     assert_eq!(
         inside.bg,
-        crate::tui::theme::PANEL,
+        crate::tui::theme::panel(),
         "the glass's own floor: {up:?}"
     );
     assert!(
@@ -167,7 +171,7 @@ fn the_decorations_ride_through_the_dim() {
     }
     assert_eq!(
         rich.fg,
-        crate::tui::theme::DIM_TEXT,
+        crate::tui::theme::dim_text(),
         "the colors still override: {up:?}"
     );
 }
@@ -236,7 +240,7 @@ fn the_seated_menu_dims_its_field() {
     let out = &up[(0, 0)];
     assert_eq!(
         out.fg,
-        crate::tui::theme::DIM_TEXT,
+        crate::tui::theme::dim_text(),
         "the fg overrides: {up:?}"
     );
     assert!(out.modifier.contains(Modifier::DIM), "DIM rides: {up:?}");
@@ -287,7 +291,7 @@ fn the_close_brightens_the_field_again() {
         let up = field_frame(&mut kind, &mut terminal);
         let out = &up[(0, 0)];
         assert!(
-            out.modifier.contains(Modifier::DIM) && out.fg == crate::tui::theme::DIM_TEXT,
+            out.modifier.contains(Modifier::DIM) && out.fg == crate::tui::theme::dim_text(),
             "up, the field dims: {up:?}"
         );
 

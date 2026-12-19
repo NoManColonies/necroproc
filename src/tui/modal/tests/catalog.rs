@@ -52,10 +52,12 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
                 "tab/←/→ Cycle through panels",
                 "H       Previous tab",
                 "L       Next tab",
+                "0       Toggle light/dark mode",
                 "R       Revive crashed processes",
                 "D       Open client debug logs",
                 "s       Shutdown daemon",
                 "c       Rescan config files for changes",
+                "t       Open theme selector dialog",
                 "?       Open this dialog",
             ],
             vec![
@@ -108,12 +110,14 @@ fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
                 "tab   Open process selector dialog",
                 "H     Previous tab",
                 "L     Next tab",
+                "0     Toggle light/dark mode",
                 "R     Revive crashed processes",
                 "z     Freeze output panel at current scrollback position",
                 "D     Open client debug logs",
                 "s     Shutdown daemon",
                 "c     Rescan config files for changes",
                 "g     Open category selector dialog",
+                "t     Open theme selector dialog",
                 "?     Open this dialog",
             ],
             vec![
@@ -148,7 +152,7 @@ fn the_catalog_rows_speak_the_hints_own_face() {
     );
     assert_eq!(
         key.style.fg,
-        Some(crate::tui::theme::KEY),
+        Some(crate::tui::theme::key()),
         "the key keeps its white"
     );
     let action = &row.spans[1];
@@ -185,7 +189,7 @@ fn the_separator_flanks_the_header_at_the_action_column() {
     let word = &line.spans[1];
     assert_eq!(
         word.style.fg,
-        Some(crate::tui::theme::BRAND),
+        Some(crate::tui::theme::brand()),
         "the separator speaks the theme's primary"
     );
     assert_eq!(
@@ -294,13 +298,13 @@ fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
         "bottom row hidden at scroll 0"
     );
 
-    // Scroll down to tail: bottom row becomes visible, over-scroll clamps to 23 - 18 = 5.
+    // Scroll down to tail: bottom row becomes visible, over-scroll clamps to 23 - 20 = 3.
     dash.scroll_down(999);
     let buf_tail = field_frame(&mut dash, &mut terminal);
     let Kind::Hints { scroll, .. } = &dash else {
         panic!("hints");
     };
-    assert_eq!(*scroll, 5, "scroll clamps to 23 - 18");
+    assert_eq!(*scroll, 7, "scroll clamps to the catalog's own tail");
     let text_tail: String = (0..buf_tail.area.height)
         .map(|y| {
             (0..buf_tail.area.width)
@@ -314,17 +318,18 @@ fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
         "scrolling down reveals the bottom row"
     );
 
-    // Monitor catalog: 18 body rows → fits 20 cells without overflow.
+    // Monitor catalog: 22 body rows → the cap holds the glass at the
+    // ceiling and the scroll leg speaks.
     let mut mon = Kind::hints(Tab::Monitor);
     let buf_mon = field_frame(&mut mon, &mut terminal);
     let glass = *mon.modal_glass().expect("glass recorded");
-    assert_eq!(glass.height, 20, "18 body rows + 2 borders = 20");
+    assert_eq!(glass.height, 20, "the cap: 21 budget rows + 2 borders");
     let bottom_mon: String = (0..buf_mon.area.width)
         .map(|x| buf_mon[(x, glass.y + glass.height - 1)].symbol())
         .collect();
     assert!(
-        bottom_mon.contains("esc close") && !bottom_mon.contains("↑/↓ scroll"),
-        "exact-fit monitor catalog omits scroll hint: {bottom_mon:?}"
+        bottom_mon.contains("↑/↓ scroll · esc close"),
+        "overflowing monitor catalog advertises scroll: {bottom_mon:?}"
     );
 
     // Monitor catalog on short 12-row screen: clamps to 12 and overflows.

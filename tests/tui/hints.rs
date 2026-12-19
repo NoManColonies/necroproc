@@ -85,7 +85,6 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
         &[
             "keybinds",
             "Categories",
-            "Table",
             "Quit application (leave daemon continue running)",
             "Previous tab",
             "Next tab",
@@ -103,14 +102,14 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
         "bottom catalog row starts below the 20-cell cap: {before_scroll:?}"
     );
     writer
-        .write_all(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B")
+        .write_all(b"\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B\x1b[B")
         .expect("scroll down to catalog tail");
     wait_tall(
         &captured,
-        &["Open preset selector for the selected process"],
+        &["Table", "Open preset selector for the selected process"],
     );
     writer
-        .write_all(b"\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A")
+        .write_all(b"\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A\x1b[A")
         .expect("scroll back up to catalog top");
     wait_tall(
         &captured,
@@ -118,14 +117,14 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
     );
     // Silent vim aliases `j`/`k` ride the same scroll seat.
     writer
-        .write_all(b"jjjjj")
+        .write_all(b"jjjjjjjj")
         .expect("scroll down with j to catalog tail");
     wait_tall(
         &captured,
         &["Open preset selector for the selected process"],
     );
     writer
-        .write_all(b"kkkkk")
+        .write_all(b"kkkkkkkk")
         .expect("scroll back up with k to catalog top");
     wait_tall(
         &captured,

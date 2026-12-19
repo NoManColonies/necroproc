@@ -46,22 +46,26 @@ fn the_page_washes_and_the_panel_recesses() {
     // trailing it).
     let buffer = terminal.backend().buffer();
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
-    assert_eq!(bg(0, 0), theme::BRAND, "the logo's block leads the strip");
+    assert_eq!(bg(0, 0), theme::brand(), "the logo's block leads the strip");
     assert_eq!(
         bg(12, 0),
-        theme::PAGE,
+        theme::page(),
         "the strip past the block rides the page"
     );
-    assert_eq!(bg(0, 1), theme::PAGE, "the horde rides the page");
-    assert_eq!(bg(0, 2), theme::PAGE, "the top rule rides the page");
-    assert_eq!(bg(0, 3), theme::PANEL, "the body's top-left recesses");
-    assert_eq!(bg(39, 9), theme::PANEL, "the body's bottom-right recesses");
-    assert_eq!(bg(0, 10), theme::PAGE, "the bottom rule rides the page");
-    assert_eq!(bg(0, 11), theme::PAGE, "the footer rides the page");
+    assert_eq!(bg(0, 1), theme::page(), "the horde rides the page");
+    assert_eq!(bg(0, 2), theme::page(), "the top rule rides the page");
+    assert_eq!(bg(0, 3), theme::panel(), "the body's top-left recesses");
+    assert_eq!(
+        bg(39, 9),
+        theme::panel(),
+        "the body's bottom-right recesses"
+    );
+    assert_eq!(bg(0, 10), theme::page(), "the bottom rule rides the page");
+    assert_eq!(bg(0, 11), theme::page(), "the footer rides the page");
     let corner = theme::version_block().width() as u16;
     assert_eq!(
         bg(40 - corner, 11),
-        theme::BRAND,
+        theme::brand(),
         "the version's block trails the footer"
     );
 }
@@ -99,18 +103,22 @@ fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
     let bg = |x: u16, y: u16| buffer[(x, y)].bg;
     assert_eq!(
         bg(95, 20),
-        theme::PANEL,
+        theme::panel(),
         "past the child's cols: the floor, not the wipe"
     );
     assert_eq!(
         bg(5, 27),
-        theme::PANEL,
+        theme::panel(),
         "past the child's rows: the floor, not the wipe"
     );
-    assert_eq!(bg(99, 27), theme::PANEL, "the body's far corner: the floor");
+    assert_eq!(
+        bg(99, 27),
+        theme::panel(),
+        "the body's far corner: the floor"
+    );
     assert_eq!(
         bg(5, 4),
-        theme::PANEL,
+        theme::panel(),
         "the child's own default rides the floor inside the viewport too"
     );
 }
@@ -219,8 +227,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("g category"),
-        "the dialog joins where the row holds it honestly: {row:?}"
+        row.contains("t theme"),
+        "the theme joins where the row holds it honestly: {row:?}"
     );
 }
 

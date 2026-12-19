@@ -207,7 +207,7 @@ pub(super) fn paint(
 ) {
     // THE WASH: the splash's backdrop field, as every frame speaks
     // it — the page's chrome rides fg-only spans over it.
-    buf.set_style(area, Style::new().bg(theme::PAGE));
+    buf.set_style(area, Style::new().bg(theme::page()));
     // ROW ONE: the title, whole width, one row.
     let title = page.title(area.width);
     Paragraph::new(title).render(

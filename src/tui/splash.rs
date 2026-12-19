@@ -23,8 +23,8 @@
 //! a pure function of the frame tick, so every boot plays the same
 //! tears — the tests pin them, and an E2E can wait for one. The
 //! WHOLE SCREEN behind
-//! it washes in [`theme::PAGE`], a dark purple-grey, the bare word a
-//! lit sculpture on a dark field, every inked cell BOLD. One row of
+//! it washes in [`theme::page()`], the active palette's wash, the
+//! bare word a lit sculpture on the field, every inked cell BOLD. One row of
 //! air below the word, centered, the boot line: the session's own
 //! throbber (the crate's rule — the face rolled once per walk, one
 //! pulse per [`throb::STEP`]) and the plain truth, `Making local
@@ -80,7 +80,6 @@ use crate::cli::throb;
 use crate::error::tui;
 
 use super::theme;
-use super::theme::PAGE;
 
 /// The logo's shapes — the user's sculpt, one ASCII token string per
 /// shape (`|` splits rows, spaces split cells, `.` an empty cell).
@@ -308,8 +307,8 @@ impl Filter {
         let own = cell_shade(x, y);
         match self {
             Self::Plain => own,
-            Self::Magenta => theme::tint_toward(own, theme::DESYNC_MAGENTA),
-            Self::Cyan => theme::tint_toward(own, theme::DESYNC_CYAN),
+            Self::Magenta => theme::tint_toward(own, theme::desync_magenta()),
+            Self::Cyan => theme::tint_toward(own, theme::desync_cyan()),
             Self::Negative => {
                 let word = Word::at(x);
                 // n = the ramp's length = the band's depth + 3 (the
@@ -534,7 +533,7 @@ impl Splash {
         // later layer keeps this background (none of them sets one:
         // the word's spans carry fg only), so the fill shows through
         // everywhere — the word a lit object on its dark field.
-        frame.render_widget(Block::default().style(Style::new().bg(PAGE)), area);
+        frame.render_widget(Block::default().style(Style::new().bg(theme::page())), area);
         let art = art_rect(area);
         // THE TEAR'S AIR: the word renders in a rect ONE CELL WIDER
         // each side (the lines carry the matching pad blanks), so a
@@ -699,7 +698,10 @@ where
     // THE FIRST PAINT — the bare wash, one draw, before any await.
     terminal
         .draw(|frame| {
-            frame.render_widget(Block::default().style(Style::new().bg(PAGE)), frame.area());
+            frame.render_widget(
+                Block::default().style(Style::new().bg(theme::page())),
+                frame.area(),
+            );
         })
         .context(tui::IoSnafu {
             action: "draw the bare wash",

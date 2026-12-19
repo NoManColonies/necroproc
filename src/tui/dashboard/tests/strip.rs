@@ -60,7 +60,7 @@ fn the_contested_monitor_strip_walks_its_warning() {
     assert_eq!(tail.to_string(), expected, "the head breath's chunk");
     assert_eq!(
         tail.style.fg,
-        Some(crate::tui::theme::WARN),
+        Some(crate::tui::theme::warn()),
         "the warning yellow — the log line's WARN severity voice"
     );
     assert!(

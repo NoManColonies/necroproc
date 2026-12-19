@@ -104,7 +104,7 @@ impl Kind {
 
     /// The glass itself: the clear, the bordered list, the yellow `>`
     /// cursor riding the gutter — the choosers' and the menu's shared
-    /// face — and the HOVERED row wrapped in its cyan pair ([`theme::WORKING`]):
+    /// face — and the HOVERED row wrapped in its cyan pair ([`theme::working()`]):
     /// the `<` rides the row's own line (one space of air, hugging
     /// the tail — nothing before it shifts), the `> ` patched into
     /// the two-cell gutter AFTER the render, where the highlight
@@ -132,7 +132,7 @@ impl Kind {
         // painted, the patch lays the dialog's own floor in.
         frame
             .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::PANEL));
+            .set_style(glass, Style::new().bg(theme::panel()));
         // The wrap's tail: the hovered row's line grows the one cyan
         // `<` — the rows' snapshot stays pure, the patch lives only
         // in this frame's paint.
@@ -142,7 +142,7 @@ impl Kind {
             .map(|(index, row)| {
                 if hover == Some(index) {
                     let mut spans = row.spans.clone();
-                    spans.push(Span::styled(" <", Style::new().fg(theme::WORKING)));
+                    spans.push(Span::styled(" <", Style::new().fg(theme::working())));
                     Line::from(spans)
                 } else {
                     row.clone()
@@ -219,7 +219,7 @@ impl Kind {
             // never collapses — the mark alone waits out of view).
             .highlight_spacing(ratatui::widgets::HighlightSpacing::Always)
             .highlight_symbol(Line::from(vec![
-                Span::styled(">", Style::new().fg(theme::CARET)),
+                Span::styled(">", Style::new().fg(theme::caret())),
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
@@ -239,7 +239,7 @@ impl Kind {
             let y = glass
                 .y
                 .saturating_add(1 + (hovered as u16).saturating_sub(state.offset() as u16));
-            let wrap = Style::new().fg(theme::WORKING);
+            let wrap = Style::new().fg(theme::working());
             let buffer = frame.buffer_mut();
             if let Some(cell) = buffer.cell_mut((glass.x.saturating_add(1), y)) {
                 cell.set_symbol(">").set_style(wrap);
@@ -302,7 +302,7 @@ impl Kind {
         // recess onto (the chooser above, the progress walk beside).
         frame
             .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::PANEL));
+            .set_style(glass, Style::new().bg(theme::panel()));
         let view = glass.height.saturating_sub(2) as usize;
         let body_width = glass.width.saturating_sub(2);
         let lines = diary.settle(body_width, view);
@@ -426,7 +426,7 @@ impl Kind {
         // recesses onto.
         frame
             .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::PANEL));
+            .set_style(glass, Style::new().bg(theme::panel()));
         let hint_hover = hint.hovered();
         let legs = glass::scroll_legs(overflowing);
         let corner = Line::from(crate::tui::hint::padded(&legs, hint_hover)).right_aligned();
@@ -463,7 +463,7 @@ impl Kind {
 
 /// The section separator: the header flanked by the dialog border's
 /// own rail — `── header ──`, one air each side — the whole word the
-/// theme's primary voice ([`theme::BRAND`] — the palette names no
+/// theme's primary voice ([`theme::brand()`] — the palette names no
 /// literal primary; the purple IS the brand). The word never
 /// measures and never fills: the caller indents it to the page's
 /// shared action column, the glass breathing whatever width remains.
@@ -471,7 +471,7 @@ impl Kind {
 pub(super) fn separator_line(header: &str, indent: usize) -> Line<'static> {
     Line::from(vec![
         Span::raw(" ".repeat(indent)),
-        Span::styled(format!("── {header} ──"), Style::new().fg(theme::BRAND)),
+        Span::styled(format!("── {header} ──"), Style::new().fg(theme::brand())),
     ])
 }
 
@@ -499,9 +499,9 @@ pub(super) fn composed_title(
     }
     spans.push(Span::raw(format!("{} · ", base.trim_end())));
     let color = if search.editing() {
-        theme::WARN
+        theme::warn()
     } else {
-        theme::CARET
+        theme::caret()
     };
     if search.editing() {
         // THE REAL CURSOR'S WINDOW: the query's visible slice under

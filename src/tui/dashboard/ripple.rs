@@ -231,7 +231,7 @@ impl Ripples {
                     let cell = &mut buf[(x, strip.y)];
                     let base = match cell.bg {
                         Color::Rgb(..) => cell.bg,
-                        _ => theme::PAGE,
+                        _ => theme::page(),
                     };
                     cell.set_bg(theme::mix(base, *tint, permille));
                     break;
@@ -283,19 +283,19 @@ fn frame_of(ripple: &Ripple, now: Instant) -> u32 {
 /// named two, the palette speaks five); the degraded run and the
 /// deps-failed hold the warning yellow, beside each other, as their
 /// own glyph and word do; the corpse the crashed red; the quiet and
-/// dying the comment grey ([`theme::DIM_TEXT`] — the list's "dim":
+/// dying the comment grey ([`theme::dim_text()`] — the list's "dim":
 /// the palette's dim is a modifier, and a backdrop needs a colour).
 pub(crate) fn tint(state: &State) -> Color {
     match state {
-        State::Alive => theme::ALIVE_BACKDROP,
+        State::Alive => theme::alive_backdrop(),
         State::Summoning
         | State::Rising
         | State::RetryingDeps
         | State::Restarting
-        | State::SwappingPreset(_) => theme::WORKING_BACKDROP,
-        State::Degraded(_) | State::DepsFailed => theme::DEGRADED_BACKDROP,
-        State::Crashed(_) => theme::CRASHED_BACKDROP,
-        State::Idle | State::Banished | State::Dying => theme::DIM_TEXT,
+        | State::SwappingPreset(_) => theme::working_backdrop(),
+        State::Degraded(_) | State::DepsFailed => theme::degraded_backdrop(),
+        State::Crashed(_) => theme::crashed_backdrop(),
+        State::Idle | State::Banished | State::Dying => theme::dim_text(),
     }
 }
 

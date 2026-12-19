@@ -136,5 +136,9 @@ fn the_flight_starts_at_rest_and_lands_whole() {
         !row.contains(" tree "),
         "the tree's title is gone — the dashboard slid out"
     );
-    assert_eq!(buffer[(0, 3)].bg, theme::PANEL, "the pane's floor recesses");
+    assert_eq!(
+        buffer[(0, 3)].bg,
+        theme::panel(),
+        "the pane's floor recesses"
+    );
 }

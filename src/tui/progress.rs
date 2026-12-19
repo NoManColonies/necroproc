@@ -222,7 +222,7 @@ impl Dialog {
         // painted, the patch lays the dialog's own floor in.
         frame
             .buffer_mut()
-            .set_style(glass, Style::new().bg(theme::PANEL));
+            .set_style(glass, Style::new().bg(theme::panel()));
         let window: Vec<Line<'static>> = self
             .rows
             .iter()
@@ -368,7 +368,7 @@ pub(super) fn rows(
 pub(super) fn pin_suffix(glyphs: &Glyphs) -> Span<'static> {
     Span::styled(
         format!(" {}", glyphs.pin.trim_end()),
-        Style::new().fg(theme::PIN),
+        Style::new().fg(theme::pin()),
     )
 }
 

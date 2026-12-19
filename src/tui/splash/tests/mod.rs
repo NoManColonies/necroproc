@@ -24,6 +24,7 @@ use snafu::IntoError;
 use tokio::time::Duration;
 
 use crate::cli::glyphs::Glyphs;
+use crate::tui::theme;
 
 use super::*;
 
@@ -114,7 +115,7 @@ impl Counting {
     }
 }
 
-/// The bare glass's whole truth: every cell a space in `bg(PAGE)`,
+/// The bare glass's whole truth: every cell a space in `bg(page())`,
 /// no fg, no modifier — the splash minus its word, subtitle and boot
 /// line, and minus nothing else.
 fn the_glass_is_the_bare_wash(screen: &ratatui::buffer::Buffer) {
@@ -124,7 +125,7 @@ fn the_glass_is_the_bare_wash(screen: &ratatui::buffer::Buffer) {
             assert_eq!(cell.symbol(), " ", "the wash is bare at ({x}, {y})");
             assert_eq!(
                 cell.style().bg,
-                Some(PAGE),
+                Some(theme::page()),
                 "the wash's backdrop at ({x}, {y})"
             );
             assert_eq!(
@@ -312,10 +313,10 @@ fn the_first_paint_is_the_bare_word() {
     }
     // The page wash under everything — bare corner, air, word
     // alike (the word's spans set fg only).
-    assert_eq!(screen[(0, 0)].style().bg, Some(PAGE));
-    assert_eq!(screen[(79, 23)].style().bg, Some(PAGE));
-    assert_eq!(screen[(12, 8)].style().bg, Some(PAGE));
-    assert_eq!(screen[(37, 12)].style().bg, Some(PAGE));
+    assert_eq!(screen[(0, 0)].style().bg, Some(theme::page()));
+    assert_eq!(screen[(79, 23)].style().bg, Some(theme::page()));
+    assert_eq!(screen[(12, 8)].style().bg, Some(theme::page()));
+    assert_eq!(screen[(37, 12)].style().bg, Some(theme::page()));
     // CELL-EXACT PINS on the skull's jaw (art row 4) and necro's
     // first row — hand-written literals, the grain's arithmetic
     // judged against constants:

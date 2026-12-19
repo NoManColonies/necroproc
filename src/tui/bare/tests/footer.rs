@@ -62,19 +62,19 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     }
     // THE LEGS: key white, action dim.
     assert_eq!(line.spans[3].content, "q");
-    assert_eq!(line.spans[3].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[3].style.fg, Some(crate::tui::theme::key()));
     assert_eq!(line.spans[4].content, " quit");
     assert!(line.spans[4].style.add_modifier.contains(Modifier::DIM));
     assert_eq!(line.spans[6].content, "↑/↓");
-    assert_eq!(line.spans[6].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[6].style.fg, Some(crate::tui::theme::key()));
     assert_eq!(line.spans[7].content, " scroll");
     assert!(line.spans[7].style.add_modifier.contains(Modifier::DIM));
     assert_eq!(line.spans[9].content, "R");
-    assert_eq!(line.spans[9].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[9].style.fg, Some(crate::tui::theme::key()));
     assert_eq!(line.spans[10].content, " revive");
     assert!(line.spans[10].style.add_modifier.contains(Modifier::DIM));
     assert_eq!(line.spans[12].content, "D");
-    assert_eq!(line.spans[12].style.fg, Some(crate::tui::theme::KEY));
+    assert_eq!(line.spans[12].style.fg, Some(crate::tui::theme::key()));
     assert_eq!(line.spans[13].content, " debug");
     assert!(line.spans[13].style.add_modifier.contains(Modifier::DIM));
 
