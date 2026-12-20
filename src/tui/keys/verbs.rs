@@ -127,16 +127,27 @@ pub(in crate::tui) fn dispatch_modal(
                 // changes); the ring carries the receipt (or the
                 // refusal — a cosmetic write never fails a window,
                 // and the offer stands until the file exists).
-                match std::fs::write(&path, &body) {
-                    Ok(()) => tracing::info!(
+                // THE EAR'S GUARD: the file may have appeared since
+                // the glass rose (a hand-made file the live ear
+                // already applied) — the snapshot never clobbers a
+                // file that stands.
+                if path.exists() {
+                    tracing::info!(
                         target: crate::tui::LOG_TARGET,
-                        "the settings migrate to {}",
-                        path.display()
-                    ),
-                    Err(error) => tracing::warn!(
-                        target: crate::tui::LOG_TARGET,
-                        "the settings' migration refuses: {error}"
-                    ),
+                        "the settings file already stands — the migration keeps its bytes"
+                    );
+                } else {
+                    match std::fs::write(&path, &body) {
+                        Ok(()) => tracing::info!(
+                            target: crate::tui::LOG_TARGET,
+                            "the settings migrate to {}",
+                            path.display()
+                        ),
+                        Err(error) => tracing::warn!(
+                            target: crate::tui::LOG_TARGET,
+                            "the settings' migration refuses: {error}"
+                        ),
+                    }
                 }
                 Flow::Continue
             }

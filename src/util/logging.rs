@@ -15,6 +15,7 @@ use std::io;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
+use parking_lot::RwLock;
 use tokio::sync::watch;
 use tracing::Level;
 use tracing_appender::non_blocking::WorkerGuard;
@@ -50,7 +51,17 @@ pub const DEFAULT_RING_CAPACITY: usize = 1000;
 /// of lines coalesces into a single wake.
 #[derive(Clone)]
 pub struct RingTee {
-    inner: Arc<Ring>,
+    seat: Arc<TeeInner>,
+}
+
+/// The tee's inner seat: the CURRENT ring behind a lock (the live
+/// re-seat swaps it whole under every clone — the tee is cloned into
+/// the logging page and the monitor's feeds, and all of them follow
+/// the swap) and the redraw wake, one channel for the tee's whole
+/// life (a re-seat keeps it: every live subscription survives).
+struct TeeInner {
+    ring: RwLock<Arc<Ring>>,
+    redraw: Arc<watch::Sender<u64>>,
 }
 
 struct Ring {
@@ -59,8 +70,9 @@ struct Ring {
     /// The deferred-render wake: bumped per completed line. The paired
     /// receiver is dropped at construction — the loop subscribes its
     /// own via [`RingTee::redraw`], and `send_modify` works with zero
-    /// receivers.
-    redraw: watch::Sender<u64>,
+    /// receivers. The sender rides an `Arc` shared with the tee: a
+    /// re-seat builds the new ring around the SAME channel.
+    redraw: Arc<watch::Sender<u64>>,
 }
 
 /// One captured log line: the formatted text as the pane shows it, plus
@@ -92,11 +104,14 @@ fn level_of(line: &str) -> Level {
 impl RingTee {
     /// A ring holding the `capacity` most recent lines.
     pub fn new(capacity: usize) -> Self {
-        let (redraw, _unused) = watch::channel(0);
+        let redraw = Arc::new(watch::channel(0).0);
         Self {
-            inner: Arc::new(Ring {
-                lines: Mutex::new(VecDeque::with_capacity(capacity.min(4096))),
-                capacity,
+            seat: Arc::new(TeeInner {
+                ring: RwLock::new(Arc::new(Ring::with_lines(
+                    Vec::new(),
+                    capacity,
+                    Arc::clone(&redraw),
+                ))),
                 redraw,
             }),
         }
@@ -106,26 +121,43 @@ impl RingTee {
     /// is the pane's whole read cost — bounded by the capacity, never by
     /// how long the TUI has run.
     pub fn lines(&self) -> Vec<LogLine> {
-        self.inner.lines.lock().iter().cloned().collect()
+        self.seat.ring.read().lines()
     }
 
     /// The ring's bound — how many lines it holds before eviction.
     pub fn capacity(&self) -> usize {
-        self.inner.capacity
+        self.seat.ring.read().capacity()
     }
 
     /// A fresh watcher for the redraw wake: the loop's select arm waits
     /// on it. A new watcher starts with the current state marked seen —
     /// only lines (or bumps) from now on wake it.
     pub(crate) fn redraw(&self) -> watch::Receiver<u64> {
-        self.inner.redraw.subscribe()
+        self.seat.redraw.subscribe()
     }
 
     /// The redraw wake for producers outside the ring — the monitor's
     /// parser feeds call this when new output bytes land in a parser.
     /// Bursts coalesce: the watcher resolves once per batch.
     pub(crate) fn bump(&self) {
-        self.inner.redraw.send_modify(|generation| *generation += 1);
+        self.seat.redraw.send_modify(|generation| *generation += 1);
+    }
+
+    /// THE LIVE RE-SEAT: the ring swaps whole under every clone — a
+    /// shrink keeps the newest `capacity` lines, a grow raises the
+    /// ceiling — and the redraw wake is the SAME channel, so every
+    /// live subscription survives the swap. The setting file's ear
+    /// calls this for a changed `ring_capacity`; the boot's readers
+    /// never do.
+    pub fn reseat(&self, capacity: usize) {
+        let mut seat = self.seat.ring.write();
+        let keep = seat.lines();
+        let skip = keep.len().saturating_sub(capacity);
+        *seat = Arc::new(Ring::with_lines(
+            keep.into_iter().skip(skip).collect(),
+            capacity,
+            Arc::clone(&self.seat.redraw),
+        ));
     }
 }
 
@@ -137,7 +169,7 @@ impl RingTee {
 /// newline still lands exactly one line. Public only because it names
 /// the [`MakeWriter`] association; construction stays inside the ring.
 pub struct RingWriter {
-    ring: Arc<Ring>,
+    seat: Arc<TeeInner>,
     buf: String,
 }
 
@@ -146,7 +178,7 @@ impl<'a> MakeWriter<'a> for RingTee {
 
     fn make_writer(&'a self) -> Self::Writer {
         RingWriter {
-            ring: Arc::clone(&self.inner),
+            seat: Arc::clone(&self.seat),
             buf: String::new(),
         }
     }
@@ -169,7 +201,30 @@ impl io::Write for RingWriter {
     }
 }
 
-impl RingWriter {
+impl Ring {
+    /// A ring seeded with `lines` (the re-seat's transplant — the
+    /// newest carried over), bounded at `capacity`, waking through the
+    /// tee's shared channel.
+    fn with_lines(lines: Vec<LogLine>, capacity: usize, redraw: Arc<watch::Sender<u64>>) -> Self {
+        let mut deque = VecDeque::with_capacity(capacity.min(4096));
+        deque.extend(lines);
+        Self {
+            lines: Mutex::new(deque),
+            capacity,
+            redraw,
+        }
+    }
+
+    /// Snapshot of the ring, oldest line first.
+    fn lines(&self) -> Vec<LogLine> {
+        self.lines.lock().iter().cloned().collect()
+    }
+
+    /// The ring's bound.
+    fn capacity(&self) -> usize {
+        self.capacity
+    }
+
     /// One formatted line into the ring, its severity parsed off the
     /// compact format, evicting the oldest past the capacity. The lock
     /// is a parking_lot mutex (no poisoning) and every event's
@@ -179,15 +234,24 @@ impl RingWriter {
             level: level_of(&line),
             text: line,
         };
-        let mut lines = self.ring.lines.lock();
+        let mut lines = self.lines.lock();
         lines.push_back(entry);
-        while lines.len() > self.ring.capacity {
+        while lines.len() > self.capacity {
             lines.pop_front();
         }
         drop(lines);
         // The line is in: wake the pane. (Unconditional while the
         // logging pane is always open; the future toggle gates it.)
-        self.ring.redraw.send_modify(|generation| *generation += 1);
+        self.redraw.send_modify(|generation| *generation += 1);
+    }
+}
+
+impl RingWriter {
+    /// One formatted line into the CURRENT ring: the read guard holds
+    /// across the push, so a concurrent re-seat waits for the line to
+    /// land — no line ever dies in a detached ring at the swap.
+    fn push(&self, line: String) {
+        self.seat.ring.read().push(line);
     }
 }
 
@@ -391,6 +455,63 @@ mod tests {
         let clone = tee.clone();
         assert_eq!(clone.lines(), tee.lines());
         assert_eq!(clone.capacity(), 10);
+    }
+
+    /// THE LIVE RE-SEAT: the ring swaps whole under every clone — a
+    /// shrink keeps the newest lines, a grow raises the ceiling, fresh
+    /// lines land in the NEW ring (seen through every clone), and the
+    /// redraw wake is the SAME channel (a pre-reseat subscriber still
+    /// wakes). The setting file's ear's stroke, pinned.
+    #[test]
+    fn a_reseat_swaps_the_ring_whole_and_every_clone_follows() {
+        let tee = RingTee::new(10);
+        let mut writer = tee.make_writer();
+        for i in 0..5 {
+            writer
+                .write_all(format!("line {i}\n").as_bytes())
+                .expect("the ring accepts bytes");
+        }
+        drop(writer);
+        let clone = tee.clone();
+
+        // THE SHRINK: the newest kept, the bound moved, the clone
+        // follows the swap.
+        tee.reseat(3);
+        assert_eq!(tee.capacity(), 3);
+        assert_eq!(clone.capacity(), 3, "the clone follows the swap");
+        let lines = tee.lines();
+        assert_eq!(lines.len(), 3, "the newest three kept: {lines:?}");
+        assert_eq!(lines[0].text, "line 2", "the oldest two fell");
+        assert_eq!(lines[2].text, "line 4", "the newest at the tail");
+        assert_eq!(clone.lines(), tee.lines());
+
+        // THE GROW: the ceiling raised, the kept lines stay.
+        tee.reseat(100);
+        assert_eq!(tee.capacity(), 100);
+        assert_eq!(tee.lines().len(), 3);
+
+        // THE WAKE SURVIVES: a subscriber taken before the swap, a
+        // fresh line landing in the NEW ring after it.
+        let redraw = tee.redraw();
+        let mut writer = tee.make_writer();
+        writer
+            .write_all(b"after the swap\n")
+            .expect("the ring accepts bytes");
+        drop(writer);
+        assert_eq!(
+            tee.lines().last().expect("the line").text,
+            "after the swap",
+            "the fresh line lands in the new ring"
+        );
+        assert_eq!(
+            clone.lines().last().expect("the line").text,
+            "after the swap",
+            "every clone sees the new ring"
+        );
+        assert!(
+            redraw.has_changed().expect("the watch never fails"),
+            "the re-seat kept the wake"
+        );
     }
 
     /// The deferred-render contract: a completed line wakes the watcher,

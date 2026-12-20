@@ -66,6 +66,7 @@
 //! invocation in `main` — verbs and the error prefix share the result.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 use anstyle::AnsiColor;
 use anstyle::Color;
@@ -386,10 +387,33 @@ pub fn resolve_theme(
     explicit_config: Option<&Path>,
     explicit_setting: Option<&Path>,
 ) -> &'static Glyphs {
+    // The flag's word is remembered for the live ear: the chain it
+    // outranks the file in is the same chain at every re-resolve, and
+    // the flag's argv is gone by then. One set wins (the resolution
+    // happens once per invocation).
+    let _ = FLAG.set(flag);
     let env =
         std::env::var_os("NECROPROC_GLYPHS").map(|value| value.to_string_lossy().into_owned());
     let config = read_config_theme(explicit_config, explicit_setting);
     pick(flag, env.as_deref(), config)
+}
+
+/// The boot's flag layer, remembered — the live ear's re-resolve runs
+/// the same chain and the flag outranks the file there too. Unset
+/// (the bare unit-test world's resolution never ran) reads `false`:
+/// no flag spoke, the file's layer wins.
+static FLAG: OnceLock<bool> = OnceLock::new();
+
+/// The live re-resolve — the setting file's ear: the chain re-run
+/// with the file's NEW layer beneath the remembered flag and the env's
+/// current word (the env is re-read, not remembered — a process env
+/// does not change under a running window, and one law beats two).
+/// An absent or unknown file value skips the layer, exactly as at
+/// boot.
+pub fn reresolve(config: Option<GlyphTheme>) -> &'static Glyphs {
+    let env =
+        std::env::var_os("NECROPROC_GLYPHS").map(|value| value.to_string_lossy().into_owned());
+    pick(*FLAG.get_or_init(|| false), env.as_deref(), config)
 }
 
 /// The config layer of [`resolve_theme`]: the setting file detected
@@ -462,6 +486,24 @@ mod tests {
         assert_eq!(parse_env_value("nerdfont"), None);
         assert_eq!(parse_env_value("emoji"), None);
         assert_eq!(parse_env_value(""), None);
+    }
+
+    /// THE LIVE RE-RESOLVE: the chain re-run hot — the file's layer
+    /// speaks beneath the remembered flag and the env (the bare
+    /// unit-test world: no flag spoke at boot, no env subscribed), an
+    /// unknown value skipping the layer whole.
+    #[test]
+    fn the_live_reresolve_runs_the_chain_hot() {
+        assert_eq!(
+            super::reresolve(Some(GlyphTheme::NerdFont)),
+            &Glyphs::NERD,
+            "the file's layer"
+        );
+        assert_eq!(
+            super::reresolve(None),
+            &Glyphs::ASCII,
+            "the absent layer falls to the default"
+        );
     }
 
     #[test]

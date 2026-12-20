@@ -1,7 +1,9 @@
 //! The ring-capacity knob: the flag > env > config layer chain that
-//! sizes the window's logging ring before anything else runs.
+//! sizes the window's logging ring before anything else runs — and
+//! re-sizes it live when the setting file's ear speaks.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 use crate::util::logging::DEFAULT_RING_CAPACITY;
 
@@ -23,10 +25,33 @@ pub fn resolve_capacity(
     explicit_config: Option<&Path>,
     explicit_setting: Option<&Path>,
 ) -> usize {
+    // The flag's word is remembered for the live ear: the chain it
+    // outranks the file in is the same chain at every re-resolve, and
+    // the flag's argv is gone by then. One set wins (the resolution
+    // happens once per invocation).
+    let _ = FLAG.set(flag);
     let env = std::env::var_os("NECROPROC_RING_CAPACITY")
         .map(|value| value.to_string_lossy().into_owned());
     let config = read_config_capacity(explicit_config, explicit_setting);
     pick(flag, env.as_deref(), config)
+}
+
+/// The boot's flag layer, remembered — the live ear's re-resolve runs
+/// the same chain and the flag outranks the file there too. Unset
+/// (the bare unit-test world's resolution never ran) reads `None`:
+/// no flag spoke, the file's layer wins.
+static FLAG: OnceLock<Option<usize>> = OnceLock::new();
+
+/// The live re-resolve — the setting file's ear: the chain re-run
+/// with the file's NEW layer beneath the remembered flag and the
+/// env's current word (the env is re-read, not remembered — a
+/// process env does not change under a running window, and one law
+/// beats two). The one validity rule covers the hot layer too: an
+/// out-of-range or absent file value skips the layer.
+pub fn reresolve(config: Option<usize>) -> usize {
+    let env = std::env::var_os("NECROPROC_RING_CAPACITY")
+        .map(|value| value.to_string_lossy().into_owned());
+    pick(*FLAG.get_or_init(|| None), env.as_deref(), config)
 }
 
 /// The pure chain the layers feed — the env string parses here so the
@@ -102,5 +127,29 @@ mod tests {
         );
         assert_eq!(parse_capacity("forty-two"), None);
         assert_eq!(parse_capacity("-1"), None, "usize rejects the sign");
+    }
+
+    /// THE LIVE RE-RESOLVE: the chain re-run hot — the file's layer
+    /// speaks beneath the remembered flag and the env (the bare
+    /// unit-test world: no flag spoke at boot, no env subscribed), the
+    /// one validity rule covers the hot layer too.
+    #[test]
+    fn the_live_reresolve_runs_the_chain_hot() {
+        assert_eq!(super::reresolve(Some(4321)), 4321, "the file's layer");
+        assert_eq!(
+            super::reresolve(None),
+            DEFAULT_RING_CAPACITY,
+            "the absent layer falls to the default"
+        );
+        assert_eq!(
+            super::reresolve(Some(0)),
+            DEFAULT_RING_CAPACITY,
+            "the hot layer obeys the validity rule"
+        );
+        assert_eq!(
+            super::reresolve(Some(2_000_000)),
+            DEFAULT_RING_CAPACITY,
+            "the ceiling holds hot too"
+        );
     }
 }

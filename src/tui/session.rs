@@ -207,7 +207,9 @@ pub(super) struct Session {
     // reads it through the role accessors); the session holds the
     // RESOLUTION's inputs — pick > snapshot > default, per mode —
     // and re-installs at every mover: the dialog's Enter, the mode
-    // flip (the corner's click, `0`). Nothing here persists; the
+    // flip (the corner's click, `0`), the setting file's live ear
+    // (its stroke swaps the inputs whole and clears the picks — the
+    // file is the truth at that instant). Nothing here persists; the
     // next boot reads the config fresh.
     pub(super) theme_mode: crate::tui::theme::Mode,
     pub(super) theme_snapshot: crate::tui::theme::Snapshot,
@@ -258,6 +260,23 @@ impl Session {
             self.theme_pick[mode.index()],
             self.theme_snapshot[mode.index()],
         ));
+    }
+
+    /// THE FILE'S STROKE: the setting file's settled edit — the
+    /// resolution's inputs swap whole to the file's truth (the
+    /// snapshot re-read, the session's picks cleared: the file
+    /// overrides the session's flips at that instant), the mode
+    /// re-resolved through the chain, the palette re-installed.
+    /// Session-only — the daemon never hears the file.
+    pub(super) fn apply_file_theme(
+        &mut self,
+        snapshot: crate::tui::theme::Snapshot,
+        mode: crate::tui::theme::Mode,
+    ) {
+        self.theme_snapshot = snapshot;
+        self.theme_pick = [None, None];
+        self.theme_mode = mode;
+        self.install_theme();
     }
 
     /// The note's fade re-arm: the ONE re-derivation of the stored
@@ -490,6 +509,56 @@ mod tests {
             theme::Palette::DRACULA,
             "the flipped-to mode serves its pick"
         );
+    }
+
+    /// THE FILE'S STROKE, the session-level law: the setting file's
+    /// settled edit swaps the resolution's inputs WHOLE — the snapshot
+    /// re-read from the file's truth, the session's own picks CLEARED
+    /// (the file overrides the session's flips at that instant), the
+    /// mode re-resolved, the active palette re-installed to match.
+    #[test]
+    fn the_file_s_stroke_swaps_the_inputs_whole_and_clears_the_picks() {
+        use crate::tui::theme;
+
+        theme::set_active(theme::Palette::DRACULA);
+        let mut session = a_session();
+        // A session pick stands (the dialog's commit) — the stroke
+        // must sweep it.
+        session.commit_theme(theme::Mode::Dark, "gruvbox-dark");
+        assert_eq!(session.theme_name(), "gruvbox-dark");
+
+        // THE STROKE: the file's snapshot carries a light-mode name,
+        // the file's mode is light.
+        let ui = crate::config::Ui {
+            theme: Some(crate::config::UiTheme {
+                default: Some(crate::config::DefaultMode::Light),
+                light: Some("solarized-light".to_owned()),
+                dark: None,
+            }),
+            ..Default::default()
+        };
+        let (snapshot, source) = theme::snapshot_of(&ui);
+        let mode = theme::mode_of(source);
+        session.apply_file_theme(snapshot, mode);
+
+        assert_eq!(session.theme_mode, theme::Mode::Light, "the file's mode");
+        assert_eq!(
+            session.theme_pick,
+            [None, None],
+            "the picks cleared — the file is the truth at that instant"
+        );
+        assert_eq!(
+            session.theme_snapshot[theme::Mode::Light.index()],
+            Some("solarized-light"),
+            "the file's snapshot rides"
+        );
+        assert_eq!(session.theme_name(), "solarized-light");
+        assert_eq!(
+            theme::active(),
+            theme::Palette::SOLARIZED_LIGHT,
+            "the palette re-installed to the file's resolution"
+        );
+        theme::set_active(theme::Palette::DRACULA);
     }
 
     fn prose() -> String {

@@ -11,13 +11,16 @@
 //!
 //! THE RUNTIME TABLE: the roles are no longer compile-time consts —
 //! one [`Palette`] of named roles is the ACTIVE palette behind the
-//! same role names, resolved ONCE at boot from the config's
-//! `ui.theme` snapshot (a cosmetic preference never fails a boot:
-//! an absent section, an unreadable file, or a name off the roster
-//! all read the mode's default). The session is the palette's only
-//! mover after boot — the theme dialog's Enter commits one for the
-//! session, the mode flip (the corner's click, `0`) re-resolves the
-//! other mode, and nothing anywhere persists. The hover's preview is
+//! same role names, resolved at boot from the client's layered theme
+//! read (a cosmetic preference never fails a boot: an absent section,
+//! an unreadable file, or a name off the roster all read the mode's
+//! default). The session's palette movers after boot: the theme
+//! dialog's Enter commits one for the session, the mode flip (the
+//! corner's click, `0`) re-resolves the other mode, and the setting
+//! file's live ear re-resolves the whole read on a settled edit (a
+//! yaml config apply re-themes nothing — the file is the one
+//! mid-session voice from disk). Nothing anywhere persists. The
+//! hover's preview is
 //! a BREATH: [`Swap`] points the active palette elsewhere for one
 //! frame's paint and restores it at the drop — the session's own
 //! choice never moved, so Esc's rollback is the close itself.
@@ -293,9 +296,12 @@ pub(crate) fn resolve(
     palette_of(mode, resolve_name(mode, pick, snapshot))
 }
 
-/// The boot snapshot's seat: installed once at boot, read by every
+/// The boot snapshot's seat: installed at boot, read by every
 /// session this process opens (the version dialog's in-app restart
 /// re-raises the world on the same boot's truth — the session law).
+/// Mid-session the SESSION holds the live copy (`Session::theme_snapshot`)
+/// — the setting file's ear re-reads it there, the boot's own truth
+/// stays.
 static SNAPSHOT: OnceLock<Snapshot> = OnceLock::new();
 
 /// The boot snapshot, as installed.
@@ -376,8 +382,19 @@ fn read_boot(
     explicit_setting: Option<&Path>,
 ) -> (Snapshot, Option<crate::config::DefaultMode>) {
     let setting = crate::config::setting::resolve(explicit_setting, explicit_config);
-    let read = crate::config::client::read_client_theme(&setting, explicit_config);
-    let map = |name: Option<String>, mode: Mode| {
+    crate::config::client::read_client_theme(&setting, explicit_config)
+        .map(|theme| snapshot_of_theme(&theme))
+        .unwrap_or(([None, None], None))
+}
+
+/// The theme read against the roster — the boot's read and the live
+/// ear's ONE shared law: each name matched to its mode's roster (an
+/// unknown name is the layer absent, the mode's default serves), the
+/// source leaf riding beside. Pure over the parsed section.
+pub(crate) fn snapshot_of_theme(
+    theme: &crate::config::UiTheme,
+) -> (Snapshot, Option<crate::config::DefaultMode>) {
+    let map = |name: Option<&String>, mode: Mode| {
         name.and_then(|spoken| {
             roster(mode)
                 .iter()
@@ -385,13 +402,35 @@ fn read_boot(
                 .map(|(known, _)| *known)
         })
     };
-    match read {
-        Some(theme) => (
-            [map(theme.light, Mode::Light), map(theme.dark, Mode::Dark)],
-            theme.default,
-        ),
-        None => ([None, None], None),
-    }
+    (
+        [
+            map(theme.light.as_ref(), Mode::Light),
+            map(theme.dark.as_ref(), Mode::Dark),
+        ],
+        theme.default,
+    )
+}
+
+/// The ui document's theme read — the setting file's whole document
+/// mapped through [`snapshot_of_theme`] (the ear's stroke carries the
+/// file's truth; a document with no theme section reads the layer
+/// absent).
+pub(crate) fn snapshot_of(
+    ui: &crate::config::Ui,
+) -> (Snapshot, Option<crate::config::DefaultMode>) {
+    ui.theme
+        .as_ref()
+        .map(snapshot_of_theme)
+        .unwrap_or(([None, None], None))
+}
+
+/// The mode the chain names NOW — the boot's resolve and the live
+/// ear's re-resolve through the same door: the env first, then the
+/// read's source leaf, `system` asking the machine's appearance once
+/// (the boot's own ask, repeated — the setting file's events are the
+/// once-at-boot law's named exception).
+pub(crate) fn mode_of(source: Option<crate::config::DefaultMode>) -> Mode {
+    resolve_mode(env_source().or(source), appearance())
 }
 
 /// THE BOOT INSTALL: resolve the boot's mode through the source

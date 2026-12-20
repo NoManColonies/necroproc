@@ -397,6 +397,13 @@ which a per-chunk cost reads as a per-byte one.
 
 ## Debugging idioms
 
+- The client's settings file is LIVE under the TUI: edit
+  `necroproc-setting.toml` and the session follows — the theme, the
+  glyphs and the ring capacity apply as the edit settles, no dialog,
+  no restart. An unparsable edit speaks the footer's note and keeps
+  the face; fix the file and the fix applies. The daemon never hears
+  the file — a settings edit lands no pending change and no `a`/`d`
+  gate.
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
   client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
   `G` home to the live tail, the wheel riding too — the frozen pane's `z`

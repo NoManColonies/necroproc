@@ -7,6 +7,7 @@
 //! around painting, and the dispatch delegation — the keybinding
 //! table lives in [`super::keys`], the state in [`super::session`].
 
+use std::path::Path;
 use std::pin::Pin;
 
 use crossterm::event::EnableMouseCapture;
@@ -82,6 +83,7 @@ pub(super) async fn window(
     aimed: bool,
     strip_note_rx: tokio::sync::watch::Receiver<Option<crate::entity::ProcessName>>,
     migration: Option<super::modal::Kind>,
+    setting: &Path,
     herdr: &mut super::herdr::Reporter,
 ) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
@@ -157,6 +159,15 @@ pub(super) async fn window(
         state.rearm_note();
         state.config_gate = true;
     }
+
+    // THE SETTINGS EAR: the file's live watch armed for the window's
+    // life — settled edits apply per field with no confirmation, a
+    // broken edit speaks the footer note and keeps the face. The
+    // channel's close (a watcher that could not start) retires the
+    // arm: watching is robustness, not liveness.
+    let (settings_tx, mut settings_rx) = tokio::sync::mpsc::unbounded_channel();
+    super::setting_watch::spawn(setting.to_path_buf(), settings_tx);
+    let mut settings_live = true;
 
     // The first frame rides the setup: a quiet world — an empty
     // catalog, an idle daemon — has no wake coming to paint it.
@@ -792,6 +803,26 @@ pub(super) async fn window(
                         tracing::warn!(target: LOG_TARGET, "stream to /sse/events ended — the daemon shut down");
                         lifecycle = Box::pin(tokio_stream::pending());
                     }
+                }
+            }
+            // THE SETTINGS EAR: a stroke from the file's watch — an
+            // apply lands per field (no confirmation, no pending, no
+            // gate: the file is the truth the moment it changes), a
+            // failure or a removal speaks the footer note and keeps
+            // the face. The channel's close retires the arm — a
+            // watcher that cannot start is a warn, never a spin.
+            stroke = settings_rx.recv(), if settings_live => {
+                match stroke {
+                    Some(stroke) => {
+                        super::setting_watch::apply(
+                            stroke,
+                            setting,
+                            &mut state,
+                            &mut monitor,
+                            tee,
+                        );
+                    }
+                    None => settings_live = false,
                 }
             }
             // THE OPERATIONS FEED: the registry's membership moving —

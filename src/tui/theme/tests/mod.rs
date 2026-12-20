@@ -624,3 +624,49 @@ fn the_source_chain_names_the_boot_mode() {
     assert_eq!(resolve_mode(None, light), Mode::Dark);
     assert_eq!(resolve_mode(None, none), Mode::Dark);
 }
+
+/// THE FILE'S READ AGAINST THE ROSTER: the ui document maps through
+/// the ONE law the boot and the live ear share — known names kept as
+/// the roster's own, unknown and absent dropped (the mode's default
+/// serves), a document with no theme section reading the layer
+/// absent whole. Pure over the parsed structs: no file, no env.
+#[test]
+fn the_ui_document_maps_through_the_shared_snapshot_law() {
+    use super::snapshot_of;
+    use crate::config::DefaultMode;
+    use crate::config::Ui;
+    use crate::config::UiTheme;
+
+    // No theme section: the layer absent whole.
+    let bare = Ui::default();
+    assert_eq!(snapshot_of(&bare), ([None, None], None));
+
+    // The names and the source leaf ride one law.
+    let named = Ui {
+        theme: Some(UiTheme {
+            default: Some(DefaultMode::Dark),
+            light: Some("gruvbox-light".to_owned()),
+            dark: Some("nonsense".to_owned()),
+        }),
+        ..Ui::default()
+    };
+    assert_eq!(
+        snapshot_of(&named),
+        ([Some("gruvbox-light"), None], Some(DefaultMode::Dark)),
+        "the known name kept, the unknown dropped, the source kept"
+    );
+}
+
+/// THE LIVE RE-RESOLVE'S DOOR: the mode the chain names NOW — the
+/// same resolve the boot speaks, the env still first. The pinned
+/// leaves speak themselves (the machine's ask is the boot's own
+/// edge, never the pins' — `system` delegates to the source chain,
+/// whose table the test above holds).
+#[test]
+fn the_mode_of_door_names_the_pinned_leaves() {
+    use super::mode_of;
+    use crate::config::DefaultMode;
+    assert_eq!(mode_of(Some(DefaultMode::Light)), Mode::Light);
+    assert_eq!(mode_of(Some(DefaultMode::Dark)), Mode::Dark);
+    assert_eq!(mode_of(None), Mode::Dark, "the unpinned chain's bare law");
+}

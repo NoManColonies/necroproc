@@ -356,6 +356,7 @@ mod tests {
     use super::is_rename_of;
     use super::run_watch;
     use super::touches_config;
+    use super::touches_server_file;
     use crate::config::reload::PendingState;
     use crate::wire::LifecycleEvent;
 
@@ -751,5 +752,77 @@ mod tests {
 
         // CLEANUP: the cell cleared.
         crate::config::install_server_layer(None);
+    }
+
+    /// THE EXEMPTION (148): the client's setting file is a sibling the
+    /// daemon never reads — a settled edit on it (the file's own event
+    /// or a rename-over's arrival in the watched parent) is neither a
+    /// composed member nor a server env file: NO pending lands, NO
+    /// announcement speaks. The daemon keeps its blindness even
+    /// though the watched parent directory hears every event.
+    #[tokio::test]
+    async fn a_setting_file_edit_lands_no_pending() {
+        let (ledger, _path, grimoire) = ledger_with(GOOD);
+        let dir = ledger
+            .path()
+            .parent()
+            .expect("the fixture dir")
+            .to_path_buf();
+        let setting = dir.join(crate::config::setting::FILE_NAME);
+        std::fs::write(&setting, "ring_capacity = 5\n").expect("write the sibling");
+
+        // THE FILTER'S LAW first: the setting file's own event and
+        // the rename-over's new path never speak a composed member.
+        let batch = |p: &PathBuf| {
+            vec![DebouncedEvent {
+                event: notify_debouncer_full::notify::Event::new(
+                    notify_debouncer_full::notify::EventKind::Other,
+                )
+                .add_path(p.clone()),
+                time: std::time::Instant::now(),
+            }]
+        };
+        assert!(
+            !touches_config(&batch(&setting), ledger.path(), &ledger.composed_files()),
+            "the setting file is not a member"
+        );
+        assert!(
+            !touches_server_file(&batch(&setting)),
+            "the setting file is not a server env file either"
+        );
+
+        // AND THE LOOP AGREES: the event feeds the watch, the
+        // announcement channel stays silent, the ledger stays empty.
+        let (events, _) = broadcast::channel(16);
+        let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
+        let mut debouncer = idle_debouncer();
+        let watched = BTreeSet::new();
+        let (task_ledger, task_grimoire, task_events) =
+            (Arc::clone(&ledger), grimoire, events.clone());
+        tokio::spawn(async move {
+            run_watch(
+                batch_rx,
+                task_ledger,
+                task_grimoire,
+                task_events,
+                &mut debouncer,
+                watched,
+            )
+            .await;
+        });
+        let mut watcher = events.subscribe();
+        batch_tx
+            .send(Ok(batch(&setting)))
+            .expect("the sibling's event feeds the loop");
+        let quiet = tokio::time::timeout(Duration::from_millis(400), watcher.recv()).await;
+        assert!(
+            quiet.is_err(),
+            "a setting-file edit announces nothing: {quiet:?}"
+        );
+        assert_eq!(
+            ledger.state(),
+            crate::config::reload::PendingState::None,
+            "no pending lands — the daemon never hears the file"
+        );
     }
 }

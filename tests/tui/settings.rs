@@ -3,7 +3,12 @@
 //! transplant beside the config, the yaml byte-identical), the
 //! denial's return on the next boot, and the detection law painted —
 //! the file present owns the face, the stale yaml `ui` moving
-//! nothing.
+//! nothing. Beside the boot's law, the file's LIVE EAR: a settled
+//! edit applies the face with no dialog, a broken edit speaks the
+//! footer note and keeps the face (the fixing edit applies), a
+//! removal speaks the note (a fresh file applies), and the daemon
+//! never hears the file — a settled setting-file edit lands no
+//! pending, the daemon's gate never closes.
 
 use std::io::Write as _;
 use std::path::Path;
@@ -191,6 +196,193 @@ fn the_setting_file_present_wears_the_face_and_ignores_the_stale_yaml_ui() {
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_page(&mut writer, &captured);
     wait_until(&captured, &["logging (capacity 4321)"]);
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE LIVE EAR: a settled edit on the file applies the face with NO
+/// dialog and NO gate — the mode re-resolves (the icon flips), the
+/// session's keys keep answering, and the ring carries the receipt.
+#[test]
+fn a_settled_edit_applies_the_face_live_without_a_dialog() {
+    let dir = temp_dir("settings-hot-apply");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+    // The file at boot: dark (the boot's own default spelled, the
+    // file owning the face from the first paint).
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"dark\"\n",
+    )
+    .expect("write the setting file");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_until(&captured, &["☾"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE SETTLED EDIT: the file flips its default — the ear hears,
+    // the mode re-resolves, the icon follows. No dialog anywhere, no
+    // gate: the keys keep answering.
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"light\"\n",
+    )
+    .expect("edit the setting file");
+    wait_until(&captured, &["☀"]);
+    let seen = screen_text(&captured);
+    assert!(
+        !seen.contains("migrate settings"),
+        "no dialog on an apply: {seen:?}"
+    );
+
+    // THE KEYS ANSWER (the gate never closed) and THE RING CARRIES
+    // THE RECEIPT: the log page opens, the ear's line spoken there.
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["the settings file settled"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE BROKEN EDIT: an unparsable file speaks the footer note (the
+/// parse error's prose, the file named) and the session keeps its
+/// face — then the FIXING edit applies when it settles.
+#[test]
+fn a_broken_edit_speaks_the_note_keeps_the_face_and_the_fix_applies() {
+    let dir = temp_dir("settings-hot-broken");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"light\"\n",
+    )
+    .expect("write the setting file");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_until(&captured, &["☀"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE BROKEN EDIT: the note speaks at the footer, the face keeps
+    // (the sun still rules — nothing applied).
+    std::fs::write(dir.join("necroproc-setting.toml"), "ring_capacity = ")
+        .expect("write the broken edit");
+    wait_until(&captured, &["reads no settings"]);
+    let seen = screen_text(&captured);
+    assert!(seen.contains("☀"), "the face keeps: {seen:?}");
+
+    // THE FIX: the file speaks again — the mode re-resolves, the
+    // moon rises.
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"dark\"\n",
+    )
+    .expect("write the fixing edit");
+    wait_until(&captured, &["☾"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE REMOVAL: the file's vanishing speaks the note and the session
+/// keeps its face — and a FRESH file appearing applies (the
+/// appearance is the same stroke as an edit).
+#[test]
+fn a_removed_file_speaks_the_note_and_a_fresh_file_applies() {
+    let dir = temp_dir("settings-hot-removed");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"light\"\n",
+    )
+    .expect("write the setting file");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_until(&captured, &["☀"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE REMOVAL: the note speaks, the face keeps.
+    std::fs::remove_file(dir.join("necroproc-setting.toml")).expect("remove the file");
+    wait_until(&captured, &["is gone"]);
+    let seen = screen_text(&captured);
+    assert!(seen.contains("☀"), "the face keeps: {seen:?}");
+
+    // THE RETURN: a fresh file applies — the ear never retired.
+    std::fs::write(
+        dir.join("necroproc-setting.toml"),
+        "[theme]\ndefault = \"dark\"\n",
+    )
+    .expect("recreate the setting file");
+    wait_until(&captured, &["☾"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE DAEMON'S BLINDNESS, painted: a settled edit on the setting
+/// file re-seats the ring (the page's rule re-cut) and the ring
+/// carries the receipt — while the DAEMON's pending never moves: no
+/// gate prose anywhere, the keys answering throughout.
+#[test]
+fn the_daemon_never_hears_a_setting_file_edit() {
+    let dir = temp_dir("settings-hot-daemon");
+    // The yaml carries the section (the daemon's watch hears the
+    // parent directory's every event) and the file stands beside it —
+    // the detection law: the file owns, no prompt anywhere.
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "ui:\n  ring_capacity: 999\n");
+    std::fs::write(dir.join("necroproc-setting.toml"), "ring_capacity = 777\n")
+        .expect("write the setting file");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
+    let seen = screen_text(&captured);
+    assert!(
+        !seen.contains("migrate settings"),
+        "the file present — no prompt: {seen:?}"
+    );
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE SETTLED EDIT: the ceiling moves under the live page.
+    std::fs::write(dir.join("necroproc-setting.toml"), "ring_capacity = 778\n")
+        .expect("edit the setting file");
+
+    // THE KEYS ANSWER (the daemon's gate never closed — the log page
+    // opens), THE RE-SEAT PAINTED (the rule re-cut), THE RING
+    // carries the receipt — and the DAEMON's pending prose never
+    // spoke anywhere in the capture.
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["logging (capacity 778)"]);
+    wait_until(&captured, &["the settings file settled"]);
+    let seen = screen_text(&captured);
+    assert!(
+        !seen.contains("apply · d discard"),
+        "the daemon never hears the file: {seen:?}"
+    );
+
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread.join().expect("join the capture");

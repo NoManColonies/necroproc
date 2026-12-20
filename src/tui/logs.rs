@@ -119,6 +119,15 @@ impl LogPage {
         }
     }
 
+    /// The ring's re-seat, reflected: the ceiling moved under the
+    /// page — the title re-speaks the capacity (the operator's one
+    /// number for how deep the scrollback can climb). The scroll seat
+    /// self-heals at the next settle (the offset clamps over the
+    /// visible rows).
+    pub(super) fn reseat(&mut self) {
+        self.title = format!("logging (capacity {})", self.tee.capacity());
+    }
+
     /// The seat's rows above the live edge — the tests' read (the
     /// fields stay page-internal).
     #[cfg(test)]

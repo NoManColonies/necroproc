@@ -50,8 +50,25 @@ util · entity → error → config + schema + wire → supervisor → server �
   legacy read. The migration prompt: a boot whose yaml carries the
   section while the file is absent asks after the first paint —
   confirming writes the file (the yaml keeps its dead weight, byte
-  for byte) and the offer stands until the file exists. The daemon
-  never reads the file, never validates it, never knows its name.
+  for byte) and the offer stands until the file exists — and the
+  file's own ear answers a hand-made file the same way: the prompt
+  retires the moment the file exists. The file is LIVE under the
+  TUI (`tui/setting_watch.rs`): the resolved setting path watched
+  for the window's life, every settled edit re-read from disk and
+  applied per field with no confirmation and no pending — the theme
+  through the palette's machinery (the mode re-resolved through the
+  source chain, the session's picks cleared: the file is the truth
+  the moment it changes), the glyphs and the ring capacity through
+  their chains (the remembered flag and the env above them), the
+  intro skip a boot-only knob; an unparsable file speaks the
+  footer's note and the session keeps its last-good face (the ear
+  stays alive — the fixing edit applies when it settles), a removal
+  the same note. The CLI verbs watch nothing — each invocation
+  reads fresh. The daemon never reads the file, never validates it,
+  never knows its name — and never HEARS it either: its watch-set is
+  the composed config members and the server layer's env files, and
+  a sibling with a different name is neither (a settled
+  setting-file edit lands no daemon pending).
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so
   server and rpc never import each other.
@@ -117,6 +134,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   the daemon watches its resolved config path; every settled edit lands
   as THE pending config (last one wins; a broken file is a pending
   ERROR, verbatim) and announces `ConfigChanged` on the lifecycle hub.
+  THE TWO WATCHES, named apart: the daemon's is pending-then-apply
+  (a settled edit waits for the acknowledge), and it never gains the
+  client's setting file — the TUI's own watch over that file
+  (`tui/setting_watch.rs`, beside the config module's prose) is the
+  auto-apply ear, no confirmation, no daemon involvement.
   The boot also raises the stats sampler beside the server (one
   task, boot to shutdown).
   The per-process watchables live in `supervisor/file_watch.rs`:
@@ -245,8 +267,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   interface speaks: consumers name ROLES (the page wash, the panel
   floor, the alive green) and the module alone decides what each
   looks like, so a re-theme revises one file — the roles live on a
-  RUNTIME palette behind the same names, one active table resolved
-  ONCE at boot from the client's layered theme read (the setting
+  RUNTIME palette behind the same names, resolved at boot from the
+  client's layered theme read (the setting
   file detected owns it, the yaml's `ui.theme` the legacy read
   beneath; the boot's
   mode resolved through the source chain — the
@@ -265,16 +287,22 @@ util · entity → error → config + schema + wire → supervisor → server �
   theme completing the pairing); an absent section or a name off
   the roster
   reads the mode's default — a cosmetic preference never fails a
-  boot, no hot-reload, a config apply mid-session re-themes
-  nothing and a mid-session appearance flip moves less) — the session's only palette movers are the theme
+  boot; a yaml config apply mid-session re-themes nothing, but the
+  setting file's live ear re-resolves the whole read on a settled
+  edit (the file the one mid-session voice from disk; the mode's
+  chain re-run, `system` re-asking the machine) — the session's
+  palette movers are the theme
   dialog (`t`: the current mode's roster, the page behind the
   glass previewing the caret's row in the hovered palette — one
   frame's breath, restored at the drop; Enter keeps one for the
-  session, never the config; Esc unhappens it) and the mode flip
+  session, never the config; Esc unhappens it), the mode flip
   (the strip's corner glyph — the sun while light, the moon while
   dark — its click and the `0` key the same toggle; the other
   mode's theme re-resolves from the boot snapshot or its default,
-  the session's own picks remembered per mode) — the brand voice a
+  the session's own picks remembered per mode), and the file's
+  stroke (the snapshot swapped whole, the session's picks cleared —
+  the file overrides the session's flips at that instant) — the
+  brand voice a
   named role beside the ramp it steps from, the corner blocks'
   inversion its one helper — the whole page
   washing in the active palette's backdrop, the sections (the output pane,
@@ -308,7 +336,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   changing (same name, unknown name, the boot aim, the menu's
   arrival) goes instant,
   `window.rs` the render loop (the GLOBAL arms — input, lifecycle,
-  note, control verbs — ONE driver arm for the active screen — the
+  note, control verbs, the setting file's ear (its strokes: an
+  apply lands per field with no dialog, a failure or a removal
+  speaks the footer note and keeps the face) — ONE driver arm for the active screen — the
   goodbye page forcing the dashboard's arms while it stands — and
   the pager's slide tick (the flight's frame beat; the completion
   lands the ARRIVAL — the incoming driver re-syncs from the current

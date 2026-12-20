@@ -84,6 +84,7 @@ mod pager;
 mod progress;
 mod search;
 mod session;
+mod setting_watch;
 mod shutdown;
 mod splash;
 mod term;
@@ -351,7 +352,9 @@ pub(crate) async fn hold_resize_seat(
 /// the offer's law consulted at the resolved setting path, the
 /// values rendered once — the glass carries the exact bytes (the
 /// snapshot law), the confirm's write a plain file put and nothing
-/// else.
+/// else. The EAR'S GUARD rides the dispatch: the file may have
+/// appeared since the glass rose (a hand-made file the live ear
+/// already applied) — the snapshot never clobbers a file that stands.
 fn migration_glass(
     explicit_setting: Option<&Path>,
     explicit_config: Option<&Path>,
@@ -387,9 +390,9 @@ pub async fn run(
     // appearance asked once for `system`, dark the fallback) into
     // the active palette. The splash is the palette's first reader;
     // the session's movers (the dialog's Enter, the flip) take it
-    // from here. NO HOT-RELOAD: a config apply mid-session
-    // re-themes nothing — the dialog and the icon are the session's
-    // only palette movers.
+    // from here — and so does the setting file's live ear (its
+    // settled edits re-resolve the whole read; a yaml config apply
+    // mid-session re-themes nothing).
     theme::install_boot(explicit_config, explicit_setting);
     // The screen comes up before anything waits on the daemon: raw
     // mode, the alternate screen, the mouse — the splash's canvas.
@@ -489,6 +492,11 @@ pub async fn run(
         // offer still stands. The full window only — the bare windows
         // prompt no more than the CLI verbs do.
         let migration = migration_glass(explicit_setting, explicit_config);
+        // THE EAR'S PATH: the resolved setting path, re-resolved per
+        // lap — the flag, the env, and the sibling inference are the
+        // boot's own chain, and a lap is a boot (the file the ear
+        // watches is the file this window wears).
+        let setting_path = crate::config::setting::resolve(explicit_setting, explicit_config);
         let ending = window(
             &tee,
             redraw.clone(),
@@ -499,6 +507,7 @@ pub async fn run(
             process.is_some(),
             strip_note_rx,
             migration,
+            &setting_path,
             &mut herdr,
         )
         .await;
