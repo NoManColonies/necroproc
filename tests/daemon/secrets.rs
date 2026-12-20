@@ -17,6 +17,7 @@ use crate::common::keyring;
 
 use crate::common::*;
 use crate::helpers::*;
+use crate::secret::vault::fixture_on;
 
 /// A `secret create` as a child: the scrubbed-env skeleton, the bus
 /// address riding the overrides, the value piped (the CLI's pipe
@@ -129,7 +130,13 @@ fn the_process_reads_the_keychain_and_the_secret_wins_a_duplicate() {
 fn a_missing_secret_refuses_the_raise_and_no_hook_speaks() {
     let keyring = keyring::raise("secret-missing");
     let overrides = [("DBUS_SESSION_BUS_ADDRESS", keyring.address.as_str())];
-    // The store holds nothing.
+    // The name exists only in a stale legacy credential.
+    assert!(
+        create_secret(&overrides, "other", "existing")
+            .status
+            .success()
+    );
+    fixture_on(&keyring.address, "seed");
 
     let dir = temp_e2e_dir("necro132-missing-");
     let socket = dir.join("daemon.sock");
@@ -137,7 +144,7 @@ fn a_missing_secret_refuses_the_raise_and_no_hook_speaks() {
         &dir,
         &socket,
         "missing",
-        "    secrets:\n      - name: e2e-missing\n        env: DB_PASS\n",
+        "    secrets:\n      - name: legacy\n        env: DB_PASS\n",
         "    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo hook spoke\"]\n",
     );
 
@@ -151,9 +158,9 @@ fn a_missing_secret_refuses_the_raise_and_no_hook_speaks() {
 
     // THE BANNER NAMES THE SECRET — and no hook banner precedes it:
     // the validation read runs before the birth gate and the walk.
-    let dump = wait_for_dump(&socket, "missing", "secret e2e-missing");
+    let dump = wait_for_dump(&socket, "missing", "secret legacy");
     assert!(
-        dump.contains("failed (secret e2e-missing"),
+        dump.contains("failed (secret legacy"),
         "the banner names the secret: {dump}"
     );
     assert!(
@@ -165,6 +172,62 @@ fn a_missing_secret_refuses_the_raise_and_no_hook_speaks() {
     let _ = daemon.exited();
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+#[test]
+fn migration_during_birth_keeps_the_process_snapshot_but_refreshes_each_hook() {
+    let ring = keyring::raise("vault-birth");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    fixture_on(&ring.address, "seed");
+    let dir = temp_e2e_dir("vault-birth-");
+    let socket = dir.join("daemon.sock");
+    let config = injection_config(
+        &dir,
+        &socket,
+        "snapshot",
+        "    secrets:\n      - {name: legacy, env: FIRST}\n      - {name: legacy, env: SECOND}\n",
+        r#"    pre_spawn:
+      - cmd: /bin/sh
+        args: [-c, 'printf before=; printenv TOKEN; timeout 9 sh -c "until [ -f proceed ]; do sleep 0.05; done"']
+        secrets: [{name: legacy, env: TOKEN}]
+      - cmd: /bin/sh
+        args: [-c, 'printf after=; printenv TOKEN']
+        secrets: [{name: legacy, env: TOKEN}]
+"#,
+    );
+    let mut command = spawn_daemon(&config, &env);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    let pin_socket = socket.clone();
+    let pin =
+        std::thread::spawn(move || post_json(&pin_socket, "/pin", r#"{"names":["snapshot"]}"#));
+    wait_for_dump(&socket, "snapshot", "before=old");
+    assert!(
+        crate::secret::run_secret(&env, &["secret", "migrate"], None)
+            .status
+            .success()
+    );
+    assert!(
+        crate::secret::run_secret(
+            &env,
+            &["secret", "create", "legacy", "--force"],
+            Some("new")
+        )
+        .status
+        .success()
+    );
+    std::fs::write(dir.join("proceed"), "").unwrap();
+    pin.join().unwrap();
+    wait_for_process(&socket, "snapshot", |p| p["state"] == "alive");
+    let dump = wait_for_dump(&socket, "snapshot", "SECOND=old");
+    assert!(
+        dump.contains("FIRST=old") && dump.contains("after=new"),
+        "{dump}"
+    );
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// THE HOOK'S ISOLATION: a process and its pre-spawn hook each

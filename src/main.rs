@@ -140,9 +140,8 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// The keychain's local verbs: create, delete, and list the
-    /// secrets the OS keychain holds under necroproc's service name —
-    /// daemon-less: no daemon rises, the values never ride the wire
+    /// Create, delete, list or migrate secrets in the OS keychain vault.
+    /// Storage is daemon-less; values never ride the wire
     Secret {
         #[command(subcommand)]
         command: SecretCommand,
@@ -212,21 +211,25 @@ enum ConfigCommand {
     Rescan,
 }
 
-/// The `secret` verb family's subcommands. All three are LOCAL: the
-/// platform store installs at the verb's head, no daemon is probed,
-/// and no theme resolves (the faces speak plain English).
+/// The vault stays local; only a restart offer needs the daemon.
 #[derive(Debug, Subcommand)]
 enum SecretCommand {
+    /// Stop older writers first. Copy legacy entries to one vault,
+    /// verify it and immediately remove matching originals. Older
+    /// binaries lose access. Repeat to retry cleanup only
+    Migrate,
     /// Store a value in the OS keychain under NAME: a terminal types
     /// it once, hidden (the buffer that held it is wiped when the
     /// command ends); a pipe IS the value (read to EOF, one trailing
     /// newline trimmed). An existing name asks first at a terminal;
     /// a piped overwrite needs --force. An overwrite is an UPDATE:
     /// the daemon is asked who reads the secret, and the living
-    /// readers are offered the batch restart
+    /// readers are offered the batch restart. Legacy stores require
+    /// migration before input; run `necroproc secret migrate` before
+    /// piping. The whole encoded vault is limited to 64 KiB. On macOS
+    /// overwrites require device owner approval
     Create {
-        /// The secret's name (the keychain's account under our
-        /// service)
+        /// The secret's name in the vault
         #[arg(value_name = "NAME")]
         name: String,
         /// Overwrite an existing secret without asking (a pipe
@@ -246,8 +249,8 @@ enum SecretCommand {
         #[arg(value_name = "NAME")]
         name: String,
     },
-    /// Print the stored names: one per line, sorted; empty prints
-    /// nothing
+    /// Read the vault and print only names, sorted, one per line.
+    /// Empty prints nothing. Keychain access may prompt
     List,
 }
 
@@ -331,6 +334,7 @@ fn main() -> ExitCode {
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
         },
         Some(Command::Secret { command }) => match command {
+            SecretCommand::Migrate => client_verb(cli::secret::migrate()),
             // The create verb is the one theme exception: the
             // update's batch restart rides the walks' progress face
             // (delete/list stay plain, the keychain's own English).
@@ -478,6 +482,11 @@ mod tests {
         let about = secret.get_about().expect("the family's about").to_string();
         assert!(about.contains("daemon-less"), "{about}");
 
+        let migrate = secret.find_subcommand("migrate").expect("migration help");
+        let about = migrate.get_about().unwrap().to_string();
+        assert!(about.contains("immediately remove"), "{about}");
+        assert!(about.contains("lose access"), "{about}");
+
         let create = secret
             .find_subcommand_mut("create")
             .expect("create is a family verb");
@@ -485,6 +494,7 @@ mod tests {
         assert!(about.contains("types it once"), "{about}");
         assert!(about.contains("wiped"), "{about}");
         assert!(about.contains("--force"), "{about}");
+        assert!(about.contains("necroproc secret migrate"), "{about}");
         assert!(
             create
                 .get_arguments()

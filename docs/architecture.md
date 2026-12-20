@@ -242,6 +242,47 @@ util · entity → error → config + schema + wire → supervisor → server �
   ticket ties the subsequent restart to that plan. This policy governs
   necroproc operations; login Keychain access controls still govern
   other readers.
+- `secret/` — macOS login Keychain and Linux Secret Service each hold
+  one credential (service `necroproc.vault`, account `default`). Its
+  JSON contains `version: 1` and a `secrets` map of names to strings.
+  The write limit is 64 KiB for the entire encoded document, including
+  escaping. An oversized update fails before the store is touched.
+  Writers serialize per OS user, read again under the lock and update
+  the credential in place to preserve access controls. An overwrite
+  fails if the value changed during confirmation. The lock file holds
+  no data. The last deletion leaves an empty vault.
+
+  Each process attempt with secret references reads the vault once,
+  before birth hooks. Each hook with references reads once for itself.
+  Without references there is no read. A rotation during a hook can
+  reach a later hook while the process still gets its original snapshot.
+  The daemon keeps only the store handle between attempts. One read
+  gives access to the whole vault, including for `secret list`. The OS
+  controls prompts and **Always Allow** for the executable; that choice
+  never approves a restart.
+
+  The raw JSON, decoded values and serialization buffer are wiped on
+  drop. Only requested values survive validation, through injection
+  into the command. This cannot wipe copies made by the OS, parser,
+  command builder or child. Children can disclose their environment
+  through their own output.
+
+  **Migration:** Stop legacy writers and upgrade the daemon first.
+  Run `necroproc secret migrate`. With no vault, the command reads all
+  `necroproc` accounts (each may prompt), writes once, reads back and
+  compares the entire result. It immediately removes verified matching
+  originals. Older binaries lose access; downgrading does not restore
+  them. No legacy entries is a successful no-op. A failed write or
+  verification leaves originals intact; the vault may already be active.
+  Check access and retry. With a vault, migration only retries cleanup,
+  reporting unmatched or undeletable names without importing them.
+
+  Only confirmed vault absence permits ordinary legacy reads or deletes.
+  A missing name, access denial, invalid data or unknown version never
+  triggers fallback. On a legacy installation, interactive `secret create`
+  offers migration before asking for a value or overwrite confirmation.
+  Declining stops creation. Piped input requires explicit migration
+  first, even with `--force`. Fresh installations create a vault directly.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the

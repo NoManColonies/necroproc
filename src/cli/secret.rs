@@ -1,5 +1,5 @@
-//! The `secret` verbs: the OS keychain behind three local faces —
-//! `create`, `delete`, `list`. The store installs at the verb's head
+//! The `secret` verbs: create, delete, list and migrate.
+//! The store installs at the verb's head
 //! and the value never touches the wire. The value's two doors: stdin
 //! a terminal types it once (dialoguer's `Password`, the empty
 //! refused by the prompt itself); stdin a pipe IS the value (read to
@@ -46,6 +46,22 @@ use crate::wire::SecretReference;
 use crate::wire::SecretReferencesResponse;
 use crate::wire::WalkReceipt;
 
+const CUTOVER: &str = "Stop older writers first. Migration immediately removes verified originals; older binaries will lose access. Each legacy entry may prompt.";
+
+fn run_migration() -> Result<(), Error> {
+    let removed = secret::migrate()?;
+    emit(
+        &mut anstream::stdout(),
+        format!("verified and removed {removed} legacy entries\n").as_bytes(),
+    )
+}
+
+pub async fn migrate() -> Result<(), Error> {
+    secret::install_store()?;
+    emit(&mut anstream::stderr(), format!("{CUTOVER}\n").as_bytes())?;
+    run_migration()
+}
+
 /// `secret create <NAME> [--force] [--restart]`: store a value under
 /// the name. An existing name asks first at a terminal (`Confirm`,
 /// default no; `--force` is the answer without asking) — a pipe
@@ -63,11 +79,42 @@ pub async fn create(
 ) -> Result<(), Error> {
     check_name(&name)?;
     secret::install_store()?;
-    let existed = match secret::present(&name) {
-        Ok(()) => true,
-        Err(SecretError::NotFound { .. }) => false,
-        Err(error) => return Err(error.into()),
+    let previous = match secret::prepare(&name)? {
+        secret::Create::Ready(previous) => previous,
+        secret::Create::Migrate => {
+            if !stdin().is_terminal() {
+                return Err(VerdictSnafu {
+                    message: "run `necroproc secret migrate` before piping a value".to_owned(),
+                }
+                .build());
+            }
+            let accepted = Confirm::new()
+                .with_prompt(format!("{CUTOVER} Migrate now?"))
+                .default(false)
+                .interact()
+                .map_err(|_| {
+                    VerdictSnafu {
+                        message: "migration cancelled".to_owned(),
+                    }
+                    .build()
+                })?;
+            if !accepted {
+                return emit(
+                    &mut anstream::stdout(),
+                    b"migration declined; nothing written\n",
+                );
+            }
+            run_migration()?;
+            let secret::Create::Ready(previous) = secret::prepare(&name)? else {
+                return Err(VerdictSnafu {
+                    message: "store changed; retry migration".to_owned(),
+                }
+                .build());
+            };
+            previous
+        }
     };
+    let existed = previous.is_some();
     if existed && !force {
         if stdin().is_terminal() {
             let overwrite = Confirm::new()
@@ -116,8 +163,7 @@ pub async fn create(
                 .map_err(|message| VerdictSnafu { message }.build())?;
         }
     }
-    secret::set(&name, value.as_str())?;
-    drop(value);
+    secret::set(&name, value, previous)?;
     let mut out = anstream::stdout();
     emit(&mut out, format!("secret {name} created\n").as_bytes())?;
     if let Some((client, ticket)) = approved {

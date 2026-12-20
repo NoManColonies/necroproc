@@ -214,19 +214,16 @@ fn raise_inner(
     // a missing dir — never acceptable for a supervisor.
     let plan = spawn_plan_with(instruction, base_env.clone(), daemon_cwd.as_deref())?;
 
-    // THE VALIDATION READ (132): every declared secret is asked for
-    // PRESENCE alone, before the birth gate — a name the keychain
-    // does not hold refuses the attempt here, the secret named, and
-    // NO hook speaks over it (no hook banner, no bequest: the raise
-    // never happened). THE READ HOLDS NOTHING: `present` asks the
-    // credential's wrapper — the value is not fetched where the
-    // store can answer without it — and whatever the store fetched
-    // to answer drops at the call's return, never reaching the raise.
-    for reference in &instruction.secrets {
-        crate::secret::present(&reference.name).context(SecretSnafu {
-            name: reference.name.clone().into_boxed_str(),
-        })?;
-    }
+    // Validate before any birth hook. Only requested values survive
+    // until injection, even if a hook rotates the vault during the walk.
+    let secrets = crate::secret::snapshot(&instruction.secrets).map_err(|(name, error)| {
+        snafu::IntoError::into_error(
+            SecretSnafu {
+                name: Box::<str>::from(name),
+            },
+            error,
+        )
+    })?;
     if let Some(dir) = plan.cwd.as_deref().filter(|dir| !dir.is_dir()) {
         return WorkingDirSnafu {
             path: dir.to_path_buf(),
@@ -345,29 +342,11 @@ fn raise_inner(
         cmd.env(key, value);
     }
 
-    // THE SECRETS' STROKE (132): the LAST env pairs — read fresh from
-    // the keychain and handed STRAIGHT to the builder, the value's
-    // buffer living exactly this statement. The value enters no map
-    // of ours — not the delivered env above, never the plan, the agg
-    // or a hook's base — so it is never an expansion base (a field
-    // naming the env var refused `MissingVar` long ago, the variable
-    // named) and it WINS a duplicate silently (an `env_bequest` line,
-    // a file value, a literal of the same name: the delta landed
-    // above, the secret lands over it). NOTHING IS CACHED (ruled):
-    // the keychain is asked afresh at every raise — a rotated value
-    // is picked up with nothing to invalidate. The builder's own
-    // copy — the one the exec hands the child — dies with the
-    // builder at the raise's end; the heap the two buffers freed is
-    // not scrubbed (the allocator's and the platform's, the accepted
-    // caveat).
+    // Last pairs win; secrets never enter the expansion or hook base.
     for reference in &instruction.secrets {
-        cmd.env(
-            &reference.env,
-            crate::secret::get(&reference.name).context(SecretSnafu {
-                name: reference.name.clone().into_boxed_str(),
-            })?,
-        );
+        cmd.env(&reference.env, secrets[&reference.name].as_str());
     }
+    drop(secrets);
     if let Some(dir) = plan.cwd.as_deref() {
         cmd.cwd(dir);
     }

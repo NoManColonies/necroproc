@@ -227,33 +227,25 @@ pub(super) fn run_hook(
     for (key, value) in &built.env {
         command.env(key, value);
     }
-    // THE HOOK'S OWN SECRETS (132): read at the hook's own spawn,
-    // each value handed STRAIGHT to the command — the buffer living
-    // exactly its statement, no map of ours holding it, nothing
-    // cached. ISOLATED AT ITS SITE: the hook gets exactly what IT
-    // declared — the process's secrets are not here, and a
-    // bequeathed name of the same shape loses (these are the last
-    // pairs the hook is given). A read failure is the hook's
-    // spawn-failure path — the 127-shaped ending, the error's words
-    // on the stderr channel, the secret named and never a value —
-    // which the walk already speaks as `PreSpawn` / `BeforeInit`.
-    for reference in &built.secrets {
-        let value = match crate::secret::get(&reference.name) {
-            Ok(value) => value,
-            Err(error) => {
-                let message = format!("secret {}: {error}", reference.name);
-                if stream {
-                    meta.write_output(message.as_bytes());
-                }
-                return HookRun {
-                    ending: HookEnding::Exited(spawn_failure_status()),
-                    stdout: Vec::new(),
-                    stderr: message.into_bytes(),
-                };
+    // Each hook gets its own fresh read, independent of the process.
+    let secrets = match crate::secret::snapshot(&built.secrets) {
+        Ok(value) => value,
+        Err((name, error)) => {
+            let message = format!("secret {name}: {error}");
+            if stream {
+                meta.write_output(message.as_bytes());
             }
-        };
-        command.env(&reference.env, value);
+            return HookRun {
+                ending: HookEnding::Exited(spawn_failure_status()),
+                stdout: Vec::new(),
+                stderr: message.into_bytes(),
+            };
+        }
+    };
+    for reference in &built.secrets {
+        command.env(&reference.env, secrets[&reference.name].as_str());
     }
+    drop(secrets);
     if let Some(dir) = &built.cwd {
         command.current_dir(dir);
     }

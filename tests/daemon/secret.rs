@@ -16,11 +16,17 @@ use crate::common::keyring;
 use crate::common::*;
 use crate::helpers::*;
 
+pub(crate) mod vault;
+
 /// A `secret` verb as a child: the spawn_cli skeleton (scrubbed env,
 /// the bus address riding the overrides) plus the value's pipe door —
 /// `piped` feeds stdin then closes it; `None` hands the child a null
 /// stdin (an instant EOF for the pipe path).
-fn run_secret(env_overrides: &[(&str, &str)], args: &[&str], piped: Option<&str>) -> Output {
+pub(crate) fn run_secret(
+    env_overrides: &[(&str, &str)],
+    args: &[&str],
+    piped: Option<&str>,
+) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_necroproc"));
     command
         .args(args)

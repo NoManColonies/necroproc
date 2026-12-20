@@ -372,7 +372,8 @@ plus the split key:
     born UNDECLARED name of its remainder, silently; the
     process-level list unions with the preset's own;
     the gate above read the ORIGINAL name) -> THE SECRETS' STROKE (the declared
-    `secrets` read fresh from the keychain — the LAST env pairs, after
+    `secrets` read from one fresh vault snapshot before birth hooks,
+    independently once per hook that declares secrets — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
     duplicate silently, is never an expansion base (a field naming its
     variable refuses, the variable named), and a name the keychain

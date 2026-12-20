@@ -43,8 +43,8 @@ keyring-core = "1.1.0"
 regex = "1"
 # The value's one buffer (131): `secret create`'s read — prompted or
 # piped — is a `Zeroizing` String, wiped at the verb's end on every
-# path. alloc alone: `Zeroizing` is the whole API we touch.
-zeroize = { version = "1.9", default-features = false, features = ["alloc"] }
+# path. serde decodes vault values directly into wiping wrappers.
+zeroize = { version = "1.9", default-features = false, features = ["alloc", "serde"] }
 # BroadcastStream: the canonical broadcast→Stream adapter (tokio's Receiver
 # exposes no polling API to hand-roll one). `sync` gates it.
 tokio-stream = { version = "0.1", features = ["sync"] }

@@ -807,6 +807,16 @@ pub(crate) fn write_forest_config(dir: &Path, socket: &Path) -> PathBuf {
 }
 
 pub(crate) fn spawn_cli_pty(home: &Path, args: &[&str], rows: u16, cols: u16) -> PtyRun {
+    spawn_cli_pty_env(home, args, rows, cols, &[])
+}
+
+pub(crate) fn spawn_cli_pty_env(
+    home: &Path,
+    args: &[&str],
+    rows: u16,
+    cols: u16,
+    env: &[(&str, &str)],
+) -> PtyRun {
     let pair = native_pty_system()
         .openpty(PtySize {
             rows,
@@ -828,6 +838,9 @@ pub(crate) fn spawn_cli_pty(home: &Path, args: &[&str], rows: u16, cols: u16) ->
     // TERM unset, and a TERM-less pty is the one thing a terminal
     // detector (indicatif's bars) reads as "no terminal".
     command.env("TERM", "xterm-256color");
+    for &(key, value) in env {
+        command.env(key, value);
+    }
     let child = pair
         .slave
         .spawn_command(command)

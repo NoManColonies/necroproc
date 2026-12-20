@@ -15,6 +15,13 @@ use snafu::Snafu;
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum SecretError {
+    /// Only operator-facing text. Never propagate JSON diagnostics or payloads.
+    #[snafu(display("{message}"))]
+    Vault {
+        message: String,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The store could not be reached at all: no session bus behind
     /// the address (the Linux Secret Service), a locked keychain, or
     /// no store installed. The Linux voice names the remedy — a
