@@ -17,6 +17,36 @@ mod steps;
 const CFG_DIR: &str = "/cfg";
 const HOME: &str = "/home/tester";
 
+#[test]
+fn screen_policy_inherits_only_when_omitted() {
+    for (process, preset, expected) in [
+        ("", "", false),
+        ("screen: {clear_on_start: true}", "screen: {}", true),
+        (
+            "screen: {clear_on_start: true}",
+            "screen: {clear_on_start: false}",
+            false,
+        ),
+        (
+            "screen: {clear_on_start: false}",
+            "screen: {clear_on_start: true}",
+            true,
+        ),
+    ] {
+        let yaml = format!(
+            "processes:\n  - name: app\n    {process}\n    presets:\n      - name: dev\n        cmd: app\n        {preset}\n"
+        );
+        let resolved = normalize_of(yaml_serde::from_str(&yaml).unwrap()).unwrap();
+        let dev = &resolved.processes[&ProcessName::new("app")].presets[&PresetName::new("dev")];
+        assert_eq!(dev.clear_on_start, expected, "{yaml}");
+    }
+    for bad in ["null", "'true'", "1", "[]", "{}"] {
+        let yaml =
+            format!("processes: [{{name: app, cmd: app, screen: {{clear_on_start: {bad}}}}}]");
+        assert!(yaml_serde::from_str::<Config>(&yaml).is_err(), "{yaml}");
+    }
+}
+
 /// A shorthand process: launcher fields only, implicit `default` preset.
 fn shorthand(name: &str, cmd: &str) -> Process {
     Process {

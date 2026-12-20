@@ -61,6 +61,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         depends_on: Vec::new(),
         deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+        clear_on_start: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),
@@ -102,6 +103,37 @@ fn wait_for(mut predicate: impl FnMut() -> bool) {
         std::thread::sleep(Duration::from_millis(10));
     }
     panic!("predicate never held within 3s");
+}
+
+#[test]
+fn spawn_clear_is_one_message_and_preserves_saved_lines() {
+    let meta = metadata();
+    let mut body = instruction("/bin/true", &[]);
+    let old = format!("saved-marker\r\n{}visible-marker", "line\r\n".repeat(25));
+    assert!(meta.screen.feed(old.into_bytes()));
+    let (mut rx, _) = meta.screen.subscribe_and_snapshot();
+    assert!(meta.screen.text().contains("visible-marker"));
+    assert!(!meta.screen.text().contains("saved-marker"));
+    body.clear_on_start = true;
+    body.preset = PresetName::new("fresh");
+    super::write_separator(&meta, &body, 2, RaiseReason::PresetSwap);
+    assert_eq!(meta.screen.cursor(), (1, 0));
+    let chunk = rx.try_recv().unwrap();
+    let line = std::str::from_utf8(chunk.as_slice()).unwrap();
+    assert!(line.starts_with("\x1b[2J\x1b[H\x1b[2m─── "));
+    assert!(line.ends_with(" · [fresh] · spawn #2 (preset-swap) ───\x1b[0m\r\n"));
+    assert!(rx.is_empty());
+    let text = meta.screen.text();
+    assert!(
+        text.starts_with("─── ") && !text.contains("visible-marker"),
+        "{text}"
+    );
+    assert!(meta.screen.dump(true).contains("saved-marker"));
+
+    body.clear_on_start = false;
+    super::write_separator(&meta, &body, 3, RaiseReason::ManualRestart);
+    assert!(meta.screen.text().contains("spawn #2"));
+    assert!(rx.try_recv().unwrap().as_slice().starts_with(b"\x1b[2m"));
 }
 
 #[test]

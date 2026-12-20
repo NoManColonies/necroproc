@@ -14,6 +14,10 @@ processes:
       - cmd: /bin/true
 "#;
     let fresh = old
+        .replace(
+            "cmd: /bin/sleep",
+            "cmd: /bin/sleep\n    screen: {clear_on_start: true}",
+        )
         .replace("3s", "150ms")
         .replace("/bin/false", "/bin/true");
     let fresh = format!("{fresh}        args: [fresh-health-hook]\n");
@@ -36,6 +40,7 @@ processes:
     .await;
     let fresh_birth = meta.selection.borrow().clone().expect("new birth");
     assert_eq!(fresh_birth.stop_timeout, Duration::from_millis(150));
+    assert!(fresh_birth.clear_on_start);
     assert_eq!(fresh_birth.on_restart[0].cmd, "/bin/true");
     assert_eq!(fresh_birth.on_healthy[0].args, ["fresh-health-hook"]);
     grimoire.unpin(&name).await.expect("release app");

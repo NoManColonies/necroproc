@@ -645,6 +645,8 @@ pub struct ProcessInstruction {
     pub deferred: bool,
     /// Grace window between PTY Ctrl-C and SIGKILL.
     pub stop_timeout: Duration,
+    /// Clear the visible screen immediately before this attempt's spawn banner.
+    pub clear_on_start: bool,
     /// The screen-snapshot destination, ABSOLUTE (resolved vs the
     /// config dir at load). A PROCESS-level fact — every preset of the
     /// process carries the same path, however many presets it declares:

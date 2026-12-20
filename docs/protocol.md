@@ -596,7 +596,7 @@ class gets its runtime action:
   `depends_on` change moves the arcs under the sole-holder latch (a
   solely-held dropped dep dies; a co-held one survives; an added dep
   is claimed or raised gated); everything else — `stop_timeout`,
-  `snapshot_file`, the latch check, `pre_spawn`, `postmortem`,
+  `screen.clear_on_start`, `snapshot_file`, the latch check, `pre_spawn`, `postmortem`,
   `default_*_preset` — is CONFIG SYNC ONLY: the layers update, the
   next raise speaks new. The TEMPO governs every kill: kill-with-old
   (the birth capture), raise-with-new.
@@ -632,7 +632,7 @@ Each banner
 is one dim (SGR 2) line written through the screen and the fan-out:
 
 ```
-─── 2026-11-30T12:52:01Z · development · <body> ───\r\n
+─── 2026-11-30T12:52:01Z · [development] · <body> ───\r\n
 ```
 
 The middle token is the attempt's PRESET — the same selection the summary
@@ -644,6 +644,12 @@ writes no death banner — a transition's only banner is its fresh
 raise — so an old preset's name never leaks onto a new attempt's edge).
 An unselected edge — a resize boundary on an idle process — speaks the
 default-pin preset.
+
+With `screen.clear_on_start: true`, the daemon prefixes the spawn
+line with `\x1b[2J\x1b[H` (erase display, home cursor). The controls
+and stamped line reach the screen parser and live subscribers as one
+message before child output. Saved lines remain in scrollback. Other
+banners never carry the prefix. The default is `false`.
 
 Bodies, all in the one vocabulary:
 

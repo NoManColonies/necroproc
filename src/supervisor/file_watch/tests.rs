@@ -80,6 +80,7 @@ fn instruction(
         depends_on: Vec::new(),
         deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+        clear_on_start: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),

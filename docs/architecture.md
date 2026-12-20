@@ -863,12 +863,12 @@ One `ProcessMetadata` per configured process. It holds:
   `Notify` barrier holding a `deferred: true` process until every dependee
   raising it resolves (reset on `banish()`), plus the dependee's ledger of
   held permits released on settled outcome or strictly after `banish()`.
-- The banner voice: `write_banner` speaks the dim separator line through
+- The banner voice: the daemon sends each dim separator line through
   screen + fan-out in one message to the screen's owning thread — the
   line's middle token names the
   attempt's preset in brackets (`[development]` — the operator's own
-  line), read from the same selection watchable every other
-  consumer sees (the default-pin preset when nothing is selected);
+  line). Spawn uses the incoming instruction; other banners use the
+  current selection (the default-pin preset when nothing is selected);
   `resize_screen` takes the new grid and speaks the resize boundary.
 
 `ProcessHandle` is the live side: the child pid, its PTY master, the kill
@@ -1052,7 +1052,7 @@ the record's truth is what is CHOSEN),
 continuous watches turn over
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
-sync-only family (`stop_timeout`, `snapshot_file`, the latch check,
+sync-only family (`stop_timeout`, `screen.clear_on_start`, `snapshot_file`, the latch check,
 the hooks, `default_*_preset`) swaps silently — the selection, the
 BIRTH INSTRUCTION, is never touched. The response and a
 `config_applied` event carry the same `{released, restarted, added}`
@@ -1164,8 +1164,33 @@ holds move with the content and the width. The supervisor speaks
 separator banners at the edges of an attempt — spawn, death, resize —
 through the same screen + fan-out, so a dump or an SSE follower sees the
 daemon's narration inline
-with the child's own output. Screens are never reset on restart; the new
-attempt's spawn separator is the boundary. The continuous watch is the
+with the child's own output. The spawn separator marks each new attempt.
+By default, the previous output stays visible. To clear the viewport
+on each start except for a specific preset:
+
+```yaml
+processes:
+  - name: api
+    screen:
+      clear_on_start: true
+    presets:
+      - name: dev
+        cmd: ./api
+      - name: debug
+        cmd: ./api
+        args: [--debug]
+        screen:
+          clear_on_start: false
+```
+
+An empty `screen: {}` inherits the process setting. The incoming preset
+controls the clear, including on a preset swap. A setting-only apply
+keeps the current PID and display; the next spawn uses the new setting.
+The daemon clears the visible display and homes the cursor after birth
+hooks, immediately before the spawn banner. Saved scrollback survives.
+An attempt that fails before the banner leaves the display intact.
+
+The continuous watch is the
 one mid-attempt voice: each landed degradation speaks `degraded` and each
 self-recovery speaks `recovered` through the same grammar, so a dump
 shows the flap boundaries inline with the child's output.

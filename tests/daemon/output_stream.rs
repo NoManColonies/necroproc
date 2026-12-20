@@ -13,6 +13,91 @@ use std::time::Duration;
 use crate::common::*;
 use crate::helpers::*;
 
+#[test]
+fn spawn_clear_follows_the_incoming_policy_on_the_screen_and_live_tape() {
+    let dir = temp_e2e_dir("spawn-clear-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let marker = dir.join("marker");
+    let trigger = dir.join("trigger");
+    std::fs::write(&trigger, "initial").unwrap();
+    std::fs::write(&marker, "first-child\n").unwrap();
+    let yaml = format!(
+        "server:\n  socket: {}\n  rows: 24\n  cols: 100\nprocesses:
+  - name: app
+    screen: {{clear_on_start: true}}
+    watches: [./trigger]
+    cmd: /bin/sh
+    args: [-c, 'cat marker; exec sleep 60']
+    pre_spawn:
+      - cmd: /bin/sh
+        args: [-c, 'test -f marker']
+",
+        socket.display()
+    );
+    std::fs::write(&config, &yaml).unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let (mut tape, head) = open_octet(&socket, "/stream/app/output");
+    assert!(head.contains("200"), "{head}");
+    pin_and_wait(&socket, &["app"]);
+    let clear = "\x1b[2J\x1b[H\x1b[2m─── ";
+    let first = String::from_utf8_lossy(tape.read_until(b"first-child"));
+    let (hooks, birth) = first.split_once(clear).expect("clear before first spawn");
+    assert!(hooks.contains("pre-spawn #1 ok"));
+    assert!(birth.contains("spawn #1 (spawn)"));
+    let restart = || {
+        let (status, _) = post_json(&socket, "/processes/app/restart", "");
+        assert!(status.contains("200"), "{status}");
+    };
+    let sync = |enabled| {
+        let pid = summary(&processes(&socket), "app")["pid"].as_u64().unwrap();
+        std::fs::write(
+            &config,
+            yaml.replace("true", if enabled { "true" } else { "false" }),
+        )
+        .unwrap();
+        wait_for_pending(&socket);
+        assert!(post_json(&socket, "/config/apply", "").0.contains("200"));
+        assert_eq!(summary(&processes(&socket), "app")["pid"], pid);
+    };
+    let viewport = || get(&socket, "/processes/app/output").1;
+    sync(false);
+    std::fs::write(&marker, "second-child\n").unwrap();
+    restart();
+    tape.read_until(b"second-child");
+    assert!(viewport().contains("first-child"));
+    sync(true);
+    assert!(viewport().contains("second-child"));
+    std::fs::write(&marker, "third-child\n").unwrap();
+    restart();
+    let live = String::from_utf8_lossy(tape.read_until(b"third-child"));
+    assert_eq!(live.matches(clear).count(), 2, "{live}");
+    assert!(
+        live.rsplit_once(clear)
+            .unwrap()
+            .1
+            .contains("spawn #3 (manual-restart)")
+    );
+    assert!(!viewport().contains("second-child"));
+    std::fs::write(&marker, "fourth-child\n").unwrap();
+    std::fs::write(&trigger, "changed").unwrap();
+    let live = String::from_utf8_lossy(tape.read_until(b"fourth-child"));
+    assert!(
+        live.rsplit_once(clear)
+            .unwrap()
+            .1
+            .contains("spawn #4 (file-change)")
+    );
+    assert!(!viewport().contains("third-child"));
+    std::fs::remove_file(&marker).unwrap();
+    restart();
+    let live = String::from_utf8_lossy(tape.read_until(b"pre-spawn #1 failed"));
+    assert_eq!(live.matches(clear).count(), 3, "{live}");
+    assert!(viewport().contains("fourth-child"));
+    let _ = post_json(&socket, "/shutdown", "");
+}
+
 /// THE TAPE, LIVE: the head speaks `application/octet-stream`, and the
 /// de-chunked body carries the child's banner VERBATIM — the marker's
 /// literal bytes appearing is the raw proof (base64 of it could not).

@@ -414,6 +414,26 @@ pub struct Server {
     pub env: EnvMap,
 }
 
+/// Display policy for the daemon's process screen.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Screen {
+    /// Clear the visible display and home the cursor before each spawn
+    /// banner. Saved scrollback is retained. Defaults to false.
+    #[serde(
+        default,
+        deserialize_with = "screen_flag",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub clear_on_start: Option<bool>,
+}
+
+// Omission inherits; an explicit value (including null) must be boolean.
+fn screen_flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(d).map(Some)
+}
+
 /// One process definition. Launcher fields directly on the process (`cmd`,
 /// `args`, `env`, …) are the implicit `default` preset shorthand; without any
 /// explicit `presets`, they are its only spawn variant.
@@ -422,6 +442,9 @@ pub struct Server {
 pub struct Process {
     /// Unique process identity — clients pin, tail, and dump by it.
     pub name: String,
+    /// Screen defaults for all presets, including the implicit default.
+    #[serde(default)]
+    pub screen: Screen,
     /// The process's one-line summary — the describe surface's short
     /// answer to "what is this?". Prose rides verbatim: the config
     /// author's words, no escaping, no length law. THE IMPLICIT-DEFAULT
@@ -725,6 +748,9 @@ pub struct Process {
 pub struct Preset {
     /// Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.
     pub name: String,
+    /// Overrides the process screen settings. Omitted fields inherit.
+    #[serde(default)]
+    pub screen: Screen,
     /// THIS preset's one-line summary — the describe surface's short
     /// answer for this variant. Prose rides verbatim: the config
     /// author's words, no escaping, no length law. Absent: the variant

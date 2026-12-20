@@ -379,7 +379,7 @@ fn raise_inner(
         .map(|bytes| master_input(&*pair.master).map(|file| (file, bytes)))
         .transpose()
         .context(WriterSnafu)?;
-    write_separator(meta, attempt, reason);
+    write_separator(meta, instruction, attempt, reason);
 
     let mut child =
         crate::supervisor::pty_alloc::exec_with_retry(&*pair.slave, &cmd).context(ExecSnafu {
@@ -697,11 +697,23 @@ pub(super) fn spawn_plan_with(
 /// protocol changes and the no-gaps rule holds for banners too. The
 /// screen itself is never reset. The DEATH edge is
 /// [`write_death_banner`] — the daemon talks at both ends of an attempt,
-/// never inside one. The voice itself is [`ProcessMetadata::write_banner`]
-/// (the screen is the metadata's, and so is the speech
-/// onto it — the resize edge speaks through the same mouth).
-fn write_separator(meta: &Arc<ProcessMetadata>, attempt: u32, reason: RaiseReason) {
-    meta.write_banner(&format!("spawn #{attempt} ({})", reason.as_str()));
+/// never inside one.
+fn write_separator(
+    meta: &ProcessMetadata,
+    instruction: &ProcessInstruction,
+    attempt: u32,
+    reason: RaiseReason,
+) {
+    let mut line = ProcessMetadata::banner_line_for(
+        &instruction.preset,
+        &format!("spawn #{attempt} ({})", reason.as_str()),
+    );
+    if instruction.clear_on_start {
+        // Erase only the viewport, then home. Keep both controls and the
+        // banner in one message so subscribers see the same boundary.
+        line.insert_str(0, "\x1b[2J\x1b[H");
+    }
+    meta.screen.banner(line);
 }
 
 /// The spawn-failure banner: spoken on the eager screen for every

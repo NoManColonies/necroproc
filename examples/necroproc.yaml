@@ -68,6 +68,8 @@ processes:
   # (/dev/null wiring).
   - name: redis
     summary: Redis cache layer
+    screen:
+      clear_on_start: true
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:

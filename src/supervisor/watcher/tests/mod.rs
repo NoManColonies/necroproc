@@ -93,6 +93,7 @@ fn instruction(cmd: &str) -> ProcessInstruction {
         depends_on: Vec::new(),
         deferred: false,
         stop_timeout: Duration::from_millis(300),
+        clear_on_start: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),

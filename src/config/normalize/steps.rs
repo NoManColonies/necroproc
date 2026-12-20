@@ -174,6 +174,7 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             depends_on: process.depends_on.clone(),
             deferred: process.deferred.unwrap_or(false),
             stop_timeout: process.stop_timeout,
+            screen: Default::default(),
             check: process.check.clone(),
             // The hook shorthands ride the same route as the check:
             // the process-level lists ARE the implicit default
@@ -413,6 +414,11 @@ fn build_instruction(
             .collect(),
         deferred: preset.deferred,
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
+        clear_on_start: preset
+            .screen
+            .clear_on_start
+            .or(process.screen.clear_on_start)
+            .unwrap_or(false),
         // The PROCESS-level snapshot path, resolved vs the config dir
         // at load — the `cwd`/`env_files` convention — and carried by
         // EVERY preset's instruction: one file per process, whatever
