@@ -216,16 +216,26 @@ pub(super) fn handle_mouse(
                 .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
                 .map(|(_, index)| *index);
         } else if state.active == Tab::Setting {
-            // THE SETTING PAGE'S ROW HOVER: the same hit-test the
-            // clicks ride maps the pointer's cell to a row (the
-            // rows' rects recorded at the render, the strip_hits
-            // law; off the rows clears). Pure sight — the row bolds;
-            // it seats nothing, dispatches nothing.
-            state.setting_row_hover = state
-                .setting_row_hits
+            // THE SETTING PAGE'S SIGHT: the standing pane's options
+            // first (a cell is option or row, never both), then the
+            // rows — the same hit-tests the clicks ride (the rects
+            // recorded at the render, the strip_hits law; off them
+            // clears). Pure sight — the hit speaks the cyan pair in
+            // the render; it seats nothing, dispatches nothing.
+            state.setting_option_hover = state
+                .setting_option_hits
                 .iter()
                 .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
                 .map(|(_, index)| *index);
+            state.setting_row_hover = if state.setting_option_hover.is_some() {
+                None
+            } else {
+                state
+                    .setting_row_hits
+                    .iter()
+                    .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
+                    .map(|(_, index)| *index)
+            };
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
         // hint, never both (a row's match clears the hover whole).
@@ -359,32 +369,42 @@ pub(super) fn handle_mouse(
             }
         }
     }
-    // THE SETTING PAGE'S ROW CLICKS: a LEFT press on a row's rect
-    // walks the page's cursor to it and plays the row's interact —
-    // the click IS the space on the row it chose (the eye's seat
-    // follows; the radios move live, the draft fields answer their
-    // own laws). The right press stays unmapped; a modal owns the
-    // clicks as it owns the keys; other pages' registries are empty
-    // (the rects refill only on the setting page's render).
+    // THE SETTING PAGE'S CLICKS: a LEFT press on the standing pane's
+    // option picks it (the click IS the space on the option it chose
+    // — the mode's pick the live move, the leaf stamped behind); a
+    // LEFT press on a row's rect walks the page's cursor to it and
+    // plays the row's interact — the click IS the space on the row
+    // it chose (the eye's seat follows; a radio field's interact
+    // opens its pane, the draft fields answer their own laws). The
+    // options' registry reads first — a cell is option or row, never
+    // both. The right press stays unmapped; a modal owns the clicks
+    // as it owns the keys; other pages' registries are empty (the
+    // rects refill only on the setting page's render).
     if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
         && state.modal.is_none()
         && state.active == Tab::Setting
     {
-        for (rect, index) in &state.setting_row_hits {
+        for (rect, index) in &state.setting_option_hits {
             if rect_covers(rect, mouse.column, mouse.row) {
                 let index = *index;
-                let (prose, r#move) = state.setting.click_row(index);
-                if let Some(prose) = prose {
-                    state.note = Some(Note::new(prose, tokio::time::Instant::now()));
-                    state.rearm_note();
-                }
-                if let Some(moved) = r#move {
+                if let Some(moved) = state.setting.click_option(index) {
                     let leaf = moved.leaf();
                     match moved {
                         crate::tui::setting::ModeMove::Pin(mode) => state.pin_mode(mode),
                         crate::tui::setting::ModeMove::System => state.follow_system(),
                     }
                     state.setting.stamp_default(leaf);
+                }
+                return Flow::Continue;
+            }
+        }
+        for (rect, index) in &state.setting_row_hits {
+            if rect_covers(rect, mouse.column, mouse.row) {
+                let index = *index;
+                let prose = state.setting.click_row(index, state.theme_mode);
+                if let Some(prose) = prose {
+                    state.note = Some(Note::new(prose, tokio::time::Instant::now()));
+                    state.rearm_note();
                 }
                 return Flow::Continue;
             }

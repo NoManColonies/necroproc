@@ -2,65 +2,53 @@
 //! own settings file on a face, the door 147 built for opened. The
 //! body edits a DRAFT (born from the setting file's values when the
 //! file exists, else from the live resolved winners): the glyph face,
-//! the ring capacity, the light and dark palettes, and the boot-skip
-//! switch, each row its field's label and value, the whole block
-//! centered both axes (the tree body's own law). The mode radios live
-//! BESIDE the draft — the page's one live seat (light, dark and
-//! system, the session's state the selection; the choice moves live,
-//! session-only, the config never moving). NOTHING the draft holds
-//! lands in the session until the save lands: `enter` opens the
-//! confirm glass and the dispatch writes the file whole — the write
-//! the page's only act, 148's ear taking the rest (the theme, the
-//! glyphs and the ring apply live from the file's settle);
-//! `r` opens the reset glass and restores the built-in defaults. The
-//! theme rows breathe: a stepped palette previews LIVE while the
-//! cursor stands on the row (the dialog's whole-frame machinery,
-//! inherited), any departure restoring the session's face. The theme
-//! dialog this page retires spoke one mode's roster; the page speaks
-//! both — the spec its own law.
-
-use ratatui::layout::Rect;
-use ratatui::style::Modifier;
-use ratatui::style::Style;
-use ratatui::text::Line;
-use ratatui::text::Span;
-use ratatui::widgets::Widget;
+//! the ring capacity, the light and dark palettes, the mode, and the
+//! boot-skip switch, each row its field's label and value, the whole
+//! block centered both axes (the tree body's own law). The RADIO
+//! fields — the glyph face, both palettes, the mode — open the
+//! SELECTOR PANE on space: a section right of config, the `│` bar in
+//! the dim face between, the field's options the selectable list
+//! (the cursor's yellow gutter, the current choice's filled disk),
+//! the first option anchored to the field's own row. The pane's
+//! focus: `←/→` and their `h`/`l` twins switch it between the two
+//! panes, `esc` closes unlanded, space PICKS — the draft stamps (the
+//! mode's pick the live move through the session's doors, the leaf
+//! stamped behind it). NOTHING the draft holds lands in the file
+//! until the save lands: `enter` opens the confirm glass and the
+//! dispatch writes the file whole — the write the page's only act,
+//! the ear taking the rest (the theme, the glyphs and the ring apply
+//! live from the file's settle); `r` opens the reset glass and
+//! restores the built-in defaults. The theme fields breathe: a
+//! stepped palette previews LIVE while the cursor stands on the row,
+//! and while the pane stands on one the WALKED OPTION speaks — any
+//! departure restoring the session's face. The theme dialog this
+//! page retires spoke one mode's roster; the page speaks both — the
+//! spec its own law.
 
 use crate::config::DefaultMode;
 use crate::config::GlyphTheme;
 use crate::config::Ui;
 use crate::tui::capacity;
-use crate::tui::hint::HintHit;
-use crate::tui::hint::HintSink;
-use crate::tui::hint::HintSurface;
 use crate::tui::session::Session;
 use crate::tui::theme;
 
 use super::modal::ConfirmAction;
 use super::modal::Kind;
 
-/// The body's own hint legs — the widget footer's home (the user's
-/// word, byte for byte). Enter ALWAYS means save — never the field's;
-/// the legs speak the four verbs and nothing else.
-const BODY_LEGS: [(&str, &str); 4] = [
-    ("↑/↓", "select"),
-    ("space", "interact"),
-    ("r", "reset"),
-    ("enter", "save"),
-];
-
 /// The rows' addresses — the draft's fields first (the user's order:
-/// the glyph face, the ring, the palettes), the mode radios beside
-/// them, the intro switch last.
+/// the glyph face, the ring, the palettes, the mode), the intro
+/// switch last.
 const GLYPH_ROW: usize = 0;
 const RING_ROW: usize = 1;
 const LIGHT_ROW: usize = 2;
 const DARK_ROW: usize = 3;
-const MODE_LIGHT_ROW: usize = 4;
-const MODE_DARK_ROW: usize = 5;
-const MODE_SYSTEM_ROW: usize = 6;
-const INTRO_ROW: usize = 7;
-const ROW_COUNT: usize = 8;
+const MODE_ROW: usize = 4;
+const INTRO_ROW: usize = 5;
+const ROW_COUNT: usize = 6;
+
+/// The mode's own faces — the selector's options, the row's value
+/// word, the pick's map (the index the move speaks).
+const MODE_FACES: [&str; 3] = ["light", "dark", "system"];
 
 /// The valid glyph faces' roster, spoken — space steps it. The
 /// vocabulary's own order, the two faces the config names.
@@ -156,6 +144,38 @@ fn spoken_name(mode: theme::Mode, spoken: &str) -> Option<&'static str> {
         .copied()
 }
 
+/// The selector pane's seat — the field it opened from (the anchor
+/// row) and the walked option. Opened by the radio fields' interact,
+/// closed by the pick, `esc`, or any walk's departure.
+struct Selector {
+    /// The field row the pane serves — the options' vertical anchor.
+    field: usize,
+    /// The walked option (the gutter's yellow mark), seated on the
+    /// current choice at the open.
+    cursor: usize,
+}
+
+/// The two panes' focus — the config block or the standing selector.
+/// `Right` only ever stands while a selector does (the walk, the
+/// pick, and `esc` all return it left).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Focus {
+    Left,
+    Right,
+}
+
+/// The field's options, spoken — the selector's list. The glyph face
+/// the vocabulary's two, the palettes their mode's rosters, the mode
+/// its three faces.
+fn options(field: usize) -> Vec<&'static str> {
+    match field {
+        GLYPH_ROW => GLYPH_FACES.iter().map(|(spoken, _)| *spoken).collect(),
+        LIGHT_ROW => theme::roster_names(theme::Mode::Light).to_vec(),
+        DARK_ROW => theme::roster_names(theme::Mode::Dark).to_vec(),
+        _ => MODE_FACES.to_vec(),
+    }
+}
+
 /// The setting page's seat: the draft, the walked row, the capacity's
 /// open edit (the buffer and the seat it borrows), and the paths the
 /// draft's birth and the save's write speak.
@@ -177,6 +197,11 @@ pub(super) struct SettingPage {
     /// a good parse lands, a bad one keeps the last-good and speaks
     /// the footer note).
     edit: Option<String>,
+    /// The standing selector pane — `Some` while a radio field's
+    /// options stand right of config.
+    selector: Option<Selector>,
+    /// The panes' focus — left while no selector stands.
+    focus: Focus,
 }
 
 impl SettingPage {
@@ -191,6 +216,8 @@ impl SettingPage {
             draft: Draft::builtin(),
             cursor: GLYPH_ROW,
             edit: None,
+            selector: None,
+            focus: Focus::Left,
         }
     }
 
@@ -255,8 +282,26 @@ impl SettingPage {
     /// cursor stands on a theme row — the frame paints in it (the
     /// dialog's whole-frame machinery, inherited), the departure
     /// restoring the session's face by the breath's simple absence.
-    /// `None` everywhere else.
+    /// While a selector stands on a theme field the WALKED OPTION
+    /// speaks (the pane's own preview — the walk re-breathes live,
+    /// the pick landing the draft's stamp, `esc` restoring the
+    /// draft's word). `None` everywhere else.
     pub(super) fn preview_palette(&self) -> Option<theme::Palette> {
+        if let Some(selector) = &self.selector {
+            let names = options(selector.field);
+            let walked = names[selector.cursor % names.len()];
+            return match selector.field {
+                LIGHT_ROW => Some(theme::palette_of(theme::Mode::Light, walked)),
+                DARK_ROW => Some(theme::palette_of(theme::Mode::Dark, walked)),
+                _ => self.cursor_breath(),
+            };
+        }
+        self.cursor_breath()
+    }
+
+    /// The cursor's own breath — the draft's palette under the
+    /// walked row.
+    fn cursor_breath(&self) -> Option<theme::Palette> {
         match self.cursor {
             LIGHT_ROW => Some(theme::palette_of(theme::Mode::Light, self.draft.light)),
             DARK_ROW => Some(theme::palette_of(theme::Mode::Dark, self.draft.dark)),
@@ -351,19 +396,24 @@ impl SettingPage {
         self.draft = Draft::builtin();
     }
 
-    /// The walked row's seat — the tests' read.
-    #[cfg(test)]
-    pub(super) fn cursor(&self) -> usize {
-        self.cursor
-    }
-
     /// The page's walk: one step along the rows, WRAPPING both ends.
     /// A departure from an open edit validates it first (the walk
-    /// leaves the field; the field closes).
+    /// leaves the field; the field closes), and a standing selector
+    /// closes with it (the pane is a field's own seat — leaving the
+    /// field closes the pane).
     fn walk(&mut self, step: isize) -> Option<String> {
+        self.close_selector();
         let closed = self.close_edit();
         self.cursor = ((self.cursor as isize + step).rem_euclid(ROW_COUNT as isize)) as usize;
         closed
+    }
+
+    /// The selector's close — the pane folded, the focus returned
+    /// left. No pick lands (the pane's own law: only space or the
+    /// option's click lands).
+    fn close_selector(&mut self) {
+        self.selector = None;
+        self.focus = Focus::Left;
     }
 
     /// The capacity edit's close, validated: a good parse lands in
@@ -383,73 +433,165 @@ impl SettingPage {
         }
     }
 
-    /// THE INTERACT: space on the walked row — each field its own
-    /// law. The glyph face steps the roster; the capacity opens its
-    /// edit (the caret in the seat); the palettes step their mode's
-    /// roster (the breath rides the render); the radios return the
-    /// session's move (the page's one live seat — the CALLER applies
-    /// it through the session's own doors, the page never reaching
-    /// past its own struct); the intro toggles the draft. Enter is
+    /// THE INTERACT: space on the walked row (the focus left) — each
+    /// field its own law. The radio fields (the glyph face, both
+    /// palettes, the mode) OPEN their selector pane — the options
+    /// seated on the field's current choice, the focus moving right;
+    /// the stepping days retired. The capacity opens its edit (the
+    /// caret in the seat); the intro toggles the draft. Enter is
     /// NEVER a field's: the key arm routes it to the save before
     /// this sees it.
-    fn interact(&mut self) -> (Option<String>, Option<ModeMove>) {
+    fn interact(&mut self, theme_mode: theme::ModeState) -> Option<String> {
         match self.cursor {
-            GLYPH_ROW => {
-                let index = GLYPH_FACES
-                    .iter()
-                    .position(|(_, theme)| *theme == self.draft.glyphs)
-                    .unwrap_or(0);
-                self.draft.glyphs = GLYPH_FACES[(index + 1) % GLYPH_FACES.len()].1;
-                (None, None)
+            GLYPH_ROW | LIGHT_ROW | DARK_ROW | MODE_ROW => {
+                let names = options(self.cursor);
+                let seated = self.current_index(self.cursor, theme_mode, &names);
+                self.selector = Some(Selector {
+                    field: self.cursor,
+                    cursor: seated,
+                });
+                self.focus = Focus::Right;
+                None
             }
             RING_ROW => {
                 if self.edit.is_none() {
                     self.edit = Some(self.draft.ring_capacity.to_string());
-                    (None, None)
+                    None
                 } else {
-                    (self.close_edit(), None)
+                    self.close_edit()
                 }
             }
-            LIGHT_ROW => {
-                self.draft.light = step_name(theme::Mode::Light, self.draft.light);
-                (None, None)
-            }
-            DARK_ROW => {
-                self.draft.dark = step_name(theme::Mode::Dark, self.draft.dark);
-                (None, None)
-            }
-            MODE_LIGHT_ROW => (None, Some(ModeMove::Pin(theme::Mode::Light))),
-            MODE_DARK_ROW => (None, Some(ModeMove::Pin(theme::Mode::Dark))),
-            MODE_SYSTEM_ROW => (None, Some(ModeMove::System)),
             INTRO_ROW => {
                 self.draft.skip_intro = !self.draft.skip_intro;
-                (None, None)
+                None
             }
-            _ => (None, None),
+            _ => None,
         }
     }
 
-    /// The page's keys — the arm's whole law in one method: the walk
-    /// (the arrows, their un-advertised twins), space's interact, `r`
-    /// the reset glass, enter the save glass (ALWAYS the save —
-    /// a standing edit closes validated first: the save names the
-    /// draft whole, and the edit is a field's own departure). The
-    /// glass, when one rises, the note prose, when one speaks, and
-    /// the radio's move, when one fires — the caller's three lands.
+    /// The field's current choice, as an option index — the seat the
+    /// pane opens on (the disk's filled mark rides it too).
+    fn current_index(
+        &self,
+        field: usize,
+        theme_mode: theme::ModeState,
+        names: &[&'static str],
+    ) -> usize {
+        match field {
+            GLYPH_ROW => GLYPH_FACES
+                .iter()
+                .position(|(_, face)| *face == self.draft.glyphs)
+                .unwrap_or(0),
+            LIGHT_ROW => names
+                .iter()
+                .position(|name| *name == self.draft.light)
+                .unwrap_or(0),
+            DARK_ROW => names
+                .iter()
+                .position(|name| *name == self.draft.dark)
+                .unwrap_or(0),
+            _ => match theme_mode {
+                theme::ModeState::Light => 0,
+                theme::ModeState::Dark => 1,
+                theme::ModeState::System(_) => 2,
+            },
+        }
+    }
+
+    /// THE PICK: space on the walked option (the focus right) — the
+    /// pane closes and the option lands. The draft fields stamp
+    /// their value; the mode's pick returns the live move to the
+    /// caller (the session's doors apply it, the leaf stamped
+    /// behind — the page never reaching past its own struct).
+    fn pick(&mut self) -> Option<ModeMove> {
+        let selector = self.selector.take()?;
+        self.focus = Focus::Left;
+        match selector.field {
+            GLYPH_ROW => {
+                self.draft.glyphs = GLYPH_FACES[selector.cursor % GLYPH_FACES.len()].1;
+                None
+            }
+            LIGHT_ROW => {
+                let roster = theme::roster_names(theme::Mode::Light);
+                self.draft.light = roster[selector.cursor % roster.len()];
+                None
+            }
+            DARK_ROW => {
+                let roster = theme::roster_names(theme::Mode::Dark);
+                self.draft.dark = roster[selector.cursor % roster.len()];
+                None
+            }
+            _ => Some(match selector.cursor % MODE_FACES.len() {
+                0 => ModeMove::Pin(theme::Mode::Light),
+                1 => ModeMove::Pin(theme::Mode::Dark),
+                _ => ModeMove::System,
+            }),
+        }
+    }
+
+    /// The page's keys — the arm's whole law in one method. The
+    /// focus left: the walk (the arrows, their un-advertised twins —
+    /// a standing selector and a standing edit close on the
+    /// departure), space's interact, `r` the reset glass, enter the
+    /// save glass (ALWAYS the save — a standing edit closes validated
+    /// first: the save names the draft whole). The focus right (a
+    /// selector stands): the arrows walk the options, space PICKS,
+    /// `←/→`/`h`/`l` switch the focus back, `esc` closes unlanded —
+    /// enter STILL the save. The glass, when one rises, the note
+    /// prose, when one speaks, and the pick's move, when one lands —
+    /// the caller's three lands.
     pub(super) fn key(
         &mut self,
         code: crossterm::event::KeyCode,
+        theme_mode: theme::ModeState,
     ) -> (Option<Kind>, Option<String>, Option<ModeMove>) {
         match code {
             crossterm::event::KeyCode::Up | crossterm::event::KeyCode::Char('k') => {
-                (None, self.walk(-1), None)
+                match self.focus {
+                    Focus::Right => {
+                        self.walk_options(-1);
+                        (None, None, None)
+                    }
+                    Focus::Left => (None, self.walk(-1), None),
+                }
             }
             crossterm::event::KeyCode::Down | crossterm::event::KeyCode::Char('j') => {
-                (None, self.walk(1), None)
+                match self.focus {
+                    Focus::Right => {
+                        self.walk_options(1);
+                        (None, None, None)
+                    }
+                    Focus::Left => (None, self.walk(1), None),
+                }
             }
-            crossterm::event::KeyCode::Char(' ') => {
-                let (prose, r#move) = self.interact();
-                (None, prose, r#move)
+            // THE PANES' FOCUS: any of the four switches — from the
+            // config block to the standing pane or back (the wrap's
+            // own idiom: one other pane, either direction reaches
+            // it). No pane stands, the keys swallow.
+            crossterm::event::KeyCode::Left
+            | crossterm::event::KeyCode::Char('h')
+            | crossterm::event::KeyCode::Right
+            | crossterm::event::KeyCode::Char('l') => {
+                if self.selector.is_some() {
+                    self.focus = match self.focus {
+                        Focus::Left => Focus::Right,
+                        Focus::Right => Focus::Left,
+                    };
+                }
+                (None, None, None)
+            }
+            crossterm::event::KeyCode::Char(' ') => match self.focus {
+                Focus::Right => {
+                    let r#move = self.pick();
+                    (None, None, r#move)
+                }
+                Focus::Left => (None, self.interact(theme_mode), None),
+            },
+            crossterm::event::KeyCode::Esc => {
+                // The pane's close, unlanded — the chooser's own
+                // courtesy. No pane stands, the key swallows.
+                self.close_selector();
+                (None, None, None)
             }
             crossterm::event::KeyCode::Backspace => {
                 // The edit's trim — only while the field holds the
@@ -470,216 +612,73 @@ impl SettingPage {
                 (None, None, None)
             }
             crossterm::event::KeyCode::Enter => {
-                // THE SAVE, ALWAYS: the field's edit closes (a
-                // departure is a departure), the glass rises.
+                // THE SAVE, ALWAYS: the pane folds and the field's
+                // edit closes (a departure is a departure), the glass
+                // rises.
+                self.close_selector();
                 let note = self.close_edit();
                 (Some(self.save_glass()), note, None)
             }
-            crossterm::event::KeyCode::Char('r') => (Some(self.reset_glass()), None, None),
+            crossterm::event::KeyCode::Char('r') => {
+                self.close_selector();
+                (Some(self.reset_glass()), None, None)
+            }
             _ => (None, None, None),
         }
     }
 
-    /// The page's body over the content area: THE CENTERED BLOCK
-    /// first (the tree body's own law — half the horizontal slack
-    /// around the block's widest row, half the vertical air above the
-    /// first row when everything fits; an overflowing block clamps to
-    /// the top), then the top rule (the title), the bottom rule (the
-    /// widget's own hint legs), the draft's rows — each its field's
-    /// label and value, the walked row speaking its seat visibly (the
-    /// caret idiom the choosers speak: the yellow `>` in the gutter).
-    /// The theme rows breathe through the caller's palette (the
-    /// breath installed whole-frame before this render runs). The
-    /// rows' click rects land in the caller's registry — the click IS
-    /// the walk's seat plus the interact on the row it chose. The
-    /// mode state rides in as the copy it is: the radios' truth read,
-    /// never written (the live seat's movers are the key arm's law).
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn render(
-        &mut self,
-        buf: &mut ratatui::buffer::Buffer,
-        area: Rect,
-        theme_mode: theme::ModeState,
-        hint_hover: Option<(HintSurface, usize)>,
-        row_hover: Option<usize>,
-        modal_up: bool,
-        hits: &mut Vec<(Rect, HintHit)>,
-        row_hits: &mut Vec<(Rect, usize)>,
-    ) {
-        let top_row = Rect { height: 1, ..area };
-        let top = crate::tui::monitor::top_border(Some(&[Span::raw(TITLE.to_owned())]), area.width);
-        ratatui::widgets::Paragraph::new(top).render(top_row, buf);
-        let bottom_row = Rect {
-            y: area.y.saturating_add(area.height.saturating_sub(1)),
-            height: 1,
-            ..area
-        };
-        let mut sink = HintSink::new(HintSurface::SettingRule, hint_hover, modal_up, hits);
-        let hover = sink.hovered();
-        let bottom = crate::tui::monitor::bottom_border(
-            Some(&crate::tui::hint::compose(&BODY_LEGS, hover)),
-            0,
-            area.width,
-        );
-        ratatui::widgets::Paragraph::new(bottom).render(bottom_row, buf);
-        // THE WIDGET RULE'S TARGETS: the left slot's legs — behind
-        // `─══` (the cap, the pair, the air: offset 4, the rule's own
-        // chrome). The page has no scroll seat (the block centers or
-        // clamps), so the rule's right slot stays bare.
-        let budget = area.width.saturating_sub(10);
-        sink.row(&BODY_LEGS, area.x + 4, bottom_row.y, budget, false);
-
-        let body = Rect {
-            x: area.x,
-            y: area.y.saturating_add(1),
-            width: area.width,
-            height: area.height.saturating_sub(2),
-        };
-        // THE BLOCK'S ROWS, composed fresh each frame — the draft's
-        // truth (the edit's buffer speaking the capacity while the
-        // caret stands there), the radios the session's state —
-        // then the CENTERING (the tree body's own law): half the
-        // horizontal slack around the block's widest row, half the
-        // vertical air above the first row when everything fits; an
-        // overflowing block clamps to the top (no air, no pad).
-        let raw: Vec<Line<'static>> = (0..ROW_COUNT)
-            .map(|index| self.row(index, theme_mode, row_hover))
-            .collect();
-        let widest = raw.iter().map(|row| row.width()).max().unwrap_or(0);
-        let pad = (body.width as usize).saturating_sub(widest) / 2;
-        let air = (body.height as usize).saturating_sub(raw.len()) / 2;
-        let indent = " ".repeat(pad);
-        let mut view: Vec<Line<'static>> = vec![Line::from(String::new()); air];
-        view.extend(raw.into_iter().map(|row| {
-            let mut indented = vec![Span::raw(indent.clone())];
-            indented.extend(row.spans);
-            Line::from(indented)
-        }));
-        ratatui::widgets::Paragraph::new(view).render(body, buf);
-
-        // THE SEATS: the walked row's rect — the row's own cells at
-        // its painted address (the block's origin: the pad left, the
-        // air above) — recorded for the click's routing (the
-        // strip_hits law: the geometry settles at the render, the one
-        // site that always runs).
-        row_hits.clear();
-        for index in 0..ROW_COUNT {
-            let y = body.y + air as u16 + index as u16;
-            if y >= body.y + body.height {
-                break;
-            }
-            row_hits.push((
-                Rect {
-                    x: body.x,
-                    y,
-                    width: body.width,
-                    height: 1,
-                },
-                index,
-            ));
+    /// The selector's option walk — one step along the pane's list,
+    /// WRAPPING both ends.
+    fn walk_options(&mut self, step: isize) {
+        if let Some(selector) = self.selector.as_mut() {
+            let count = options(selector.field).len() as isize;
+            selector.cursor = ((selector.cursor as isize + step).rem_euclid(count)) as usize;
         }
-    }
-
-    /// One row's line — the label and the value, the walked row's
-    /// caret gutter (the choosers' idiom: the yellow `>` where the
-    /// cursor stands), the hovered row bolded (the mouse's sight).
-    /// The radios read the session's STATE (the live seat); the
-    /// capacity's value is the edit's buffer while the caret stands
-    /// in it; every other value the draft's.
-    fn row(
-        &self,
-        index: usize,
-        theme_mode: theme::ModeState,
-        hovered: Option<usize>,
-    ) -> Line<'static> {
-        let walked = index == self.cursor;
-        let mut spans: Vec<Span<'static>> = Vec::new();
-        if walked {
-            spans.push(Span::styled("> ", Style::new().fg(theme::caret())));
-        } else {
-            spans.push(Span::raw("  "));
-        }
-        let (label, value) = match index {
-            GLYPH_ROW => (
-                "glyphs",
-                GLYPH_FACES
-                    .iter()
-                    .find(|(_, theme)| *theme == self.draft.glyphs)
-                    .map(|(spoken, _)| (*spoken).to_owned())
-                    .unwrap_or_else(|| String::from("ascii")),
-            ),
-            RING_ROW => (
-                "ring capacity",
-                self.edit
-                    .clone()
-                    .unwrap_or_else(|| self.draft.ring_capacity.to_string()),
-            ),
-            LIGHT_ROW => ("theme light", self.draft.light.to_owned()),
-            DARK_ROW => ("theme dark", self.draft.dark.to_owned()),
-            MODE_LIGHT_ROW => ("mode light", radio(theme_mode == theme::ModeState::Light)),
-            MODE_DARK_ROW => ("mode dark", radio(theme_mode == theme::ModeState::Dark)),
-            MODE_SYSTEM_ROW => (
-                "mode system",
-                radio(matches!(theme_mode, theme::ModeState::System(_))),
-            ),
-            _ => (
-                "skip intro",
-                if self.draft.skip_intro {
-                    String::from("[x]")
-                } else {
-                    String::from("[ ]")
-                },
-            ),
-        };
-        // THE LABEL dim, the value in the plain face — the hint
-        // template's own voices; the hovered row bolds whole (the
-        // dialogs' hover law, the row's own cells).
-        let mut label_face = Style::new().add_modifier(Modifier::DIM);
-        let mut value_face = Style::new();
-        if hovered == Some(index) {
-            label_face = label_face.add_modifier(Modifier::BOLD);
-            value_face = value_face.add_modifier(Modifier::BOLD);
-        }
-        spans.push(Span::styled(format!("{label}: "), label_face));
-        spans.push(Span::styled(value, value_face));
-        Line::from(spans)
     }
 
     /// A row click's whole law — the walk's seat plus the interact on
     /// the row it chose (the filter boxes' own shape: the click IS
     /// the space on the row it chose). A standing edit validates
-    /// FIRST (the click is a departure from the field it leaves).
-    pub(super) fn click_row(&mut self, index: usize) -> (Option<String>, Option<ModeMove>) {
+    /// FIRST (the click is a departure from the field it leaves);
+    /// a standing selector folds the same way (a radio field's click
+    /// re-opens its pane seated).
+    pub(super) fn click_row(
+        &mut self,
+        index: usize,
+        theme_mode: theme::ModeState,
+    ) -> Option<String> {
         let note = self.close_edit();
+        self.close_selector();
         self.cursor = index;
-        let (interacted, r#move) = self.interact();
-        (note.or(interacted), r#move)
+        note.or(self.interact(theme_mode))
     }
-}
 
-/// The radio's voice — the filled disk while selected, the hollow
-/// while not (the lifecycle glyphs' own pair, one trailing blank
-/// riding).
-fn radio(selected: bool) -> String {
-    if selected {
-        String::from("●")
-    } else {
-        String::from("○")
+    /// An option click's whole law — the pane's cursor seats the
+    /// clicked option and the pick lands (the click IS the space on
+    /// the option it chose). No pane stands, nothing lands.
+    pub(super) fn click_option(&mut self, index: usize) -> Option<ModeMove> {
+        if let Some(selector) = self.selector.as_mut() {
+            selector.cursor = index;
+        }
+        self.pick()
     }
-}
 
-/// The page's title — the top rule's word.
-const TITLE: &str = " setting ";
+    /// The page's test reads — the selector's seat, the panes'
+    /// focus, the walked row.
+    #[cfg(test)]
+    pub(super) fn selector_seat(&self) -> Option<(usize, usize)> {
+        self.selector.as_ref().map(|s| (s.field, s.cursor))
+    }
 
-/// A roster step: the spoken name's next stop, WRAPPING both ends —
-/// the dialog's own walk, one palette per press.
-fn step_name(mode: theme::Mode, spoken: &str) -> &'static str {
-    let roster = theme::roster_names(mode);
-    let index = roster
-        .iter()
-        .position(|known| *known == spoken)
-        .unwrap_or(0);
-    roster[(index + 1) % roster.len()]
+    #[cfg(test)]
+    pub(super) fn focus_right(&self) -> bool {
+        self.focus == Focus::Right
+    }
+
+    #[cfg(test)]
+    pub(super) fn cursor(&self) -> usize {
+        self.cursor
+    }
 }
 
 /// The draft's resolved birth — the file absent's winners, gathered
@@ -713,7 +712,7 @@ impl DraftBirth {
     }
 }
 
-/// The mode radio's move — the page's live seat's word, the caller's
+/// The mode pick's move — the pane's live seat's word, the caller's
 /// to land through the session's own doors ([`Session::pin_mode`],
 /// [`Session::follow_system`]): the page never reaches past its own
 /// struct.
@@ -737,13 +736,14 @@ impl ModeMove {
 
 /// The keys' own door: the page's key law, the session's hands the
 /// caller keeps (the glass lands in the modal seat, the note prose
-/// in the note, the radio's move through the session's doors).
+/// in the note, the pick's move through the session's doors).
 pub(super) fn key(
     code: crossterm::event::KeyCode,
     state: &mut Session,
 ) -> (Option<Kind>, Option<String>, Option<ModeMove>) {
-    state.setting.key(code)
+    state.setting.key(code, state.theme_mode)
 }
 
+mod render;
 #[cfg(test)]
 mod tests;

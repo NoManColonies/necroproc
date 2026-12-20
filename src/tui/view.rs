@@ -299,15 +299,18 @@ pub(super) fn draw<B: Backend>(
         // rects refill at the log page's own render; on every other
         // page the registry stays empty and the hover reads cleared.
         state.filter_hits.clear();
-        // THE SETTING PAGE'S ROW TARGETS the same law: the rows'
-        // rects refill at the setting page's own render; on every
-        // other page the registry stays empty.
+        // THE SETTING PAGE'S ROW TARGETS the same law: the rows' and
+        // the standing pane's options' rects refill at the setting
+        // page's own render; on every other page the registries stay
+        // empty.
         state.setting_row_hits.clear();
+        state.setting_option_hits.clear();
         if state.active != crate::tui::driver::Tab::Logs {
             state.filter_hover = None;
         }
         if state.active != crate::tui::driver::Tab::Setting {
             state.setting_row_hover = None;
+            state.setting_option_hover = None;
         }
         // THE SEARCH CARET'S CLAIM beside them: the rule slot's own
         // cell cleared whole each frame (the dashboard's renders
@@ -453,6 +456,7 @@ pub(super) fn draw<B: Backend>(
                 let mut scratch = Vec::new();
                 let mut scratch_filter = Vec::new();
                 let mut scratch_rows = Vec::new();
+                let mut scratch_options = Vec::new();
                 let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
                 outgoing.set_style(content_area, Style::new().bg(theme::page()));
                 render_page(
@@ -467,10 +471,12 @@ pub(super) fn draw<B: Backend>(
                     state.hint_hover,
                     state.filter_hover,
                     state.setting_row_hover,
+                    state.setting_option_hover,
                     state.modal.is_some(),
                     &mut scratch,
                     &mut scratch_filter,
                     &mut scratch_rows,
+                    &mut scratch_options,
                 );
                 let mut incoming = ratatui::buffer::Buffer::empty(content_area);
                 incoming.set_style(content_area, Style::new().bg(theme::page()));
@@ -486,10 +492,12 @@ pub(super) fn draw<B: Backend>(
                     state.hint_hover,
                     state.filter_hover,
                     state.setting_row_hover,
+                    state.setting_option_hover,
                     state.modal.is_some(),
                     &mut scratch,
                     &mut scratch_filter,
                     &mut scratch_rows,
+                    &mut scratch_options,
                 );
                 // THE CAMERA'S CLEAR: the wash's shade back over the
                 // content band before the slices land (the blits tile
@@ -513,10 +521,12 @@ pub(super) fn draw<B: Backend>(
                 state.hint_hover,
                 state.filter_hover,
                 state.setting_row_hover,
+                state.setting_option_hover,
                 state.modal.is_some(),
                 &mut state.hint_hits,
                 &mut state.filter_hits,
                 &mut state.setting_row_hits,
+                &mut state.setting_option_hits,
             ),
         }
 
@@ -744,10 +754,12 @@ fn render_page(
     hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
     filter_hover: Option<usize>,
     row_hover: Option<usize>,
+    option_hover: Option<usize>,
     modal_up: bool,
     hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
     filter_hits: &mut Vec<(Rect, usize)>,
     row_hits: &mut Vec<(Rect, usize)>,
+    option_hits: &mut Vec<(Rect, usize)>,
 ) {
     match tab {
         Tab::Monitor => {
@@ -906,11 +918,21 @@ fn render_page(
         ),
         // THE SETTING PAGE: the draft's centered block — the fields,
         // the walked row's seat, the rules and the widget legs, the
-        // whole face living in its own module. The theme rows'
-        // breath stood at the frame's head (the caller's guard).
+        // standing pane's options right of config, the whole face
+        // living in its own module. The theme fields' breath stood at
+        // the frame's head (the caller's guard).
         Tab::Setting => {
             setting.render(
-                buf, area, theme_mode, hint_hover, row_hover, modal_up, hits, row_hits,
+                buf,
+                area,
+                theme_mode,
+                hint_hover,
+                row_hover,
+                option_hover,
+                modal_up,
+                hits,
+                row_hits,
+                option_hits,
             );
         }
     }

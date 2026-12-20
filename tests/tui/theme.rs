@@ -145,6 +145,7 @@ fn the_mode_flip_and_the_page_breathe_the_palette() {
     // standing glass would own the keys and swallow it).
     type_keys!(&mut writer, b"t");
     type_keys!(&mut writer, b"4");
+    wait_slide_landed();
     wait_until(&captured, &[" setting ", "theme light"]);
     let screen = screen_text(&captured);
     assert!(!screen.contains("themes"), "no dialog anywhere: {screen:?}");
@@ -157,19 +158,39 @@ fn the_mode_flip_and_the_page_breathe_the_palette() {
     type_keys!(&mut writer, b"\x1b[B");
     type_keys!(&mut writer, b"\x1b[B");
 
-    // THE STEP'S BREATH: space steps dracula-light to
-    // `gruvbox-light` and the WHOLE FRAME wears the candidate — the
-    // footer's cell and the body's cell the candidate's page —
-    // while the session's choice never moved.
+    // THE PANE'S BREATH: space opens the light field's selector —
+    // the options stand right of config, the walk steps the option
+    // to `gruvbox-light` and the WHOLE FRAME wears it — the
+    // footer's cell and the body's cell the option's page — while
+    // the config row still speaks the draft's word (the ink
+    // unlanded until the pick).
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["gruvbox-light"]);
+    type_keys!(&mut writer, b"\x1b[B");
+    wait_bg(&captured, 23, 30, Paint::Rgb(0xfb, 0xf1, 0xc7));
+    wait_bg(&captured, 10, 46, Paint::Rgb(0xfb, 0xf1, 0xc7));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("theme light: dracula-light"),
+        "the walked option never lands the row: {screen:?}"
+    );
+
+    // THE PICK LANDS: space on the walked option — the pane folds,
+    // the draft stamps, the row speaks the choice, and the breath
+    // follows the stamped draft (the frame keeps the option's page).
     type_keys!(&mut writer, b" ");
     wait_until(&captured, &["theme light: gruvbox-light"]);
     wait_bg(&captured, 23, 30, Paint::Rgb(0xfb, 0xf1, 0xc7));
-    wait_bg(&captured, 10, 46, Paint::Rgb(0xfb, 0xf1, 0xc7));
+    let screen = screen_text(&captured);
+    assert!(
+        !screen.contains("solarized-light"),
+        "the pick closed the pane: {screen:?}"
+    );
 
     // THE DEPARTURE RESTORES: two steps off the light row (the dark
     // row between breathes its own draft — the machinery's honest
     // reach) — the frame repaints in the session's own palette (the
-    // light default's page), the draft's ink unlanded.
+    // light default's page), the draft's ink stowed for the save.
     type_keys!(&mut writer, b"\x1b[B");
     type_keys!(&mut writer, b"\x1b[B");
     wait_bg(&captured, 23, 30, Paint::Rgb(0xf8, 0xf8, 0xf2));
@@ -414,6 +435,7 @@ fn the_curated_boot_steps_its_roster_on_the_page() {
     // THE PAGE SPEAKS THE BOOT'S CUT: the dark row's value the
     // curated name (the draft's birth reads the resolved winners).
     type_keys!(&mut writer, b"4");
+    wait_slide_landed();
     wait_until(&captured, &["theme dark: tokyo-night"]);
 
     // THE WALK TO THE DARK ROW: three steps down from the glyphs.
@@ -421,15 +443,30 @@ fn the_curated_boot_steps_its_roster_on_the_page() {
         type_keys!(&mut writer, b"\x1b[B");
     }
 
-    // THE STEP: space walks the roster — tokyo-night's next stop
-    // catppuccin-mocha — and the WHOLE FRAME breathes it, the
-    // footer's cell the candidate's page.
+    // THE PANE'S BREATH: space opens the dark field's selector —
+    // seated on the curated cut — the walk steps the option to
+    // catppuccin-mocha and the WHOLE FRAME breathes it, the
+    // footer's cell the option's page, the config row still the
+    // boot's word.
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["● tokyo-night"]);
+    type_keys!(&mut writer, b"\x1b[B");
+    wait_until(&captured, &["○ catppuccin-mocha"]);
+    wait_bg(&captured, 23, 30, Paint::Rgb(0x1e, 0x1e, 0x2e));
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("theme dark: tokyo-night"),
+        "the walked option never lands the row: {screen:?}"
+    );
+
+    // THE PICK LANDS: the draft stamps the walked cut — the row
+    // speaks it, the breath follows the stamped draft.
     type_keys!(&mut writer, b" ");
     wait_until(&captured, &["theme dark: catppuccin-mocha"]);
     wait_bg(&captured, 23, 30, Paint::Rgb(0x1e, 0x1e, 0x2e));
 
-    // THE DEPARTURE RESTORES THE BOOT'S FACE: nothing landed — the
-    // frame back in the curated cut, the draft's ink unlanded.
+    // THE DEPARTURE RESTORES THE BOOT'S FACE: the draft's ink stowed
+    // for the save — the frame back in the curated cut.
     type_keys!(&mut writer, b"\x1b[B");
     wait_bg(&captured, 23, 30, Paint::Rgb(0x1a, 0x1b, 0x26));
     wait_paint(&captured, DARK_KEY);
@@ -470,16 +507,22 @@ fn the_system_state_wears_its_mark_and_flips_out_pinned() {
     wait_paint(&captured, DARK_KEY);
     wait_until(&captured, &["☾"]);
 
-    // THE PAGE'S RADIO: six steps down from the glyphs — mode
-    // system — and space enters the following state.
+    // THE PAGE'S MODE PICK: four steps down from the glyphs to the
+    // mode row — the pane opens seated on the boot's dark, the walk
+    // lands system, the pick enters the following state.
     type_keys!(&mut writer, b"4");
+    wait_slide_landed();
     wait_until(&captured, &[" setting "]);
-    for _ in 0..6 {
+    for _ in 0..4 {
         type_keys!(&mut writer, b"\x1b[B");
     }
-    wait_until(&captured, &["mode system: ○"]);
+    wait_until(&captured, &["mode: dark"]);
     type_keys!(&mut writer, b" ");
-    wait_until(&captured, &["mode system: ●"]);
+    wait_until(&captured, &["● dark"]);
+    type_keys!(&mut writer, b"\x1b[B");
+    wait_until(&captured, &["○ system"]);
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["mode: system"]);
     wait_until(&captured, &["𝐀"]);
     wait_until_gone(&captured, "☾");
 

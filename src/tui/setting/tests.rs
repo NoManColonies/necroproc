@@ -2,10 +2,13 @@
 //! the resolved winners), the walk and the per-field interact, the
 //! capacity's edit and its validity gate, the save's serialization
 //! (the draft whole, the mode's leaf carried), the reset's target,
-//! the breath's palette, the mode radio's live move and its ink
+//! the breath's palette (the cursor's and the pane's walked option),
+//! the selector pane (the seated open, the pick's stamp, the panes'
+//! focus, the escape's close), the mode pick's live move and its ink
 //! stamp, the flip's direct write (the file's truth restated, the
-//! winners' materialization, the unparsable refusal), and the page's
-//! glasses — the crate pattern's own tests directory.
+//! winners' materialization, the unparsable refusal), the hover's
+//! cyan pair, and the page's glasses — the crate pattern's own tests
+//! directory.
 
 use crossterm::event::KeyCode;
 use std::sync::Arc;
@@ -19,6 +22,8 @@ use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 use crate::tui::session::Session;
 use crate::tui::theme;
+
+mod render;
 
 /// A session at the bare-test world's defaults — the draft birth's
 /// resolved side reads it (the boot's snapshot carries no config in
@@ -37,12 +42,21 @@ fn page() -> SettingPage {
     )
 }
 
+/// The bare key's law — the page's own answer at the boot's dark
+/// (the tests' world's state), no lands applied.
+fn tap(
+    page: &mut SettingPage,
+    code: KeyCode,
+) -> (Option<Kind>, Option<String>, Option<super::ModeMove>) {
+    page.key(code, theme::ModeState::Dark)
+}
+
 /// The key arm's whole law in one helper — the page's key, then the
-/// three lands (the glass, the note's prose, the radio's move and
-/// its ink stamp) exactly as the loop's arm speaks them. The tests
-/// read the same shape the production arm runs.
+/// three lands (the glass, the note's prose, the pick's move and its
+/// ink stamp) exactly as the loop's arm speaks them. The tests read
+/// the same shape the production arm runs.
 fn press(page: &mut SettingPage, state: &mut Session, code: KeyCode) -> Option<String> {
-    let (glass, prose, r#move) = page.key(code);
+    let (glass, prose, r#move) = page.key(code, state.theme_mode);
     state.modal = glass;
     if let Some(moved) = r#move {
         let leaf = moved.leaf();
@@ -187,9 +201,13 @@ fn the_reset_restores_the_builtin_defaults() {
         4321,
         None,
     ));
-    let (_, _, r#move) = page.key(KeyCode::Char(' ')); // glyphs → nerd-font
+    let (_, _, r#move) = tap(&mut page, KeyCode::Char(' ')); // the glyph pane opens
+    assert!(r#move.is_none(), "the open never moves");
+    let (_, _, r#move) = tap(&mut page, KeyCode::Down); // nerd-font walked
     assert!(r#move.is_none());
-    let (glass, _, _) = page.key(KeyCode::Char('r'));
+    let (_, _, r#move) = tap(&mut page, KeyCode::Char(' ')); // the pick lands
+    assert!(r#move.is_none(), "the draft fields pick in place");
+    let (glass, _, _) = tap(&mut page, KeyCode::Char('r'));
     assert!(
         matches!(
             glass,
@@ -207,42 +225,64 @@ fn the_reset_restores_the_builtin_defaults() {
 }
 
 /// THE WALK: the rows wrap both ends, and space answers the row the
-/// cursor stands on — the glyphs step, the intro toggles, the radios
-/// move the session's state LIVE (light, then system).
+/// cursor stands on — the radio fields open their pane seated, the
+/// pane's walk steps the options, the pick lands (the glyph face
+/// stamped), the mode's pick moves the session LIVE (light, then
+/// system), the intro toggles.
 #[test]
 fn the_walk_wraps_and_space_answers_each_row() {
     let mut page = page();
     let mut state = session();
 
     // The wrap: one up from the first row lands on the last.
-    page.key(KeyCode::Up);
+    tap(&mut page, KeyCode::Up);
     assert_eq!(page.cursor(), super::INTRO_ROW, "the wrap's top end");
-    page.key(KeyCode::Down);
+    tap(&mut page, KeyCode::Down);
     assert_eq!(page.cursor(), super::GLYPH_ROW, "the wrap's bottom end");
 
-    // The glyphs step: ascii → nerd-font.
+    // The glyph pane: space opens seated on the draft's face (ascii),
+    // the walk steps nerd-font, the pick stamps the draft.
     press(&mut page, &mut state, KeyCode::Char(' '));
-    assert_eq!(page.draft().glyphs, GlyphTheme::NerdFont);
+    assert_eq!(
+        page.selector_seat(),
+        Some((super::GLYPH_ROW, 0)),
+        "the pane seated on the current face"
+    );
+    assert!(page.focus_right(), "the focus moved right");
+    press(&mut page, &mut state, KeyCode::Down);
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert_eq!(page.draft().glyphs, GlyphTheme::NerdFont, "the pick's ink");
+    assert_eq!(page.selector_seat(), None, "the pick closed the pane");
 
-    // The radios: the mode light row pins light live; the system row
-    // enters the following state (the carried mode the machine's
-    // answer — the bare-test world's detect, whatever it reads).
-    page.key(KeyCode::Down); // ring
-    page.key(KeyCode::Down); // light
-    page.key(KeyCode::Down); // dark
-    press(&mut page, &mut state, KeyCode::Down); // mode light
+    // The mode pane: four rows down — the pane opens seated on the
+    // boot's dark, the walk lands system, the pick moves the session
+    // LIVE (the carried mode the machine's answer — the bare-test
+    // world's detect, whatever it reads).
+    for _ in 0..4 {
+        tap(&mut page, KeyCode::Down); // ring, light, dark, mode
+    }
+    assert_eq!(page.cursor(), super::MODE_ROW, "the mode row walked");
     press(&mut page, &mut state, KeyCode::Char(' '));
-    assert_eq!(state.theme_mode, theme::ModeState::Light, "the pin live");
-    page.key(KeyCode::Down); // mode dark
-    press(&mut page, &mut state, KeyCode::Down); // mode system
+    assert_eq!(
+        page.selector_seat(),
+        Some((super::MODE_ROW, 1)),
+        "the pane seated on the boot's dark"
+    );
+    press(&mut page, &mut state, KeyCode::Down);
     press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(
         matches!(state.theme_mode, theme::ModeState::System(_)),
         "the following state entered"
     );
+    assert_eq!(
+        page.default_leaf(),
+        Some(DefaultMode::System),
+        "the pick's leaf stamped"
+    );
 
-    // The intro toggles the draft.
-    page.key(KeyCode::Down); // wrap: intro
+    // The intro toggles the draft (the wrap: one down from the mode
+    // row lands on the last row).
+    tap(&mut page, KeyCode::Down); // wrap: intro
     press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(page.draft().skip_intro, "the toggle landed");
     press(&mut page, &mut state, KeyCode::Char(' '));
@@ -259,26 +299,26 @@ fn the_capacity_edit_opens_types_and_closes_validated() {
 
     // The edit opens with the draft's value restated — the caret in
     // the seat, the buffer the field's own text.
-    page.key(KeyCode::Down); // the ring row
-    page.key(KeyCode::Char(' ')); // the edit opens
+    tap(&mut page, KeyCode::Down); // the ring row
+    tap(&mut page, KeyCode::Char(' ')); // the edit opens
     for _ in 0..4 {
-        page.key(KeyCode::Backspace); // the restated 1000 trimmed away
+        tap(&mut page, KeyCode::Backspace); // the restated 1000 trimmed away
     }
-    page.key(KeyCode::Char('7'));
-    page.key(KeyCode::Char('7'));
-    page.key(KeyCode::Char('8'));
+    tap(&mut page, KeyCode::Char('7'));
+    tap(&mut page, KeyCode::Char('7'));
+    tap(&mut page, KeyCode::Char('8'));
     let prose = press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(prose.is_none(), "a good parse speaks nothing");
     assert_eq!(page.draft().ring_capacity, 778, "the value landed");
 
     // THE BAD CLOSE: out of range — the ceiling's own law — keeps
     // the last-good and speaks the note.
-    page.key(KeyCode::Char(' '));
+    tap(&mut page, KeyCode::Char(' '));
     for _ in 0..3 {
-        page.key(KeyCode::Backspace);
+        tap(&mut page, KeyCode::Backspace);
     }
     for _ in 0..10 {
-        page.key(KeyCode::Char('9')); // 9999999999 — past the ceiling
+        tap(&mut page, KeyCode::Char('9')); // 9999999999 — past the ceiling
     }
     let prose = press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(prose.is_some(), "the out-of-range value speaks the note");
@@ -286,18 +326,18 @@ fn the_capacity_edit_opens_types_and_closes_validated() {
 
     // THE DIGIT GUARD: letters land nowhere — the buffer untouched,
     // the close valid, the value kept.
-    page.key(KeyCode::Char(' '));
-    page.key(KeyCode::Char('a'));
+    tap(&mut page, KeyCode::Char(' '));
+    tap(&mut page, KeyCode::Char('a'));
     let prose = press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(prose.is_none(), "the letter never entered the buffer");
     assert_eq!(page.draft().ring_capacity, 778, "the value stood");
 
     // Backspace trims the buffer before the close.
-    page.key(KeyCode::Char(' '));
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Char('1'));
+    tap(&mut page, KeyCode::Char(' '));
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Char('1'));
     let prose = press(&mut page, &mut state, KeyCode::Char(' '));
     assert!(prose.is_none(), "the trimmed parse good");
     assert_eq!(page.draft().ring_capacity, 1, "the trimmed value landed");
@@ -309,13 +349,13 @@ fn the_capacity_edit_opens_types_and_closes_validated() {
 fn the_walk_validates_a_standing_edit() {
     let mut page = page();
     let mut state = session();
-    page.key(KeyCode::Down);
-    page.key(KeyCode::Char(' '));
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Char('2'));
+    tap(&mut page, KeyCode::Down);
+    tap(&mut page, KeyCode::Char(' '));
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Char('2'));
     // The walk leaves the field — the buffer closes with it.
     let prose = press(&mut page, &mut state, KeyCode::Down);
     assert!(prose.is_none());
@@ -328,13 +368,13 @@ fn the_walk_validates_a_standing_edit() {
 #[test]
 fn enter_always_opens_the_save_glass() {
     let mut page = page();
-    page.key(KeyCode::Down);
-    page.key(KeyCode::Char(' '));
+    tap(&mut page, KeyCode::Down);
+    tap(&mut page, KeyCode::Char(' '));
     for _ in 0..4 {
-        page.key(KeyCode::Backspace);
+        tap(&mut page, KeyCode::Backspace);
     }
-    page.key(KeyCode::Char('3'));
-    let (glass, _, _) = page.key(KeyCode::Enter);
+    tap(&mut page, KeyCode::Char('3'));
+    let (glass, _, _) = tap(&mut page, KeyCode::Enter);
     assert!(
         matches!(
             glass,
@@ -358,20 +398,20 @@ fn the_breath_stands_on_the_theme_rows_alone() {
         page.preview_palette().is_none(),
         "the glyphs row breathes not"
     );
-    page.key(KeyCode::Down);
-    page.key(KeyCode::Down);
+    tap(&mut page, KeyCode::Down);
+    tap(&mut page, KeyCode::Down);
     assert_eq!(
         page.preview_palette(),
         Some(theme::palette_of(theme::Mode::Light, page.draft().light)),
         "the light row breathes the draft's light palette"
     );
-    page.key(KeyCode::Down);
+    tap(&mut page, KeyCode::Down);
     assert_eq!(
         page.preview_palette(),
         Some(theme::palette_of(theme::Mode::Dark, page.draft().dark)),
         "the dark row breathes the draft's dark palette"
     );
-    page.key(KeyCode::Down);
+    tap(&mut page, KeyCode::Down);
     assert!(
         page.preview_palette().is_none(),
         "the radio row breathes not"
@@ -380,27 +420,89 @@ fn the_breath_stands_on_the_theme_rows_alone() {
 
 /// THE CLICK'S LAW: a row click seats the cursor and plays the
 /// interact — a standing edit validating first (the departure's
-/// law).
+/// law), a radio field's click its pane opening.
 #[test]
 fn the_click_seats_and_interacts() {
     let mut page = page();
     // The intro row, from the first row: a click on it toggles.
-    let (note, r#move) = page.click_row(super::INTRO_ROW);
-    assert!(note.is_none() && r#move.is_none());
+    let note = page.click_row(super::INTRO_ROW, theme::ModeState::Dark);
+    assert!(note.is_none());
     assert_eq!(page.cursor(), super::INTRO_ROW);
     assert!(page.draft().skip_intro, "the click played the toggle");
 
     // A standing edit validates before the click's own act — the
     // click is a departure, the buffer's parse the field's own close.
-    page.click_row(super::RING_ROW);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Backspace);
-    page.key(KeyCode::Char('5'));
-    let (note, _) = page.click_row(super::INTRO_ROW);
+    page.click_row(super::RING_ROW, theme::ModeState::Dark);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Backspace);
+    tap(&mut page, KeyCode::Char('5'));
+    let note = page.click_row(super::INTRO_ROW, theme::ModeState::Dark);
     assert!(note.is_none(), "the validated buffer spoke nothing");
     assert_eq!(page.draft().ring_capacity, 5, "the departure landed");
+
+    // A radio field's click opens its pane — seated on the field's
+    // current choice, the focus right.
+    let note = page.click_row(super::GLYPH_ROW, theme::ModeState::Dark);
+    assert!(note.is_none());
+    assert_eq!(
+        page.selector_seat(),
+        Some((super::GLYPH_ROW, 0)),
+        "the click opened the pane"
+    );
+    assert!(page.focus_right(), "the focus followed the pane");
+}
+
+/// THE PANES' FOCUS: the four keys switch it both ways while the
+/// pane stands and swallow while none does; `esc` closes unlanded;
+/// the walk's departure closes the pane behind it.
+#[test]
+fn the_focus_keys_switch_the_panes_and_the_departures_close_them() {
+    let mut p = page();
+    // No pane stands: the four keys swallow — nothing borns, no seat
+    // moves.
+    tap(&mut p, KeyCode::Right);
+    tap(&mut p, KeyCode::Char('l'));
+    assert!(p.selector_seat().is_none(), "no pane borns bare");
+    assert!(!p.focus_right(), "the focus stayed left");
+
+    // The pane stands (the light row's space): the four keys toggle
+    // the focus — either direction reaches the one other pane.
+    tap(&mut p, KeyCode::Down);
+    tap(&mut p, KeyCode::Down);
+    tap(&mut p, KeyCode::Char(' '));
+    assert!(p.focus_right(), "the open seated the focus right");
+    tap(&mut p, KeyCode::Right);
+    assert!(!p.focus_right(), "right switched back");
+    tap(&mut p, KeyCode::Char('h'));
+    assert!(p.focus_right(), "h switched right");
+    tap(&mut p, KeyCode::Char('l'));
+    assert!(!p.focus_right(), "l switched back");
+    tap(&mut p, KeyCode::Left);
+    assert!(p.focus_right(), "left switched right");
+
+    // The walk with the focus left is a departure — the pane folds
+    // (and the focus stays left). One more toggle returns left
+    // first.
+    tap(&mut p, KeyCode::Right);
+    assert!(!p.focus_right(), "the focus back left");
+    tap(&mut p, KeyCode::Down);
+    assert_eq!(p.selector_seat(), None, "the walk closed the pane");
+    assert!(!p.focus_right());
+    assert_eq!(p.cursor(), super::DARK_ROW, "the walk's own step");
+
+    // The pane's cursor never touches the draft: the walk, `esc`
+    // closes unlanded — the draft's word keeps.
+    let before = p.draft().light;
+    tap(&mut p, KeyCode::Up);
+    tap(&mut p, KeyCode::Char(' ')); // the light pane again
+    tap(&mut p, KeyCode::Down);
+    tap(&mut p, KeyCode::Down);
+    tap(&mut p, KeyCode::Esc);
+    assert_eq!(p.selector_seat(), None, "esc closed the pane");
+    assert!(!p.focus_right(), "esc returned the focus");
+    assert_eq!(p.draft().light, before, "the close never lands");
 }
 
 /// THE RETIREMENT'S LAW, pinned here where the dialog died: no `t`
@@ -465,11 +567,10 @@ fn the_mode_icon_wears_the_states_face() {
     );
 }
 
-/// THE RADIO'S INK: the pin and the following state move the session
-/// LIVE and stamp the draft's leaf behind the move — the save, when
-/// it comes, carries the choice into the file (the user's word: the
-/// mode persists). The snapshot and the picks never move at the
-/// radio itself.
+/// THE PICK'S INK: the mode pick's live move and the draft's stamp —
+/// the save, when it comes, carries the choice into the file (the
+/// user's word: the mode persists). The snapshot and the picks never
+/// move at the pick itself.
 #[test]
 fn the_radios_move_the_session_and_stamp_the_leaf() {
     let mut page = page();
@@ -477,14 +578,31 @@ fn the_radios_move_the_session_and_stamp_the_leaf() {
     let snapshot_before = state.theme_snapshot;
     let picks_before = state.theme_pick;
 
-    let (_, r#move) = page.click_row(super::MODE_LIGHT_ROW);
-    if let Some(super::ModeMove::Pin(mode)) = r#move {
+    // The row's click opens the pane; the option's click picks —
+    // light first, the live pin landing through the caller's doors.
+    assert!(
+        page.click_row(super::MODE_ROW, theme::ModeState::Dark)
+            .is_none()
+    );
+    if let Some(super::ModeMove::Pin(mode)) = page.click_option(0) {
         let leaf = super::ModeMove::Pin(mode).leaf();
         state.pin_mode(mode);
         page.stamp_default(leaf);
     }
-    let (_, r#move) = page.click_row(super::MODE_SYSTEM_ROW);
-    if r#move == Some(super::ModeMove::System) {
+    assert_eq!(state.theme_mode, theme::ModeState::Light, "the pin live");
+
+    // The pane re-opens seated on the new current (the pane folded
+    // at the pick — the click re-seats), system picked.
+    assert!(
+        page.click_row(super::MODE_ROW, theme::ModeState::Light)
+            .is_none()
+    );
+    assert_eq!(
+        page.selector_seat(),
+        Some((super::MODE_ROW, 0)),
+        "the pane re-seated on the picked face"
+    );
+    if page.click_option(2) == Some(super::ModeMove::System) {
         state.follow_system();
         page.stamp_default(DefaultMode::System);
     }
@@ -494,7 +612,7 @@ fn the_radios_move_the_session_and_stamp_the_leaf() {
     assert_eq!(
         page.draft().default,
         Some(DefaultMode::System),
-        "the walked radio's leaf stamped"
+        "the walked pick's leaf stamped"
     );
 
     // The save carries the stamp: the leaf in the document's bytes.

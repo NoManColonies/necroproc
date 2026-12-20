@@ -409,16 +409,23 @@ which a per-chunk cost reads as a per-byte one.
   dark palettes, and the intro switch are a DRAFT — nothing lands
   until `enter` opens the confirm glass and the write lands (the
   ear then applies the rest), `r` restores the draft to the
-  built-in defaults behind its own glass. The mode radios move the
-  session LIVE (light, dark, and `system` — the following state,
-  the corner icon wearing `𝐀` while it stands) and stamp the
-  draft's leaf — the save carries the choice into the file. The
-  mode flip (`0` or the corner's click) persists on its own: the
-  leaf written into the file directly, no glass — and the next boot
-  wears the flipped mode. The
-  theme rows breathe: a stepped palette previews in the whole frame
-  while the cursor stands on the row. The `t theme` dialog is
-  retired — the page its only successor.
+  built-in defaults behind its own glass. The radio fields (the
+  glyph face, both palettes, the mode) open their selector pane on
+  space — a section right of config behind the dim `│` bar, the
+  options the selectable list anchored to the field's own row,
+  `←/→` and `h`/`l` switching the focus between the two panes,
+  `esc` closing unlanded, space picking: the draft stamps, and the
+  mode's pick moves the session LIVE (light, dark, and `system` —
+  the following state, the corner icon wearing `𝐀` while it
+  stands) with its leaf stamped — the save carries the choice into
+  the file. The mode flip (`0` or the corner's click) persists on
+  its own: the leaf written into the file directly, no glass — and
+  the next boot wears the flipped mode. The theme fields breathe:
+  a stepped palette previews in the whole frame while the cursor
+  stands on the row, and a theme pane's walked option speaks in
+  the same breath. The rows and options wear the cyan `>` `<` pair
+  under the pointer. The `t theme` dialog is retired — the page
+  its only successor.
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
   client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
   `G` home to the live tail, the wheel riding too — the frozen pane's `z`

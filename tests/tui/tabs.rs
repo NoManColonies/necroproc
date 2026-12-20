@@ -423,7 +423,7 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
     wait_until(&captured, &[" setting ", "theme light: dracula-light"]);
     let screen = screen_text(&captured);
     assert!(
-        screen.contains("mode system") && screen.contains("skip intro"),
+        screen.contains("mode: ") && screen.contains("skip intro"),
         "the draft's fields painted: {screen:?}"
     );
 

@@ -302,12 +302,20 @@ util · entity → error → config + schema + wire → supervisor → server �
   edit (the file the one mid-session voice from disk; the mode's
   chain re-run, `system` re-asking the machine) — the session's
   palette movers are the setting
-  page's theme rows (a stepped palette previewing in the WHOLE
+  page's theme fields (a stepped palette previewing in the WHOLE
   FRAME while the cursor stands on the row — one breath per frame,
-  restored at the departure; the stepped value landing only through
-  the save), the mode radios (light, dark and `system` — the
-  choice moving LIVE and the picked leaf stamping the draft, the
-  save carrying it into the file), the
+  restored at the departure — and, while the field's selector pane
+  stands, the WALKED OPTION speaking in the frame's breath; the
+  value landing only through the pick and the save), the radio
+  fields (the glyph face, both palettes, the mode — each opening
+  its selector pane on space: a section right of config, the `│`
+  bar in the dim face between, the options the selectable list with
+  the walked option's yellow gutter and the current choice's filled
+  disk, the first option anchored to the field's own row; the pick
+  stamps the draft, the mode's pick the live move through the
+  session's doors with the leaf stamped behind it; `←/→` and their
+  `h`/`l` twins switch the focus between the two panes, `esc`
+  closes unlanded), the
   mode flip
   (the strip's corner glyph — the sun while light, the moon while
   dark, the state's own mark while following — its click and the
@@ -458,11 +466,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   last-good and speaking the footer note), the light and dark
   palettes, and the intro switch, the whole block centered both
   axes (the tree body's own law), the walked row's caret in the
-  gutter; the mode radios beside the draft (light, dark, `system` —
-  the choice moving LIVE and its leaf stamping the draft, the save
-  carrying the choice into the file); the theme rows breathing
+  gutter, the hovered row wrapped in the cyan pair (the dialogs'
+  own sight); the radio fields' selector panes right of config (the
+  glyph face, both palettes, the mode — the `│` bar in the dim face
+  between, the options the selectable list anchored to the field's
+  own row, the pick stamping the draft, the mode's pick the live
+  move, `←/→` and `h`/`l` the panes' focus, `esc` the close); the
+  theme fields breathing
   the stepped palette whole-frame while the cursor stands on the
-  row; `enter` ALWAYS the save (the confirm glass carrying the
+  row, the walked option speaking while a theme field's pane
+  stands; `enter` ALWAYS the save (the confirm glass carrying the
   draft's whole document, the write the page's only landing, the
   ear taking the rest), `r` the reset (the built-in defaults, the
   file and the session untouched); the retired theme dialog's
@@ -677,8 +690,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   view-only gate, the top rule naming the capacity, the
   bottom rule carrying the widget's hints and the scroll word),
   `setting.rs` the setting page (the draft's render site — the
-  centered block, the walked row's seat, the theme rows' breath,
-  the mode radios reading the session's state),
+  centered block, the walked row's seat, the theme fields' breath,
+  the mode row reading the session's state, the standing selector's
+  pane right of config, `render.rs` the body's own paint),
   `modal/` the modal kinds (`glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
   keys' hint;

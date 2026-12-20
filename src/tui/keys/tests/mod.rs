@@ -727,101 +727,6 @@ fn the_digits_switch_screens_and_activation_derives_fresh() {
     assert!(monitor_driver.beat_at.is_some());
 }
 
-/// THE FLIP'S DIRECT WRITE (the user's word): `0` moves the session
-/// live AND lands the leaf in the setting file — no glass, the
-/// corner's click riding this arm. The file materializes whole (the
-/// winners' document on a bare world), each flip restating it.
-#[test]
-fn the_zero_flip_persists_the_leaf() {
-    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
-    let dir = std::env::temp_dir().join(format!("necroproc-keys-flip-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("the scratch dir");
-    let path = dir.join("necroproc-setting.toml");
-    state.setting = crate::tui::setting::SettingPage::new(path.clone(), None);
-
-    // The bare world boots dark: the flip lands light — the session
-    // live, the file born whole.
-    assert_eq!(state.theme_mode, crate::tui::theme::ModeState::Dark);
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char('0')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-        ),
-        Flow::Continue
-    ));
-    assert_eq!(
-        state.theme_mode,
-        crate::tui::theme::ModeState::Light,
-        "the flip moved live"
-    );
-    let text = std::fs::read_to_string(&path).expect("the flip wrote the file");
-    assert!(
-        text.contains("default = \"light\""),
-        "the flip's leaf landed: {text:?}"
-    );
-
-    // The flip back: the file restated, the leaf following.
-    handle_key(
-        key(KeyCode::Char('0')),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-    );
-    assert_eq!(state.theme_mode, crate::tui::theme::ModeState::Dark);
-    let text = std::fs::read_to_string(&path).expect("the restated file");
-    assert!(
-        text.contains("default = \"dark\""),
-        "the flip's leaf followed: {text:?}"
-    );
-}
-
-/// THE RADIO ARM'S STAMP: the space on a mode radio lands the live
-/// move AND stamps the draft's leaf — the save, when it comes,
-/// carries the choice into the file.
-#[test]
-fn the_radio_arm_stamps_the_leaf() {
-    let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
-    state.active = Tab::Setting;
-
-    // The walk to the system radio (the sixth row) and the space.
-    for _ in 0..6 {
-        assert!(matches!(
-            handle_key(
-                key(KeyCode::Down),
-                &mut state,
-                &mut monitor,
-                &mut monitor_driver,
-                &mut dashboard_driver,
-            ),
-            Flow::Continue
-        ));
-    }
-    assert!(matches!(
-        handle_key(
-            key(KeyCode::Char(' ')),
-            &mut state,
-            &mut monitor,
-            &mut monitor_driver,
-            &mut dashboard_driver,
-        ),
-        Flow::Continue
-    ));
-
-    assert!(
-        matches!(state.theme_mode, crate::tui::theme::ModeState::System(_)),
-        "the radio moved the session live"
-    );
-    assert_eq!(
-        state.setting.default_leaf(),
-        Some(crate::config::DefaultMode::System),
-        "the radio's leaf stamped — the save carries it"
-    );
-}
-
 /// THE CATEGORY DIALOG'S KEY (`g`), MONITOR-SCOPED: on the monitor
 /// the fetch rides the control flow — the reply's settle raises the
 /// glass (the settle arm's law, [`super::super`] not polled here);
@@ -985,6 +890,7 @@ mod operations;
 mod pane;
 mod search;
 mod search_dropdown;
+mod setting;
 mod shutdown;
 mod sidebar;
 mod tabs;

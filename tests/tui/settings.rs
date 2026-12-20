@@ -416,20 +416,27 @@ fn the_page_saves_and_the_ear_takes_the_rest() {
     // value the session's own resolution (the file absent, the
     // resolved winners).
     writer.write_all(b"4").expect("type 4 into the window");
+    wait_slide_landed();
     wait_until(&captured, &[" setting ", "theme dark: dracula"]);
 
-    // THE STEP: three rows down (the dark row), one space — the
-    // roster walks dracula to gruvbox-dark, the frame breathes it
-    // (the candidate's page at the body's cell).
+    // THE PANE: three rows down (the dark row), one space — the
+    // selector opens, the walk steps the option to gruvbox-dark, the
+    // frame breathes it (the option's page at the body's cell), and
+    // the pick lands the draft's stamp.
     for _ in 0..3 {
         writer.write_all(b"\x1b[B").expect("type Down");
     }
     writer.write_all(b" ").expect("type space");
-    wait_until(&captured, &["theme dark: gruvbox-dark"]);
+    wait_until(&captured, &["● dracula"]);
+    writer.write_all(b"\x1b[B").expect("type Down");
+    wait_until(&captured, &["○ gruvbox-dark"]);
     wait_until_paint(&captured, 24, 80, 10, 46, Paint::Rgb(0x28, 0x28, 0x28));
+    writer.write_all(b" ").expect("type space");
+    wait_until(&captured, &["theme dark: gruvbox-dark"]);
 
     // THE DEPARTURE: two steps off (the light row between breathes
-    // its own draft) — the session's face stands, nothing landed.
+    // its own draft) — the session's face stands, the pick stowed
+    // for the save.
     writer.write_all(b"\x1b[B").expect("type Down");
     writer.write_all(b"\x1b[B").expect("type Down");
     wait_until_paint(&captured, 24, 80, 10, 46, Paint::Rgb(0x28, 0x2a, 0x36));
@@ -439,6 +446,7 @@ fn the_page_saves_and_the_ear_takes_the_rest() {
     writer.write_all(b"\r").expect("type enter");
     wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
     writer.write_all(b"\x1b[B").expect("type Down");
+    wait_until(&captured, &["> save"]);
     writer.write_all(b"\r").expect("type enter");
 
     // THE EAR APPLIES: the file settled — the face follows it live
@@ -491,6 +499,7 @@ fn the_intro_s_save_lands_on_the_next_boot() {
     // THE TOGGLE: `4` to the page, the walk to the intro row (the
     // wrap's last stop — one step UP from the glyphs), one space.
     writer.write_all(b"4").expect("type 4 into the window");
+    wait_slide_landed();
     wait_until(&captured, &[" skip intro: [ ]"]);
     writer.write_all(b"\x1b[A").expect("type Up");
     writer.write_all(b" ").expect("type space");
@@ -618,16 +627,23 @@ fn the_radio_s_choice_persists_through_the_save() {
     wait_until(&captured, &["[1] dashboard"]);
     let mut writer = master.take_writer().expect("take the pty writer");
 
-    // THE PAGE, THE WALK, THE SPACE: six downs to the system radio —
-    // the state moves live (the following state's own mark).
+    // THE PAGE, THE WALK, THE PANE: four downs to the mode row —
+    // the pane opens seated on the boot's dark, the walk lands
+    // system, the pick moves the state live (the following state's
+    // own mark).
     writer.write_all(b"4").expect("type 4 into the window");
+    wait_slide_landed();
     wait_until(&captured, &[" setting ", "theme light: dracula-light"]);
-    for _ in 0..6 {
+    for _ in 0..4 {
         writer.write_all(b"\x1b[B").expect("type Down");
     }
-    wait_until(&captured, &["mode system"]);
+    wait_until(&captured, &["mode: dark"]);
     writer.write_all(b" ").expect("type space");
-    wait_until(&captured, &["\u{1d400}"]);
+    wait_until(&captured, &["● dark"]);
+    writer.write_all(b"\x1b[B").expect("type Down");
+    wait_until(&captured, &["○ system"]);
+    writer.write_all(b" ").expect("type space");
+    wait_until(&captured, &["mode: system", "\u{1d400}"]);
 
     // THE SAVE: the glass carries the stamped leaf — the cursor's
     // walk its own painted fact (Down's frame the gate), the confirm

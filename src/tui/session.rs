@@ -120,9 +120,20 @@ pub(super) struct Session {
     // first frame and on every other page.
     pub(super) setting_row_hits: Vec<(Rect, usize)>,
     // THE SETTING PAGE'S ROW HOVER: the row under the pointer, set
-    // by the mouse's Moved arm, read by the render (the row bolds).
-    // Pure sight: it seats nothing and dispatches nothing.
+    // by the mouse's Moved arm, read by the render (the row speaks
+    // the cyan pair). Pure sight: it seats nothing and dispatches
+    // nothing.
     pub(super) setting_row_hover: Option<usize>,
+    // THE SETTING PAGE'S OPTION TARGETS: the standing selector's
+    // options' rects, written at every render of the setting page
+    // (the same law the rows' keep) — a MouseDown on one picks the
+    // option. Empty before the first frame, on every other page, and
+    // while no pane stands.
+    pub(super) setting_option_hits: Vec<(Rect, usize)>,
+    // THE SETTING PAGE'S OPTION HOVER: the option under the pointer,
+    // set by the mouse's Moved arm, read by the render (the option
+    // speaks the cyan pair). Pure sight, as ever.
+    pub(super) setting_option_hover: Option<usize>,
     // The window's live width, for the gate's printable-space
     // arithmetic. Seeded once at the loop's start and kept fresh by
     // the resize arm — the only thing that can move it.
@@ -436,6 +447,8 @@ impl Session {
             filter_hover: None,
             setting_row_hits: Vec::new(),
             setting_row_hover: None,
+            setting_option_hits: Vec::new(),
+            setting_option_hover: None,
             cols: size().map_or(80, |(found, _)| found),
             control: Box::pin(std::future::pending()),
             control_quiet: false,
