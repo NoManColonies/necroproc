@@ -157,7 +157,7 @@ fn the_mode_flip_and_the_page_breathe_the_palette() {
     type_keys!(&mut writer, b"\x1b[B");
     type_keys!(&mut writer, b"\x1b[B");
 
-    // THE STEP'S BREATH: space steps dracular-light to
+    // THE STEP'S BREATH: space steps dracula-light to
     // `gruvbox-light` and the WHOLE FRAME wears the candidate — the
     // footer's cell and the body's cell the candidate's page —
     // while the session's choice never moved.
@@ -175,15 +175,19 @@ fn the_mode_flip_and_the_page_breathe_the_palette() {
     wait_bg(&captured, 23, 30, Paint::Rgb(0xf8, 0xf8, 0xf2));
 
     // ENTER OPENS THE SAVE'S GLASS; ESC DENIES IT: the draft is ink
-    // — the file never written, the disk bare.
+    // — the denial unwrites nothing (the file's own truth stands:
+    // the flip's earlier write the whole document, the stepped
+    // palette never landing in it).
     type_keys!(&mut writer, b"\r");
     wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
     wait_until(&captured, &["save", "cancel"]);
     type_keys!(&mut writer, b"\x1b");
     wait_until_gone(&captured, "save settings to necroproc-setting.toml?");
+    let file = std::fs::read_to_string(dir.join("necroproc-setting.toml"))
+        .expect("the flip's write stands");
     assert!(
-        !dir.join("necroproc-setting.toml").exists(),
-        "the denied save wrote nothing"
+        file.contains("default = \"light\"") && !file.contains("gruvbox"),
+        "the denial unwrote nothing, the ink never landed: {file:?}"
     );
 
     // `r` OPENS THE RESET'S GLASS; ESC DENIES IT the same way.

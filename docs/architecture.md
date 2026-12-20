@@ -290,7 +290,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   re-entered only through its three doors) —
   the curated cuts data-homed in `theme/palettes.rs` beside the
   laws, the launch pair the dark seat `dracula` and the family's
-  light cut `dracular-light` leading and the Ghostty families
+  light cut `dracula-light` leading and the Ghostty families
   following (gruvbox, nord, tokyo-night, catppuccin, kanagawa,
   rose-pine, everforest, one, flexoki, github — each cut from its
   family's published theme, the terminal wearing the same family's
@@ -306,15 +306,23 @@ util · entity → error → config + schema + wire → supervisor → server �
   FRAME while the cursor stands on the row — one breath per frame,
   restored at the departure; the stepped value landing only through
   the save), the mode radios (light, dark and `system` — the
-  choice moving LIVE, session-only, the config never moving), the
+  choice moving LIVE and the picked leaf stamping the draft, the
+  save carrying it into the file), the
   mode flip
   (the strip's corner glyph — the sun while light, the moon while
   dark, the state's own mark while following — its click and the
-  `0` key the same toggle; the other
+  `0` key the same toggle; the move PERSISTS: the leaf written into
+  the setting file directly, no glass — the file's truth restated
+  whole with the leaf stamped, or the winners' document
+  materializing when no file stands (the first flip on a bare boot
+  borns the file), a present-but-unparsable file declining the
+  write; the other
   mode's theme re-resolves from the boot snapshot or its default,
   the session's own picks remembered per mode), and the file's
   stroke (the snapshot swapped whole, the session's picks cleared —
-  the file overrides the session's flips at that instant) — the
+  the file overrides the session's flips at that instant; a flip's
+  own write echoes through the ear and lands the same state,
+  idempotent) — the
   brand voice a
   named role beside the ramp it steps from, the corner blocks'
   inversion its one helper — the whole page
@@ -451,7 +459,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   palettes, and the intro switch, the whole block centered both
   axes (the tree body's own law), the walked row's caret in the
   gutter; the mode radios beside the draft (light, dark, `system` —
-  the choice moving LIVE, session-only); the theme rows breathing
+  the choice moving LIVE and its leaf stamping the draft, the save
+  carrying the choice into the file); the theme rows breathing
   the stepped palette whole-frame while the cursor stands on the
   row; `enter` ALWAYS the save (the confirm glass carrying the
   draft's whole document, the write the page's only landing, the

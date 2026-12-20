@@ -411,7 +411,11 @@ which a per-chunk cost reads as a per-byte one.
   ear then applies the rest), `r` restores the draft to the
   built-in defaults behind its own glass. The mode radios move the
   session LIVE (light, dark, and `system` — the following state,
-  the corner icon wearing `𝐀` while it stands), session-only. The
+  the corner icon wearing `𝐀` while it stands) and stamp the
+  draft's leaf — the save carries the choice into the file. The
+  mode flip (`0` or the corner's click) persists on its own: the
+  leaf written into the file directly, no glass — and the next boot
+  wears the flipped mode. The
   theme rows breathe: a stepped palette previews in the whole frame
   while the cursor stands on the row. The `t theme` dialog is
   retired — the page its only successor.

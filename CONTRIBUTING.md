@@ -765,7 +765,7 @@ a second swap while one flies supersedes it, never queues.
 Every surface wears the **theme**: one palette home (`tui/theme.rs`)
 speaks in roles — nothing outside the module names a raw color. The
 roster rides beside the laws in `theme/palettes.rs`: the launch pair
-leading (`dracula`, `dracular-light`) and the curated Ghostty
+leading (`dracula`, `dracula-light`) and the curated Ghostty
 families following — `gruvbox-dark`/`gruvbox-light`, `nord`,
 `tokyo-night`, `catppuccin-mocha`/`catppuccin-latte`, `kanagawa`,
 `rose-pine`/`rose-pine-dawn`, `everforest-dark`/`everforest-light`,

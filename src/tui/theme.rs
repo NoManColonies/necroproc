@@ -14,13 +14,15 @@
 //! same role names, resolved at boot from the client's layered theme
 //! read (a cosmetic preference never fails a boot: an absent section,
 //! an unreadable file, or a name off the roster all read the mode's
-//! default). The session's palette movers after boot: the theme
-//! dialog's Enter commits one for the session, the mode flip (the
+//! default). The session's palette movers after boot: the setting
+//! page's theme rows (their step breathes the candidate while the
+//! cursor stands on the row, the save landing the choice), the mode
+//! flip (the
 //! corner's click, `0`) re-resolves the other mode, and the setting
 //! file's live ear re-resolves the whole read on a settled edit (a
 //! yaml config apply re-themes nothing — the file is the one
 //! mid-session voice from disk). Nothing anywhere persists. The
-//! hover's preview is
+//! rows' preview is
 //! a BREATH: [`Swap`] points the active palette elsewhere for one
 //! frame's paint and restores it at the drop — the session's own
 //! choice never moved, so Esc's rollback is the close itself.
@@ -39,9 +41,9 @@
 //! cuts per mode (`palettes.rs` the data home beside these laws),
 //! the launch pair leading and the Ghostty families following, the
 //! dark seat the tree's own Dracula cut, the
-//! light the family's light cut (`dracular-light`). The dialog lists
-//! the CURRENT mode's names only — a mode's other themes are a flip
-//! away, never a cross-family Enter. The accents ride the terminal's
+//! light the family's light cut (`dracula-light`). The setting page
+//! speaks both families — each mode's rows step their mode's roster,
+//! the other mode's a flip away. The accents ride the terminal's
 //! ANSI palette by choice: the interface's fg voices agree with the
 //! child pane's own ANSI colors, so a terminal theme that remaps its
 //! sixteen colors moves both together. The light cut keeps that law
@@ -146,7 +148,7 @@ pub(crate) struct Palette {
     proc_deep: Color,
 }
 
-/// The interface's two modes — the dialog is mode-scoped, the roster
+/// The interface's two modes — the setting page's rosters are
 /// per mode, the boot's default dark (no config at all boots today's
 /// face).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,6 +212,17 @@ impl ModeState {
         }
     }
 
+    /// The state's persistence word — the `theme.default` leaf the
+    /// setting file carries for this state (the flip's direct write,
+    /// the radios' ink stamp).
+    pub(crate) fn leaf(self) -> crate::config::DefaultMode {
+        match self {
+            ModeState::Light => crate::config::DefaultMode::Light,
+            ModeState::Dark => crate::config::DefaultMode::Dark,
+            ModeState::System(_) => crate::config::DefaultMode::System,
+        }
+    }
+
     /// THE FLIP: a pinned state lands on its opposite, pinned; the
     /// system state lands on the DISPLAYED mode's opposite, manual —
     /// the toggle's own meaning. The following state re-enters only
@@ -242,7 +255,7 @@ impl From<Mode> for ModeState {
 fn roster(mode: Mode) -> &'static [(&'static str, Palette)] {
     match mode {
         Mode::Light => &[
-            ("dracular-light", Palette::DRACULAR_LIGHT),
+            ("dracula-light", Palette::DRACULA_LIGHT),
             ("gruvbox-light", Palette::GRUVBOX_LIGHT),
             ("solarized-light", Palette::SOLARIZED_LIGHT),
             ("catppuccin-latte", Palette::CATPPUCCIN_LATTE),
@@ -283,7 +296,7 @@ pub(crate) fn default_name(mode: Mode) -> &'static str {
 pub(crate) fn roster_names(mode: Mode) -> &'static [&'static str] {
     match mode {
         Mode::Light => &[
-            "dracular-light",
+            "dracula-light",
             "gruvbox-light",
             "solarized-light",
             "catppuccin-latte",

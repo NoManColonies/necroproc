@@ -378,10 +378,13 @@ pub(super) fn handle_mouse(
                     state.note = Some(Note::new(prose, tokio::time::Instant::now()));
                     state.rearm_note();
                 }
-                match r#move {
-                    Some(crate::tui::setting::ModeMove::Pin(mode)) => state.pin_mode(mode),
-                    Some(crate::tui::setting::ModeMove::System) => state.follow_system(),
-                    None => {}
+                if let Some(moved) = r#move {
+                    let leaf = moved.leaf();
+                    match moved {
+                        crate::tui::setting::ModeMove::Pin(mode) => state.pin_mode(mode),
+                        crate::tui::setting::ModeMove::System => state.follow_system(),
+                    }
+                    state.setting.stamp_default(leaf);
                 }
                 return Flow::Continue;
             }

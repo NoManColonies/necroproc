@@ -401,7 +401,7 @@ impl Palette {
     /// on a light wash is a whisper), the brand the family purple
     /// deep enough to read. The logo ramps re-cut to inks that read
     /// on the light field.
-    pub(crate) const DRACULAR_LIGHT: Palette = Palette {
+    pub(crate) const DRACULA_LIGHT: Palette = Palette {
         page: Color::Rgb(0xf8, 0xf8, 0xf2),
         panel: Color::Rgb(0xe2, 0xe2, 0xdc),
         panel_stripe: Color::Rgb(0xef, 0xef, 0xe8),

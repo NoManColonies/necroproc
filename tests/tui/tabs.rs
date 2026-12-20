@@ -420,7 +420,7 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
     // clips the block; the full field's words are the settled
     // needle).
     writer.write_all(b"L").expect("type L into the window");
-    wait_until(&captured, &[" setting ", "theme light: dracular-light"]);
+    wait_until(&captured, &[" setting ", "theme light: dracula-light"]);
     let screen = screen_text(&captured);
     assert!(
         screen.contains("mode system") && screen.contains("skip intro"),

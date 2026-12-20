@@ -240,7 +240,7 @@ mod tests {
     #[test]
     fn the_transplant_round_trips_field_identical() {
         let path = yaml_with(
-            "ui:\n  glyphs: nerd-font\n  ring_capacity: 4321\n  skip_intro: true\n  theme:\n    default: light\n    light: dracular-light\n    dark: dracula\n",
+            "ui:\n  glyphs: nerd-font\n  ring_capacity: 4321\n  skip_intro: true\n  theme:\n    default: light\n    light: dracula-light\n    dark: dracula\n",
             "round-trip",
         );
         let ui = read_ui_section(&path)

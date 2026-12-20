@@ -128,7 +128,7 @@ fn the_dark_seat_pins_its_roles() {
 #[test]
 fn the_light_seat_pins_its_roles() {
     use ratatui::style::Color;
-    let p = Palette::DRACULAR_LIGHT;
+    let p = Palette::DRACULA_LIGHT;
     assert_eq!(p.page, Color::Rgb(0xf8, 0xf8, 0xf2));
     assert_eq!(p.panel, Color::Rgb(0xe2, 0xe2, 0xdc));
     assert_eq!(p.panel_stripe, Color::Rgb(0xef, 0xef, 0xe8));
@@ -210,18 +210,18 @@ fn the_dark_logo_ramps_carry_their_exact_shades() {
 /// arithmetic.
 #[test]
 fn the_light_logo_ramps_read_on_the_light_wash() {
-    let _breath = super::Swap::install(Palette::DRACULAR_LIGHT);
+    let _breath = super::Swap::install(Palette::DRACULA_LIGHT);
     // The extremes are the palette's own fields; the middles the
     // lerp's — the ramp's FALL pinned above, the ends here.
-    assert_eq!(super::necro_shade(0), Palette::DRACULAR_LIGHT.necro_light);
-    assert_eq!(super::necro_shade(6), Palette::DRACULAR_LIGHT.necro_deep);
-    assert_eq!(super::skull_shade(0), Palette::DRACULAR_LIGHT.skull_light);
-    assert_eq!(super::skull_shade(5), Palette::DRACULAR_LIGHT.skull_deep);
-    assert_eq!(super::proc_shade(0), Palette::DRACULAR_LIGHT.proc_light);
-    assert_eq!(super::proc_shade(7), Palette::DRACULAR_LIGHT.proc_deep);
+    assert_eq!(super::necro_shade(0), Palette::DRACULA_LIGHT.necro_light);
+    assert_eq!(super::necro_shade(6), Palette::DRACULA_LIGHT.necro_deep);
+    assert_eq!(super::skull_shade(0), Palette::DRACULA_LIGHT.skull_light);
+    assert_eq!(super::skull_shade(5), Palette::DRACULA_LIGHT.skull_deep);
+    assert_eq!(super::proc_shade(0), Palette::DRACULA_LIGHT.proc_light);
+    assert_eq!(super::proc_shade(7), Palette::DRACULA_LIGHT.proc_deep);
     // And the words read: every shade stands apart from the wash.
     for level in 0..7 {
-        assert_ne!(super::necro_shade(level), Palette::DRACULAR_LIGHT.page);
+        assert_ne!(super::necro_shade(level), Palette::DRACULA_LIGHT.page);
     }
 }
 
@@ -329,20 +329,20 @@ fn the_roster_resolves_leniently_and_the_ladder_holds() {
     assert_eq!(roster(Mode::Dark).len(), 9, "the dark seat's body");
     assert_eq!(roster(Mode::Light).len(), 9, "the light seat's body");
     assert_eq!(default_name(Mode::Dark), "dracula");
-    assert_eq!(default_name(Mode::Light), "dracular-light");
+    assert_eq!(default_name(Mode::Light), "dracula-light");
     assert_eq!(default_palette(Mode::Dark), Palette::DRACULA);
-    assert_eq!(default_palette(Mode::Light), Palette::DRACULAR_LIGHT);
+    assert_eq!(default_palette(Mode::Light), Palette::DRACULA_LIGHT);
 
     // The known names resolve to their palettes.
     assert_eq!(palette_of(Mode::Dark, "dracula"), Palette::DRACULA);
     assert_eq!(
-        palette_of(Mode::Light, "dracular-light"),
-        Palette::DRACULAR_LIGHT
+        palette_of(Mode::Light, "dracula-light"),
+        Palette::DRACULA_LIGHT
     );
 
     // The leniency floor: unknown and absent fall to the default.
     assert_eq!(palette_of(Mode::Dark, "nonsense"), Palette::DRACULA);
-    assert_eq!(palette_of(Mode::Light, ""), Palette::DRACULAR_LIGHT);
+    assert_eq!(palette_of(Mode::Light, ""), Palette::DRACULA_LIGHT);
 
     // THE LADDER: the pick wins over the snapshot, the snapshot
     // over the default — per mode, the other mode's entries
@@ -350,10 +350,10 @@ fn the_roster_resolves_leniently_and_the_ladder_holds() {
     assert_eq!(resolve_name(Mode::Dark, Some("dracula"), None), "dracula");
     assert_eq!(resolve_name(Mode::Dark, None, Some("dracula")), "dracula");
     assert_eq!(resolve_name(Mode::Dark, None, None), "dracula");
-    assert_eq!(resolve_name(Mode::Light, None, None), "dracular-light");
+    assert_eq!(resolve_name(Mode::Light, None, None), "dracula-light");
     assert_eq!(
-        resolve(Mode::Light, Some("dracular-light"), Some("dracula")),
-        Palette::DRACULAR_LIGHT,
+        resolve(Mode::Light, Some("dracula-light"), Some("dracula")),
+        Palette::DRACULA_LIGHT,
         "the pick outranks the snapshot"
     );
 }
@@ -370,7 +370,7 @@ fn the_roster_carries_the_curated_membership_per_mode() {
     use super::roster;
     use super::roster_names;
 
-    for (mode, head) in [(Mode::Dark, "dracula"), (Mode::Light, "dracular-light")] {
+    for (mode, head) in [(Mode::Dark, "dracula"), (Mode::Light, "dracula-light")] {
         let table = roster(mode);
         let names = roster_names(mode);
         assert_eq!(
@@ -413,7 +413,7 @@ fn every_curated_name_resolves_in_its_mode_alone() {
 
     for (mode, head) in [
         (Mode::Dark, Palette::DRACULA),
-        (Mode::Light, Palette::DRACULAR_LIGHT),
+        (Mode::Light, Palette::DRACULA_LIGHT),
     ] {
         for (spoken, palette) in roster(mode) {
             assert_eq!(
@@ -495,9 +495,9 @@ fn the_swap_restores_at_the_drop() {
     super::set_active(Palette::DRACULA);
     assert_eq!(super::page(), Palette::DRACULA.page);
     {
-        let _breath = super::Swap::install(Palette::DRACULAR_LIGHT);
-        assert_eq!(super::page(), Palette::DRACULAR_LIGHT.page);
-        assert_eq!(super::key(), Palette::DRACULAR_LIGHT.key);
+        let _breath = super::Swap::install(Palette::DRACULA_LIGHT);
+        assert_eq!(super::page(), Palette::DRACULA_LIGHT.page);
+        assert_eq!(super::key(), Palette::DRACULA_LIGHT.key);
     }
     assert_eq!(super::page(), Palette::DRACULA.page, "restored whole");
     assert_eq!(super::key(), Palette::DRACULA.key, "restored whole");
@@ -526,12 +526,12 @@ fn the_boot_installs_the_dark_resolution_from_the_snapshot() {
     let named = dir.join("named.yaml");
     std::fs::write(
             &named,
-            "server:\n  socket: /tmp/t.sock\nui:\n  theme:\n    light: dracular-light\n    dark: nonsense\n\nprocesses: []\n",
+            "server:\n  socket: /tmp/t.sock\nui:\n  theme:\n    light: dracula-light\n    dark: nonsense\n\nprocesses: []\n",
         )
         .expect("write the named config");
     assert_eq!(
         super::read_boot(Some(&named), None),
-        ([Some("dracular-light"), None], None),
+        ([Some("dracula-light"), None], None),
         "the known name kept, the unknown dropped, the source unnamed"
     );
 

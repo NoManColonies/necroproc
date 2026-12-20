@@ -462,7 +462,7 @@ fn the_page_saves_and_the_ear_takes_the_rest() {
     assert!(&file.contains("ring_capacity = 1000"), "{file:?}");
     assert!(file.contains("skip_intro = false"), "{file:?}");
     assert!(file.contains("dark = \"gruvbox-dark\""), "{file:?}");
-    assert!(file.contains("light = \"dracular-light\""), "{file:?}");
+    assert!(file.contains("light = \"dracula-light\""), "{file:?}");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
@@ -537,6 +537,131 @@ fn the_intro_s_save_lands_on_the_next_boot() {
     );
 
     let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE FLIP'S PERSISTENCE (the user's word): `0` moves the session
+/// live AND writes the file — no glass — and the NEXT BOOT wears the
+/// flipped mode from the file's leaf alone. The corner's click is
+/// the same arm (the synthesized `0` through the real dispatch).
+#[test]
+fn the_mode_flip_persists_and_the_next_boot_wears_it() {
+    let dir = temp_dir("settings-flip");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_until(&captured, &["☾"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE FLIP: dark to light, live — and the file born whole, the
+    // leaf the boot's next word.
+    writer.write_all(b"0").expect("type 0 into the window");
+    wait_until(&captured, &["☀"]);
+    let file = std::fs::read_to_string(dir.join("necroproc-setting.toml"))
+        .expect("the flip wrote the file");
+    assert!(file.contains("default = \"light\""), "{file:?}");
+
+    // THE EAR'S RECEIPT: the write echoes through the ear — the
+    // stroke re-resolving and landing the same state (idempotent),
+    // the ring speaking the settle.
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["the settings file settled"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+
+    // THE NEXT BOOT WEARS IT: no key pressed — the file's leaf the
+    // chain's word, the corner light from the first paint.
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["☀"]);
+    let seen = screen_text(&captured);
+    assert!(
+        !seen.contains("☾"),
+        "the boot never wore the pre-flip mode: {seen:?}"
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE RADIO'S PERSISTENCE (the user's word): the space on a mode
+/// radio moves the session live and stamps the draft's leaf — the
+/// save, when it comes, carries the choice into the file, the ear
+/// re-landing the same state.
+#[test]
+fn the_radio_s_choice_persists_through_the_save() {
+    let dir = temp_dir("settings-radio");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE PAGE, THE WALK, THE SPACE: six downs to the system radio —
+    // the state moves live (the following state's own mark).
+    writer.write_all(b"4").expect("type 4 into the window");
+    wait_until(&captured, &[" setting ", "theme light: dracula-light"]);
+    for _ in 0..6 {
+        writer.write_all(b"\x1b[B").expect("type Down");
+    }
+    wait_until(&captured, &["mode system"]);
+    writer.write_all(b" ").expect("type space");
+    wait_until(&captured, &["\u{1d400}"]);
+
+    // THE SAVE: the glass carries the stamped leaf — the cursor's
+    // walk its own painted fact (Down's frame the gate), the confirm
+    // writes, the file speaks the choice (the dispatch's write the
+    // loop's own tick — polled, never assumed).
+    writer.write_all(b"\r").expect("type enter");
+    wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
+    writer.write_all(b"\x1b[B").expect("type Down");
+    wait_until(&captured, &["> save"]);
+    writer.write_all(b"\r").expect("type enter");
+    let path = dir.join("necroproc-setting.toml");
+    let deadline = std::time::Instant::now() + WAIT_BUDGET;
+    let file = loop {
+        match std::fs::read_to_string(&path) {
+            Ok(file) => break file,
+            Err(_) => {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the save never wrote: {:?}",
+                    screen_text(&captured)
+                );
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+    };
+    assert!(file.contains("default = \"system\""), "{file:?}");
+
+    // THE EAR'S LANDING: the stroke re-resolves the chain — the
+    // file's `system` asking the machine, the following state back
+    // (the mark never left).
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["the settings file settled"]);
+    writer.write_all(b"0").expect("type 0 into the window");
+    wait_until(&captured, &["☀"]);
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread.join().expect("join the capture");

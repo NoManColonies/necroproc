@@ -459,13 +459,13 @@ mod tests {
         let path = dir.join("necroproc.yaml");
         std::fs::write(
             &path,
-            "server:\n  socket: /tmp/peeked.sock\nui:\n  theme:\n    light: dracular-light\n    dark: dracula\n\nprocesses: []\n",
+            "server:\n  socket: /tmp/peeked.sock\nui:\n  theme:\n    light: dracula-light\n    dark: dracula\n\nprocesses: []\n",
         )
         .expect("write the config");
         let theme = super::read_ui_theme(&path).expect("peek a valid config");
         assert_eq!(
             theme.as_ref().and_then(|theme| theme.light.as_deref()),
-            Some("dracular-light")
+            Some("dracula-light")
         );
         assert_eq!(
             theme.as_ref().and_then(|theme| theme.dark.as_deref()),
@@ -485,7 +485,7 @@ mod tests {
         // never the parse's).
         std::fs::write(
             &path,
-            "ui:\n  theme:\n    light: dracular-light\n    mood: grumpy\n",
+            "ui:\n  theme:\n    light: dracula-light\n    mood: grumpy\n",
         )
         .expect("write the config");
         assert!(super::read_ui_theme(&path).is_err(), "unknown leaf");

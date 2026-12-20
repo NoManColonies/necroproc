@@ -519,21 +519,21 @@ mod tests {
         assert_eq!(session.theme_mode, theme::ModeState::Light);
         assert_eq!(
             session.resolved_name(session.theme_mode.mode()),
-            "dracular-light"
+            "dracula-light"
         );
-        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+        assert_eq!(theme::active(), theme::Palette::DRACULA_LIGHT);
 
         // THE PICK: the session's own name for the light mode —
         // the roster's own name spoken back.
-        session.theme_pick[theme::Mode::Light.index()] = Some("dracular-light");
+        session.theme_pick[theme::Mode::Light.index()] = Some("dracula-light");
         session.install_theme();
         assert_eq!(
             session.resolved_name(session.theme_mode.mode()),
-            "dracular-light"
+            "dracula-light"
         );
         assert_eq!(
             session.theme_pick[theme::Mode::Light.index()],
-            Some("dracular-light"),
+            Some("dracula-light"),
             "the pick rides the mode's own slot"
         );
 
@@ -550,15 +550,15 @@ mod tests {
         assert_eq!(session.theme_mode, theme::ModeState::Light);
         assert_eq!(
             session.resolved_name(session.theme_mode.mode()),
-            "dracular-light"
+            "dracula-light"
         );
-        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+        assert_eq!(theme::active(), theme::Palette::DRACULA_LIGHT);
 
         // THE OTHER MODE'S PICK DOES NOT MOVE THE CURRENT FACE:
         // the pick records for its mode, the active palette stays
         // the current mode's resolution.
         session.theme_pick[theme::Mode::Dark.index()] = Some("dracula");
-        assert_eq!(theme::active(), theme::Palette::DRACULAR_LIGHT);
+        assert_eq!(theme::active(), theme::Palette::DRACULA_LIGHT);
         session.flip_mode();
         assert_eq!(
             theme::active(),

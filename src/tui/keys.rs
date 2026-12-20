@@ -439,15 +439,52 @@ pub(super) fn handle_key(
             // beside the tabs' `1`/`2` — the corner's click's same
             // toggle. The flip re-resolves the OTHER mode's theme
             // (the session's pick for it first, then the boot
-            // snapshot's, then its default — the per-mode memory),
-            // session-only, the config never moving. From the system
-            // state the flip lands on the DISPLAYED mode's opposite,
-            // manual — the state re-enters only through the setting
-            // page's radio, a hot `theme.default: system`, or the
-            // next boot. GLOBAL chrome — gated like every key,
-            // swallowed under a modal (the tabs' digits' own law).
+            // snapshot's, then its default — the per-mode memory).
+            // THE FLIP PERSISTS (the user's word): the move lands the
+            // leaf in the setting file directly — no glass — the
+            // corner's click riding this same arm through the real
+            // dispatch. The bytes come from the page (the file's
+            // truth restated whole with the leaf stamped, or the
+            // winners' materialization when no file stands), the
+            // write's verdict rides the ring, and 148's ear takes the
+            // rest (the stroke re-resolves and lands the same state).
+            // From the system state the flip lands on the DISPLAYED
+            // mode's opposite, manual — the state re-enters only
+            // through the setting page's radio, a hot
+            // `theme.default: system`, or the next boot. GLOBAL
+            // chrome — gated like every key, swallowed under a modal
+            // (the tabs' digits' own law).
             crossterm::event::KeyCode::Char('0') => {
                 state.flip_mode();
+                let leaf = state.theme_mode.leaf();
+                let birth = crate::tui::setting::DraftBirth::gather(
+                    state,
+                    monitor.glyphs,
+                    state.logs.capacity(),
+                    Some(leaf),
+                );
+                match state.setting.persist_flip(leaf, &birth) {
+                    Some(body) => {
+                        let path = state.setting.write_path().to_path_buf();
+                        match std::fs::write(&path, &body) {
+                            Ok(()) => tracing::info!(
+                                target: crate::tui::LOG_TARGET,
+                                "the mode's flip persists to {}",
+                                path.display()
+                            ),
+                            Err(error) => tracing::warn!(
+                                target: crate::tui::LOG_TARGET,
+                                "the mode's flip refuses: {error}"
+                            ),
+                        }
+                    }
+                    None => tracing::warn!(
+                        target: crate::tui::LOG_TARGET,
+                        "the mode's flip declines: the setting file stands \
+                         unparsable — settle it and flip again; the live \
+                         flip stands until the next boot"
+                    ),
+                }
                 Flow::Continue
             }
             // THE SCREEN-SCOPED SETS: the monitor's verbs act on the
@@ -697,10 +734,18 @@ pub(super) fn handle_key(
                         state.note = Some(Note::new(prose, tokio::time::Instant::now()));
                         state.rearm_note();
                     }
-                    match r#move {
-                        Some(crate::tui::setting::ModeMove::Pin(mode)) => state.pin_mode(mode),
-                        Some(crate::tui::setting::ModeMove::System) => state.follow_system(),
-                        None => {}
+                    if let Some(moved) = r#move {
+                        // THE LIVE MOVE through the session's
+                        // doors, the leaf stamped behind it — the
+                        // save, when it comes, carries the choice
+                        // into the file (the mode's persistence
+                        // through the page's own law).
+                        let leaf = moved.leaf();
+                        match moved {
+                            crate::tui::setting::ModeMove::Pin(mode) => state.pin_mode(mode),
+                            crate::tui::setting::ModeMove::System => state.follow_system(),
+                        }
+                        state.setting.stamp_default(leaf);
                     }
                     Flow::Continue
                 }

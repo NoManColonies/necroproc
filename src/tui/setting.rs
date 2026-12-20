@@ -72,7 +72,9 @@ const GLYPH_FACES: [(&str, GlyphTheme); 2] = [
 /// The draft: the page's ink, every field editable and NONE of it
 /// landed until the save writes the file (148's ear the only applier
 /// — the session never takes a draft value directly). `default` is
-/// the unrowed leaf: carried untouched through every save.
+/// the mode's own leaf: the radios stamp it (the save carries the
+/// choice), the flip writes it direct (no glass — the page's
+/// [`SettingPage::persist_flip`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Draft {
     glyphs: GlyphTheme,
@@ -86,8 +88,8 @@ pub(super) struct Draft {
 impl Draft {
     /// The built-in defaults — the reset's target and the absent
     /// layers' floor: the glyphs' ascii, the ring's default capacity,
-    /// the modes' default palettes, the intro's false, the unrowed
-    /// leaf unset.
+    /// the modes' default palettes, the intro's false, the mode's
+    /// leaf unset (the chain's fallback dark serving).
     fn builtin() -> Self {
         Self {
             glyphs: GlyphTheme::Ascii,
@@ -208,10 +210,20 @@ impl SettingPage {
                 ring_capacity: birth.capacity,
                 light: birth.light,
                 dark: birth.dark,
-                skip_intro: false,
+                skip_intro: self.intro_truth(),
                 default: birth.default,
             },
         };
+    }
+
+    /// The intro's resolved truth beneath the overrides — the file's
+    /// leaf when the file stands, else the yaml's (the boot's own
+    /// chain, the flag and the env staying layers above). The
+    /// winners' draft speaks it: a save or a flip's materialization
+    /// never rewrites the intro the operator boots with.
+    fn intro_truth(&self) -> bool {
+        crate::config::client::read_client_skip_intro(&self.path, self.config.as_deref())
+            .unwrap_or(false)
     }
 
     /// THE ARRIVAL'S WORD: the layered read's own default leaf — the
@@ -232,6 +244,13 @@ impl SettingPage {
         &self.draft
     }
 
+    /// The draft's mode leaf — the stamps' read (the field private
+    /// past the page's own tests).
+    #[cfg(test)]
+    pub(super) fn default_leaf(&self) -> Option<crate::config::DefaultMode> {
+        self.draft.default
+    }
+
     /// The page's palette breath: the stepped palette while the
     /// cursor stands on a theme row — the frame paints in it (the
     /// dialog's whole-frame machinery, inherited), the departure
@@ -248,7 +267,9 @@ impl SettingPage {
     /// THE SAVE'S GLASS: the draft serialized whole at open (the
     /// snapshot law — the write's exact bytes carried, computed once,
     /// the confirm's dispatch writing them verbatim), the question as
-    /// title. The dispatch's write is the page's only landing.
+    /// title. The dispatch's write is the page's only landing. The
+    /// mode's leaf rides in the document — the radios' stamps, the
+    /// draft's own word.
     pub(super) fn save_glass(&self) -> Kind {
         let body = crate::config::setting::render(&self.draft.to_document());
         Kind::confirm(
@@ -258,6 +279,58 @@ impl SettingPage {
                 body,
             },
         )
+    }
+
+    /// THE RADIO'S INK: the picked mode stamps the draft's leaf. The
+    /// session's live move is the caller's doors ([`Session::
+    /// pin_mode`]/[`Session::follow_system`]); the stamp is the page's
+    /// own — the save, when it comes, carries the choice into the
+    /// file (the mode's persistence through the page's law: nothing
+    /// lands until the save).
+    pub(super) fn stamp_default(&mut self, leaf: crate::config::DefaultMode) {
+        self.draft.default = Some(leaf);
+    }
+
+    /// THE FLIP'S PERSISTENCE (the user's word): the corner's and
+    /// `0`'s move lands the leaf in the file DIRECTLY — no glass. The
+    /// bytes: the file's own truth restated whole with the leaf
+    /// stamped when the file parses; the resolved winners'
+    /// materialization when no file stands (the first flip on a bare
+    /// boot borns the file — the migration's offer closing with it).
+    /// A present-but-unparsable file declines the write (`None`): the
+    /// bytes would bury the operator's mid-edit, and the ring's warn
+    /// speaks instead — the live flip stands until the next boot. The
+    /// standing draft's leaf stamps too, so a later save carries the
+    /// flip rather than unwinding it. The write itself is the
+    /// caller's (the keys' arm); 148's ear takes the rest — the
+    /// stroke re-resolves and lands the same state, the write's own
+    /// echo idempotent.
+    pub(super) fn persist_flip(
+        &mut self,
+        leaf: crate::config::DefaultMode,
+        birth: &DraftBirth,
+    ) -> Option<String> {
+        let mut document = if self.path.exists() {
+            Draft::from_file(&crate::config::setting::load(&self.path)?)
+        } else {
+            Draft {
+                glyphs: birth.glyphs,
+                ring_capacity: birth.capacity,
+                light: birth.light,
+                dark: birth.dark,
+                skip_intro: self.intro_truth(),
+                default: Some(leaf),
+            }
+        };
+        document.default = Some(leaf);
+        self.draft.default = Some(leaf);
+        Some(crate::config::setting::render(&document.to_document()))
+    }
+
+    /// The write's target — the keys' flip arm traces the path's
+    /// truth beside the write's verdict.
+    pub(super) fn write_path(&self) -> &std::path::Path {
+        &self.path
     }
 
     /// THE RESET'S GLASS: the question as title; the dispatch
@@ -648,6 +721,18 @@ impl DraftBirth {
 pub(super) enum ModeMove {
     Pin(theme::Mode),
     System,
+}
+
+impl ModeMove {
+    /// The move's persistence word — the `theme.default` leaf the
+    /// draft stamps (the save carries it) and the file's truth speaks.
+    pub(super) fn leaf(self) -> crate::config::DefaultMode {
+        match self {
+            Self::Pin(theme::Mode::Light) => crate::config::DefaultMode::Light,
+            Self::Pin(_) => crate::config::DefaultMode::Dark,
+            Self::System => crate::config::DefaultMode::System,
+        }
+    }
 }
 
 /// The keys' own door: the page's key law, the session's hands the

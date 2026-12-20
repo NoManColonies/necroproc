@@ -1,8 +1,10 @@
 //! The setting page's tests: the draft's birth (the file's values,
 //! the resolved winners), the walk and the per-field interact, the
 //! capacity's edit and its validity gate, the save's serialization
-//! (the draft whole, the unrowed leaf carried), the reset's target,
-//! the breath's palette, the mode radio's live move, and the page's
+//! (the draft whole, the mode's leaf carried), the reset's target,
+//! the breath's palette, the mode radio's live move and its ink
+//! stamp, the flip's direct write (the file's truth restated, the
+//! winners' materialization, the unparsable refusal), and the page's
 //! glasses — the crate pattern's own tests directory.
 
 use crossterm::event::KeyCode;
@@ -36,16 +38,19 @@ fn page() -> SettingPage {
 }
 
 /// The key arm's whole law in one helper — the page's key, then the
-/// three lands (the glass, the note's prose, the radio's move)
-/// exactly as the loop's arm speaks them. The tests read the same
-/// shape the production arm runs.
+/// three lands (the glass, the note's prose, the radio's move and
+/// its ink stamp) exactly as the loop's arm speaks them. The tests
+/// read the same shape the production arm runs.
 fn press(page: &mut SettingPage, state: &mut Session, code: KeyCode) -> Option<String> {
     let (glass, prose, r#move) = page.key(code);
     state.modal = glass;
-    match r#move {
-        Some(super::ModeMove::Pin(mode)) => state.pin_mode(mode),
-        Some(super::ModeMove::System) => state.follow_system(),
-        None => {}
+    if let Some(moved) = r#move {
+        let leaf = moved.leaf();
+        match moved {
+            super::ModeMove::Pin(mode) => state.pin_mode(mode),
+            super::ModeMove::System => state.follow_system(),
+        }
+        page.stamp_default(leaf);
     }
     prose
 }
@@ -73,7 +78,11 @@ fn the_draft_born_from_the_files_values() {
     assert_eq!(draft.glyphs, GlyphTheme::NerdFont, "the file's glyph face");
     assert_eq!(draft.ring_capacity, 500, "the file's ceiling");
     assert!(draft.skip_intro, "the file's switch");
-    assert_eq!(draft.default, Some(DefaultMode::Dark), "the unrowed leaf");
+    assert_eq!(
+        draft.default,
+        Some(DefaultMode::Dark),
+        "the file's mode leaf"
+    );
     assert_eq!(
         draft.light,
         theme::default_name(theme::Mode::Light),
@@ -133,9 +142,12 @@ fn the_save_serializes_the_draft_whole() {
     );
     assert_eq!(round.skip_intro, Some(false), "the switch set");
     let theme = round.theme.expect("the theme section set");
-    assert_eq!(theme.light, Some("dracular-light".to_owned()));
+    assert_eq!(theme.light, Some("dracula-light".to_owned()));
     assert_eq!(theme.dark, Some("dracula".to_owned()));
-    assert_eq!(theme.default, None, "the unrowed leaf carried as it stands");
+    assert_eq!(
+        theme.default, None,
+        "the leaf unset — the chain's fallback serving"
+    );
 }
 
 /// THE SAVE'S GLASS CARRIES THE BYTES: the confirm's payload the
@@ -453,11 +465,13 @@ fn the_mode_icon_wears_the_states_face() {
     );
 }
 
-/// THE RADIO'S CONFIG SILENCE: the pin and the following state move
-/// the session only — the draft's unrowed leaf, the boot snapshot,
-/// and the picks never move (the config never moving, 141's law).
+/// THE RADIO'S INK: the pin and the following state move the session
+/// LIVE and stamp the draft's leaf behind the move — the save, when
+/// it comes, carries the choice into the file (the user's word: the
+/// mode persists). The snapshot and the picks never move at the
+/// radio itself.
 #[test]
-fn the_radios_move_the_session_only() {
+fn the_radios_move_the_session_and_stamp_the_leaf() {
     let mut page = page();
     let mut state = session();
     let snapshot_before = state.theme_snapshot;
@@ -465,14 +479,164 @@ fn the_radios_move_the_session_only() {
 
     let (_, r#move) = page.click_row(super::MODE_LIGHT_ROW);
     if let Some(super::ModeMove::Pin(mode)) = r#move {
+        let leaf = super::ModeMove::Pin(mode).leaf();
         state.pin_mode(mode);
+        page.stamp_default(leaf);
     }
     let (_, r#move) = page.click_row(super::MODE_SYSTEM_ROW);
     if r#move == Some(super::ModeMove::System) {
         state.follow_system();
+        page.stamp_default(DefaultMode::System);
     }
 
     assert_eq!(state.theme_snapshot, snapshot_before, "the snapshot still");
     assert_eq!(state.theme_pick, picks_before, "the picks still");
-    assert_eq!(page.draft().default, None, "the unrowed leaf still");
+    assert_eq!(
+        page.draft().default,
+        Some(DefaultMode::System),
+        "the walked radio's leaf stamped"
+    );
+
+    // The save carries the stamp: the leaf in the document's bytes.
+    let text = crate::config::setting::render(&page.draft().to_document());
+    assert!(
+        text.contains("default = \"system\""),
+        "the save's bytes carry the choice: {text:?}"
+    );
+}
+
+/// THE MOVE'S PERSISTENCE WORD: each radio's move maps to its own
+/// `theme.default` leaf — the file's truth speaking the choice.
+#[test]
+fn the_moves_speak_their_leaves() {
+    assert_eq!(
+        super::ModeMove::Pin(theme::Mode::Light).leaf(),
+        DefaultMode::Light
+    );
+    assert_eq!(
+        super::ModeMove::Pin(theme::Mode::Dark).leaf(),
+        DefaultMode::Dark
+    );
+    assert_eq!(super::ModeMove::System.leaf(), DefaultMode::System);
+    assert_eq!(theme::ModeState::Light.leaf(), DefaultMode::Light);
+    assert_eq!(theme::ModeState::Dark.leaf(), DefaultMode::Dark);
+    assert_eq!(
+        theme::ModeState::System(theme::Mode::Dark).leaf(),
+        DefaultMode::System
+    );
+}
+
+/// THE FLIP'S DIRECT WRITE — THE FILE-BORN SIDE: the file's own
+/// truth restated whole with the leaf stamped — every other field
+/// the file's word, the standing draft's leaf carried too (a later
+/// save never unwinds the flip).
+#[test]
+fn the_flips_write_restates_the_files_truth() {
+    let dir = std::env::temp_dir().join(format!("necroproc-flip-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch dir");
+    let path = dir.join("necroproc-setting.toml");
+    std::fs::write(
+        &path,
+        "glyphs = \"nerd-font\"\nring_capacity = 500\nskip_intro = true\n\n[theme]\nlight = \"gruvbox-light\"\ndark = \"gruvbox-dark\"\n",
+    )
+    .expect("write the file");
+    let mut page = SettingPage::new(path.clone(), None);
+    let state = session();
+    let birth = super::DraftBirth::gather(&state, &crate::cli::glyphs::Glyphs::ASCII, 1234, None);
+    let body = page
+        .persist_flip(DefaultMode::Light, &birth)
+        .expect("the write's bytes");
+
+    let round: Ui = toml::from_str(&body).expect("the bytes read back");
+    assert_eq!(round.glyphs, Some(GlyphTheme::NerdFont), "the file's face");
+    assert_eq!(round.ring_capacity, Some(500), "the file's ceiling");
+    assert_eq!(round.skip_intro, Some(true), "the file's switch");
+    let theme = round.theme.expect("the theme section");
+    assert_eq!(
+        theme.light,
+        Some("gruvbox-light".to_owned()),
+        "the file's palette"
+    );
+    assert_eq!(
+        theme.dark,
+        Some("gruvbox-dark".to_owned()),
+        "the file's dark palette"
+    );
+    assert_eq!(
+        theme.default,
+        Some(DefaultMode::Light),
+        "the flip's leaf stamped"
+    );
+    assert_eq!(
+        page.draft().default,
+        Some(DefaultMode::Light),
+        "the standing draft's leaf stamped — the save carries the flip"
+    );
+}
+
+/// THE FLIP'S DIRECT WRITE — THE MATERIALIZATION SIDE: no file
+/// stands, the winners' document borns one — the birth's winners
+/// whole, the leaf stamped, and the intro's truth the boot's own
+/// chain (the yaml's word riding beneath — the materialization
+/// never rewrites the intro the operator boots with).
+#[test]
+fn the_flips_write_materializes_the_winners() {
+    let dir = std::env::temp_dir().join(format!("necroproc-flip-born-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch dir");
+    let setting = dir.join("necroproc-setting.toml");
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        "server:\n  socket: /tmp/necroproc-flip-born.sock\nui:\n  skip_intro: true\n  ring_capacity: 777\n",
+    )
+    .expect("write the yaml");
+    let mut page = SettingPage::new(setting.clone(), Some(config));
+    let state = session();
+    let birth = super::DraftBirth::gather(&state, &crate::cli::glyphs::Glyphs::ASCII, 1234, None);
+    let body = page
+        .persist_flip(DefaultMode::Dark, &birth)
+        .expect("the write's bytes");
+
+    let round: Ui = toml::from_str(&body).expect("the bytes read back");
+    assert_eq!(
+        round.ring_capacity,
+        Some(1234),
+        "the birth's ceiling — the caller's gather (the tee's live
+         truth carries the yaml's own at a real boot)"
+    );
+    assert_eq!(
+        round.skip_intro,
+        Some(true),
+        "the yaml's intro truth — the materialization keeps the boot's word"
+    );
+    let theme = round.theme.expect("the theme section");
+    assert_eq!(
+        theme.default,
+        Some(DefaultMode::Dark),
+        "the flip's leaf stamped"
+    );
+    assert_eq!(
+        theme.light,
+        Some(theme::default_name(theme::Mode::Light).to_owned()),
+        "the resolution's winner"
+    );
+    assert!(!setting.exists(), "the page writes nothing itself");
+}
+
+/// THE FLIP'S REFUSAL: a present-but-unparsable file declines the
+/// write — the bytes would bury the operator's mid-edit. `None`
+/// speaks, nothing lands.
+#[test]
+fn the_flips_write_declines_an_unparsable_file() {
+    let dir = std::env::temp_dir().join(format!("necroproc-flip-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch dir");
+    let path = dir.join("necroproc-setting.toml");
+    std::fs::write(&path, "glyphs = [broken\n").expect("write the garbage");
+    let mut page = SettingPage::new(path, None);
+    let state = session();
+    let birth = super::DraftBirth::gather(&state, &crate::cli::glyphs::Glyphs::ASCII, 1234, None);
+    assert!(
+        page.persist_flip(DefaultMode::Light, &birth).is_none(),
+        "the unparsable file declines"
+    );
 }
