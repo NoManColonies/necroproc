@@ -8,6 +8,8 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+mod lifecycle;
+
 /// The other failure transition: a pre-spawn hook that fails crashes
 /// the raise, and the stream's failure names the node with the hook's
 /// verdict — after the pre-spawn stage it died in.

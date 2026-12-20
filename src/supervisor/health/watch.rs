@@ -5,13 +5,13 @@
 use tokio::sync::broadcast;
 use tokio::sync::watch;
 
+use super::HealthyHooks;
+use super::land_ready;
 use crate::entity::Check;
-use crate::entity::Health;
 use crate::entity::OutputChunk;
 use crate::entity::ProcessMetadata;
 use crate::entity::State;
 use crate::entity::WatchEvent;
-use crate::entity::land_alive;
 
 /// Watch one attempt's feed for its check's pattern. The state
 /// RECEIVER is the pre-subscribed death watch (subscribed at the
@@ -21,11 +21,11 @@ use crate::entity::land_alive;
 /// reset), when the feed's sender goes away (never, in practice), or
 /// when the verdict window burns out (the kill channel carries the
 /// ending).
-pub async fn watch_log(
+pub(in crate::supervisor) async fn watch_log(
     mut feed: broadcast::Receiver<OutputChunk>,
     mut state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
 ) {
@@ -91,10 +91,7 @@ pub async fn watch_log(
             // mid-raise marks the fresh body `degraded(dependency)`
             // instead of seeding a stuck `alive`. The losing branch
             // bumps nothing.
-            let ready = land_alive(&meta);
-            if ready {
-                health.send_replace(Health::Healthy);
-            }
+            land_ready(&meta, true, on_healthy);
             return;
         }
         // Whole lines never re-scan: drop everything through the last
@@ -120,10 +117,10 @@ pub async fn watch_log(
 /// the deadline is the crash path's ending — the watcher resets the
 /// fact and this watch retires. The deadline is absolute, armed once
 /// at the attempt's birth — the beat_deadline discipline.
-pub async fn watch_survival(
+pub(in crate::supervisor) async fn watch_survival(
     mut state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     check: Check,
 ) {
     let window = match check {
@@ -145,10 +142,7 @@ pub async fn watch_survival(
             // mid-raise marks the fresh body `degraded(dependency)`
             // instead of seeding a stuck `alive`. The losing branch
             // bumps nothing.
-            let ready = land_alive(&meta);
-            if ready {
-                health.send_replace(Health::Healthy);
-            }
+            land_ready(&meta, true, on_healthy);
         }
         // A death before the deadline: the attempt survived nothing —
         // the crash path owns the ending and the fact's reset; this

@@ -111,7 +111,7 @@ pub(crate) fn lint(text: &str, file: &Path) -> Vec<Deprecation> {
 /// config's vocabulary: a `processes:` element contributes `process
 /// '<name>'` (the element's `name` key — `#N` when nameless), a
 /// non-empty `presets:` a shaped variant (`preset '<name>'` — `#N`
-/// nameless), a `pre_spawn:` / `postmortem:` element a numbered hook;
+/// nameless), a lifecycle hook element a numbered hook;
 /// every other level contributes its key. A deprecated key collects
 /// at the address it SITS AT — the leaf is not part of the address,
 /// the message names it — then the walk descends past it (a
@@ -200,12 +200,12 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                     address.pop();
                 }
             }
-            ("pre_spawn" | "postmortem", Value::Sequence(items)) => {
-                let voice = if key == "pre_spawn" {
-                    "pre-spawn"
-                } else {
-                    "postmortem"
-                };
+            (
+                "pre_spawn" | "postmortem" | "before_init" | "post_cleanup" | "on_restart"
+                | "on_healthy",
+                Value::Sequence(items),
+            ) => {
+                let voice = key.replace('_', "-");
                 for (index, item) in items.iter().enumerate() {
                     address.push(format!("{voice} hook #{}", index + 1));
                     walk(item, address, file, found);

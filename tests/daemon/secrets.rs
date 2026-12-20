@@ -283,7 +283,7 @@ fn an_apply_editing_secrets_restarts_in_place() {
         &socket,
         "restarter",
         "    secrets:\n      - name: e2e-apply\n        env: DB_PASS\n",
-        "",
+        "    on_restart:\n      - cmd: /bin/true\n",
     );
 
     let mut command = spawn_daemon(&config, &overrides);
@@ -300,7 +300,7 @@ fn an_apply_editing_secrets_restarts_in_place() {
         &socket,
         "restarter",
         "    secrets:\n      - name: e2e-apply\n        env: DB_URL\n",
-        "",
+        "    on_restart:\n      - cmd: /bin/true\n",
     );
     // THE PENDING FIRST: the watcher lands the edit as a pending
     // change; the apply consumes it (the apply.rs law).
@@ -311,6 +311,7 @@ fn an_apply_editing_secrets_restarts_in_place() {
         p["state"] == "alive" && p["restarts"] == 1
     });
     let dump = wait_for_dump(&socket, "restarter", "DB_URL=s3cret-apply");
+    assert!(dump.contains("on-restart #1 ok"), "{dump}");
     // THE SCREEN PERSISTS (the in-place law): the old attempt's env
     // block still sits in the scrollback — the fresh attempt's block
     // alone is the judge.

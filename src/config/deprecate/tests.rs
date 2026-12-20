@@ -242,14 +242,28 @@ processes:
         pre_spawn:
           - cmd: /bin/true
             env_file: ./three.env
+        on_restart:
+          - cmd: /bin/true
+            env_file: ./four.env
+        on_healthy:
+          - cmd: /bin/true
+            env_file: ./five.env
 ";
     let found = lint(text, Path::new("/rig/necroproc.yaml"));
-    assert_eq!(found.len(), 3, "{found:?}");
+    assert_eq!(found.len(), 5, "{found:?}");
     assert_eq!(found[0].address, "process 'api'");
     assert_eq!(found[1].address, "process 'api' preset 'dev'");
     assert_eq!(
         found[2].address,
         "process 'api' preset 'dev' pre-spawn hook #1"
+    );
+    assert_eq!(
+        found[3].address,
+        "process 'api' preset 'dev' on-restart hook #1"
+    );
+    assert_eq!(
+        found[4].address,
+        "process 'api' preset 'dev' on-healthy hook #1"
     );
     for sighting in &found {
         assert!(

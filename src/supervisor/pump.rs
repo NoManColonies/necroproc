@@ -157,6 +157,8 @@ mod tests {
                 postmortem: Vec::new(),
                 before_init: Vec::new(),
                 post_cleanup: Vec::new(),
+                on_restart: Vec::new(),
+                on_healthy: Vec::new(),
                 secrets: Vec::new(),
                 check: None,
                 watchs: crate::entity::WatchLayers::default(),

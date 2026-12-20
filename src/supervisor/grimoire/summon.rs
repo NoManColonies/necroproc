@@ -20,7 +20,6 @@ use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::entity::WatchEvent;
-use crate::entity::land_alive;
 use crate::error::forest::ForestError;
 use crate::error::forest::GateSnafu as ForestGateSnafu;
 use crate::error::forest::SpawnSnafu;
@@ -30,6 +29,8 @@ use crate::error::spawn::LandedSnafu as SpawnLandedSnafu;
 use crate::error::spawn::SpawnError;
 use crate::error::spawn::UnknownSnafu as SpawnUnknownSnafu;
 use crate::supervisor::file_watch;
+use crate::supervisor::health::land_ready;
+use crate::supervisor::hooks::HealthyHooks;
 use crate::supervisor::progress::Emitter;
 use crate::supervisor::spawn::RaiseReason;
 
@@ -584,6 +585,7 @@ fn spawn_evaluator(
     meta: &Arc<ProcessMetadata>,
     check: Option<Check>,
     feed: Option<tokio::sync::broadcast::Receiver<crate::entity::OutputChunk>>,
+    on_healthy: Option<HealthyHooks>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let check = check?;
     match check {
@@ -593,7 +595,7 @@ fn spawn_evaluator(
                 feed,
                 meta.state.subscribe(),
                 meta.clone(),
-                meta.health.clone(),
+                on_healthy,
                 handle.kill_tx.clone(),
                 check,
             ));
@@ -610,7 +612,7 @@ fn spawn_evaluator(
             tokio::spawn(crate::supervisor::health::watch_survival(
                 meta.state.subscribe(),
                 meta.clone(),
-                meta.health.clone(),
+                on_healthy,
                 check,
             ));
             None
@@ -626,7 +628,7 @@ fn spawn_evaluator(
             Some(tokio::spawn(crate::supervisor::health::probe_http(
                 meta.state.subscribe(),
                 meta.clone(),
-                meta.health.clone(),
+                on_healthy,
                 handle.kill_tx.clone(),
                 check,
                 move |body| {
@@ -640,7 +642,7 @@ fn spawn_evaluator(
             Some(tokio::spawn(crate::supervisor::health::probe_port(
                 meta.state.subscribe(),
                 meta.clone(),
-                meta.health.clone(),
+                on_healthy,
                 handle.kill_tx.clone(),
                 check,
                 move |body| {
@@ -654,7 +656,7 @@ fn spawn_evaluator(
             Some(tokio::spawn(crate::supervisor::health::probe_uds(
                 meta.state.subscribe(),
                 meta.clone(),
-                meta.health.clone(),
+                on_healthy,
                 handle.kill_tx.clone(),
                 check,
                 move |body| {
@@ -770,13 +772,14 @@ pub(crate) fn raise_attempt(
             // A check-less attempt is ready the moment it executes:
             // the flip here, no evaluator at all.
             if let Some(check) = instruction.check.clone() {
-                *handle.probe.lock() = spawn_evaluator(handle, meta, Some(check), feed);
+                *handle.probe.lock() =
+                    spawn_evaluator(handle, meta, Some(check), feed, raised.on_healthy);
             } else {
                 // THE CHECK-LESS LANDING: ready the moment it executes
                 // — and the landing rule applies (the walk's one dep
                 // re-consult: a direct dep that died mid-raise marks
                 // the fresh body instead of seeding a stuck alive).
-                land_alive(meta);
+                land_ready(meta, false, raised.on_healthy);
             }
             tracing::info!(%name, pid = raised.pid, attempt, "{} started", name);
             Ok(attempt)

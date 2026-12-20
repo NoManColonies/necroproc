@@ -423,15 +423,9 @@ impl<'de> Deserialize<'de> for HookScript {
     }
 }
 
-/// One BOOK-END hook script: the shared option set — `cmd`, `args`,
-/// `cwd`, `env_file`, `env`, `timeout` — WITHOUT the stdout voices.
-/// The unit of the two lifecycle book-end liturgies, the preset's
-/// `before_init` walk (the birth gate, before the process's first
-/// raise of a body) and its `post_cleanup` walk (the ending's walk,
-/// riding every banish). PLAIN SCRIPTS ONLY, by ruling: a book-end
-/// hook's stdout has no next process to pipe to and no walk to
-/// bequeath to — the screen voice is its only voice — so the struct
-/// carries no `stdout_piped_to` at all, and `deny_unknown_fields`
+/// A plain lifecycle hook for `before_init`, `post_cleanup`,
+/// `on_restart`, or `on_healthy`. Its output goes to the screen.
+/// The struct carries no `stdout_piped_to`, and `deny_unknown_fields`
 /// makes a stray stdout key (new or deprecated alias) a parse error
 /// naming the key. Everything else — the expansion law, the env
 /// layering, the process-group discipline, the timeout group-kill —
@@ -494,14 +488,10 @@ pub struct LifecycleHook {
     #[schemars(schema_with = "crate::config::schema_env_map")]
     pub env: EnvMap,
     /// Bound on the hook's run — bare seconds (`5`) or humanized
-    /// (`"2m"`, `"500ms"`). The deadline lands, the hook's whole
-    /// process GROUP is killed (a daemonized pipe-holder dies with it)
-    /// and the walk treats it as the hook's FAILURE: a before-init
-    /// timeout crashes the birth (`before-init-failed`); a
-    /// post-cleanup timeout warns and the banish continues. Absent:
-    /// the hook is unbounded — a birth's walk can still be aborted by
-    /// the `Dying` state (the kill's escape hatch), a cleanup's walk
-    /// never (nothing moves a banish).
+    /// (`"2m"`, `"500ms"`). The deadline kills the hook's process
+    /// group and counts as failure. A birth or restart gate can also
+    /// be preempted by a stop. Without a timeout, the hook has no
+    /// deadline of its own.
     #[serde(
         default,
         deserialize_with = "crate::entity::duration::deserialize_opt",
@@ -509,18 +499,10 @@ pub struct LifecycleHook {
     )]
     #[schemars(schema_with = "crate::entity::duration::schema_opt")]
     pub timeout: Option<Duration>,
-    /// What THIS hook's own failure does to the walk it rides —
-    /// consulted only in the postmortem and post_cleanup walks (the
-    /// walks that continue past a failure). `ignored` (the default)
-    /// is today's law: the failure banner lands and the walk goes on;
-    /// `abort` lands the failure banner (failures stay
-    /// self-debugging), speaks one walk-abort separator
-    /// (`post-cleanup aborted (#N)`), and the remaining hooks never
-    /// speak — though the ENDING itself is not blockable by its own
-    /// cleanup: the selection clear, the `Banished` write, and the
-    /// deps release ride after the walk whatever it did. INERT on the
-    /// `before_init` gate: a failure there crashes the birth —
-    /// nothing continues past it, so there is nothing here to govern.
+    /// For `post_cleanup` and `on_healthy`, `ignored` reports the
+    /// failure and continues, while `abort` skips the remaining
+    /// hooks. The process lifecycle is unaffected. `before_init`
+    /// and `on_restart` always stop at a failure.
     #[serde(default)]
     pub failure_mode: HookFailureMode,
     /// The secrets THIS hook loads itself — the [`HookScript`] list's
@@ -723,6 +705,12 @@ pub struct ProcessInstruction {
     /// warn-and-continue: the banish completes regardless.
     #[serde(default)]
     pub post_cleanup: Vec<LifecycleHook>,
+    /// Hooks that gate a commanded restart before the current attempt
+    /// is stopped. A failure refuses the restart.
+    pub on_restart: Vec<LifecycleHook>,
+    /// Hooks dispatched once when an attempt first becomes ready.
+    /// Their output is buffered and their failure leaves the attempt alone.
+    pub on_healthy: Vec<LifecycleHook>,
     /// THIS preset's secret references — AS WRITTEN (the names and
     /// env names, never a value; [`SecretRef`]'s law). Read fresh at
     /// the raise's last stroke; the birth snapshot carries the list,

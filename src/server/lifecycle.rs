@@ -599,7 +599,7 @@ pub(super) async fn restart(
                     // own watchdog — the settle watch rides it to the
                     // landing, the refusal table's word shaping the
                     // terminal.
-                    match settle_walk(&task_grimoire, &target).await {
+                    match settle_restart(&task_grimoire, &target, &emitter).await {
                         Ok(()) => {
                             emitter.success(crate::wire::WalkReceipt::Restart(RestartResponse {
                                 name: target,
@@ -711,9 +711,10 @@ async fn run_batch_streamed(
     let mut settles = tokio::task::JoinSet::new();
     for name in &claims.kicked {
         let walk_grimoire = Arc::clone(&grimoire);
+        let progress = emitter.clone();
         let name = name.clone();
         settles.spawn(async move {
-            let outcome = settle_walk(&walk_grimoire, &name).await;
+            let outcome = settle_restart(&walk_grimoire, &name, &progress).await;
             (name, outcome)
         });
     }
@@ -742,6 +743,15 @@ async fn run_batch_streamed(
             kicked: claims.kicked,
         })),
     }
+}
+
+async fn settle_restart(
+    grimoire: &Grimoire,
+    name: &ProcessName,
+    progress: &crate::supervisor::progress::Emitter,
+) -> Result<(), String> {
+    let landing = settle_walk(grimoire, name).await;
+    progress.restart_refusal(name).map_or(landing, Err)
 }
 
 /// One commanded walk's settle watch — THE UNIVERSAL SETTLE. The walk

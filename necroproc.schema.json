@@ -893,7 +893,7 @@
       "additionalProperties": false
     },
     "LifecycleHook": {
-      "description": "One BOOK-END hook script: the shared option set — `cmd`, `args`,\n`cwd`, `env_file`, `env`, `timeout` — WITHOUT the stdout voices.\nThe unit of the two lifecycle book-end liturgies, the preset's\n`before_init` walk (the birth gate, before the process's first\nraise of a body) and its `post_cleanup` walk (the ending's walk,\nriding every banish). PLAIN SCRIPTS ONLY, by ruling: a book-end\nhook's stdout has no next process to pipe to and no walk to\nbequeath to — the screen voice is its only voice — so the struct\ncarries no `stdout_piped_to` at all, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",
+      "description": "A plain lifecycle hook for `before_init`, `post_cleanup`,\n`on_restart`, or `on_healthy`. Its output goes to the screen.\nThe struct carries no `stdout_piped_to`, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",
       "type": "object",
       "properties": {
         "args": {
@@ -944,7 +944,7 @@
           }
         },
         "failure_mode": {
-          "description": "What THIS hook's own failure does to the walk it rides —\nconsulted only in the postmortem and post_cleanup walks (the\nwalks that continue past a failure). `ignored` (the default)\nis today's law: the failure banner lands and the walk goes on;\n`abort` lands the failure banner (failures stay\nself-debugging), speaks one walk-abort separator\n(`post-cleanup aborted (#N)`), and the remaining hooks never\nspeak — though the ENDING itself is not blockable by its own\ncleanup: the selection clear, the `Banished` write, and the\ndeps release ride after the walk whatever it did. INERT on the\n`before_init` gate: a failure there crashes the birth —\nnothing continues past it, so there is nothing here to govern.",
+          "description": "For `post_cleanup` and `on_healthy`, `ignored` reports the\nfailure and continues, while `abort` skips the remaining\nhooks. The process lifecycle is unaffected. `before_init`\nand `on_restart` always stop at a failure.",
           "$ref": "#/$defs/HookFailureMode",
           "default": "ignored"
         },
@@ -965,7 +965,7 @@
           }
         },
         "timeout": {
-          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline lands, the hook's whole\nprocess GROUP is killed (a daemonized pipe-holder dies with it)\nand the walk treats it as the hook's FAILURE: a before-init\ntimeout crashes the birth (`before-init-failed`); a\npost-cleanup timeout warns and the banish continues. Absent:\nthe hook is unbounded — a birth's walk can still be aborted by\nthe `Dying` state (the kill's escape hatch), a cleanup's walk\nnever (nothing moves a banish).",
+          "description": "Bound on the hook's run — bare seconds (`5`) or humanized\n(`\"2m\"`, `\"500ms\"`). The deadline kills the hook's process\ngroup and counts as failure. A birth or restart gate can also\nbe preempted by a stop. Without a timeout, the hook has no\ndeadline of its own.",
           "anyOf": [
             {
               "type": "null"
@@ -1950,6 +1950,22 @@
           "description": "Preset name — selectable via `necroproc pin --preset` and the `default_*_preset` keys.",
           "type": "string"
         },
+        "on_healthy": {
+          "description": "This preset's plain readiness hooks. They run at the initial\nhealthcheck pass, or immediately after spawn with no check.\nOutput is buffered until the hook finishes. A failure leaves\nthe process running; `failure_mode: abort` stops the hook list.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
+        "on_restart": {
+          "description": "This preset's plain restart hooks. They stream output before\nany stop or spawn, and a failure refuses the commanded restart.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
         "post_cleanup": {
           "description": "THIS preset's `post_cleanup` hooks — the ending's walk, riding\nevery banish of this preset's attempts (after the postmortem\non a witnessed kill, alone on a quiet corpse-banish; the sync's\nin-place restart never reaches it). Failure is warn-and-\ncontinue: the banish completes regardless. Plain scripts only —\na stdout key here refuses the config.",
           "type": "array",
@@ -2208,6 +2224,22 @@
         "name": {
           "description": "Unique process identity — clients pin, tail, and dump by it.",
           "type": "string"
+        },
+        "on_healthy": {
+          "description": "Plain hooks that run when the attempt first passes its healthcheck,\nor immediately after spawn if there is no check. Output is buffered\nuntil the hook finishes. Failure leaves the process running.\nWith explicit presets, declare these on the preset instead.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
+        "on_restart": {
+          "description": "Plain hooks that stream output and gate a commanded restart\nbefore any stop or spawn. A failure refuses the restart.\nWith explicit presets, declare these on the preset instead.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
         },
         "post_cleanup": {
           "description": "Hook scripts run in order at this process's every banish (the\nending's walk — unpin, stop, prune, the sync's removal face).\nFailure is warn-and-continue: the banish completes regardless.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthese are the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Plain scripts only — a stdout voice\nhere refuses the config.",

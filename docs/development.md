@@ -141,6 +141,17 @@ the CLI's runtime alone).
   into third-party crates open on the host for the same reason: the
   registry's sources ride the repo-local cargo-home bind.
 
+## Lifecycle hooks
+
+Both shorthand and explicit presets resolve `pre_spawn`, `postmortem`,
+`before_init`, `post_cleanup`, `on_restart`, and `on_healthy` through the
+same config normalization. Changes to these lists sync to the config
+view and take effect on the next applicable command or attempt.
+`on_restart` and `on_healthy` use plain `LifecycleHook` scripts with no
+stdout redirect. Verify restart refusal through the progress stream
+and the retained PID; verify a readiness dump arrives as one output
+frame while the live process continues writing.
+
 ## The gate ritual
 
 Every change passes the same three gates before it is handed over — the

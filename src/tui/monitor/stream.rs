@@ -338,7 +338,7 @@ pub(super) async fn subscription(
     pane: PaneHandle,
     tee: RingTee,
 ) {
-    let mut stream = match client.output_stream(name.as_str(), true).await {
+    let mut stream = match client.output_frames(name.as_str()).await {
         Ok(stream) => stream,
         Err(err) => {
             tracing::warn!("could not subscribe to {name}: {err}");

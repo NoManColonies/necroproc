@@ -313,7 +313,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./feeder.env]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: feeder\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$VERSE\", --stdout-every, \"200\"]\n    cwd: .\n    env_files: [./feeder.env]\n    on_restart:\n      - cmd: /bin/sh\n        args: [-c, 'echo gate=$$VERSE']\n",
             socket.display()
         ),
     )
@@ -336,6 +336,7 @@ fn an_env_file_edit_restarts_the_running_selection_under_the_file_change_voice()
     // separator speaks `file-change`, the child prints the NEW verse
     // (the re-read at raise).
     let dump = wait_for_dump(&socket, "feeder", "new-verse");
+    assert!(dump.contains("gate=new-verse"), "{dump}");
     assert!(
         dump.contains("spawn #2 (file-change)"),
         "the raise voice names the cause: {dump}"

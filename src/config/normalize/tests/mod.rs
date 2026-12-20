@@ -266,12 +266,12 @@ fn the_postmortem_hooks_land_by_every_route() {
     );
 }
 
-/// The BOOK-END hooks inherit the SAME placement law, both arrays:
+/// The plain lifecycle hooks inherit the same placement law:
 /// the process-level list is the implicit default preset's liturgy;
 /// explicit presets carry their own (a swap swaps them); a
 /// process-level list beside explicit presets is the conflict.
 #[test]
-fn the_bookend_hooks_land_by_every_route() {
+fn plain_lifecycle_hooks_land_by_every_route() {
     let hooks = |marker: &str| {
         vec![crate::entity::LifecycleHook {
             cmd: marker.to_string(),
@@ -287,6 +287,8 @@ fn the_bookend_hooks_land_by_every_route() {
             cmd: Some("redis-server".to_string()),
             before_init: hooks("shorthand-gate"),
             post_cleanup: hooks("shorthand-sweep"),
+            on_restart: hooks("shorthand-restart"),
+            on_healthy: hooks("shorthand-ready"),
             ..Process::default()
         }],
         ..Config::default()
@@ -305,6 +307,8 @@ fn the_bookend_hooks_land_by_every_route() {
         instruction.post_cleanup[0].cmd, "shorthand-sweep",
         "the sweep's shorthand carries into the implicit default preset"
     );
+    assert_eq!(instruction.on_restart[0].cmd, "shorthand-restart");
+    assert_eq!(instruction.on_healthy[0].cmd, "shorthand-ready");
 
     // The explicit-preset route: each preset owns its book-ends.
     let config = Config {
@@ -316,6 +320,8 @@ fn the_bookend_hooks_land_by_every_route() {
                     cmd: "node".to_string(),
                     before_init: hooks("dev-gate"),
                     post_cleanup: hooks("dev-sweep"),
+                    on_restart: hooks("dev-restart"),
+                    on_healthy: hooks("dev-ready"),
                     ..Preset::default()
                 },
                 Preset {
@@ -333,6 +339,8 @@ fn the_bookend_hooks_land_by_every_route() {
     let development = &node.presets[&PresetName::new("development")];
     assert_eq!(development.before_init[0].cmd, "dev-gate");
     assert_eq!(development.post_cleanup[0].cmd, "dev-sweep");
+    assert_eq!(development.on_restart[0].cmd, "dev-restart");
+    assert_eq!(development.on_healthy[0].cmd, "dev-ready");
     assert!(
         node.presets[&PresetName::new("staging")]
             .before_init
@@ -372,6 +380,17 @@ fn the_bookend_hooks_land_by_every_route() {
         matches!(err, crate::error::config::ConfigError::ShorthandConflict { ref field, .. } if field == &"post_cleanup"),
         "post_cleanup is a preset-owned field: {err:?}"
     );
+    for field in ["on_restart", "on_healthy"] {
+        let input = format!(
+            "processes:\n  - name: api\n    {field}:\n      - cmd: /bin/true\n    presets:\n      - name: prod\n        cmd: node\n"
+        );
+        let config = yaml_serde::from_str(&input).expect("parse the shorthand conflict");
+        let err = normalize_of(config).expect_err("the shorthand conflict fires");
+        assert!(
+            matches!(err, crate::error::config::ConfigError::ShorthandConflict { field: rejected, .. } if rejected == field),
+            "{field} belongs on the preset"
+        );
+    }
 }
 
 /// The check rides every mapping path: the preset's own field is

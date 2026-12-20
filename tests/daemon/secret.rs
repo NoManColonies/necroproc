@@ -259,7 +259,7 @@ fn referencing_config(
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: writer\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    secrets:\n      - name: {name}\n        env: DB_PASS\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: writer\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    secrets:\n      - name: {name}\n        env: DB_PASS\n    on_restart:\n      - cmd: /bin/true\n",
             socket.display()
         ),
     )
@@ -307,6 +307,7 @@ fn a_piped_overwrite_prints_the_riders_and_walks_nothing() {
     // value on the glass, the restarts counter at zero.
     let dump = wait_for_dump(&socket, "writer", "DB_PASS=old");
     assert!(dump.contains("DB_PASS=old"), "the old value still serves");
+    assert!(!dump.contains("on-restart"), "{dump}");
     let snapshot = processes(&socket);
     assert_eq!(
         summary(&snapshot, "writer")["restarts"],
@@ -366,7 +367,8 @@ fn a_piped_overwrite_with_restart_walks_the_rider_and_the_value_rotates() {
 
     // THE ROTATION: the walk re-raised with the fresh read — the new
     // value on the glass, the attempt counter telling one walk.
-    wait_for_dump(&socket, "writer", "DB_PASS=new");
+    let dump = wait_for_dump(&socket, "writer", "DB_PASS=new");
+    assert!(dump.contains("on-restart #1 ok"), "{dump}");
     let snapshot = processes(&socket);
     assert_eq!(
         summary(&snapshot, "writer")["restarts"],

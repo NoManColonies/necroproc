@@ -5,8 +5,9 @@
 //! bare 404 (an empty body, where the daemon's own refusals always
 //! carry the `ApiError` JSON), and the stream opens
 //! `GET /sse/output/{name}` instead, adapting the old face's two
-//! events into the same items — the base64 path stays in the tree for
-//! this face alone.
+//! events into the same items. Terminal viewers also use the framed
+//! route: a raw HTTP body can split a daemon output chunk and expose
+//! a partially parsed hook dump between draws.
 //!
 //! THE RECOVERY IS THE CLIENT'S OWN, and the daemon's quiet window is
 //! what makes it cheap — the daemon has already waited for quiet, so
@@ -84,14 +85,20 @@ impl OutputStream {
         client: &Client,
         name: &str,
         history: bool,
+        framed: bool,
     ) -> Result<Self, ClientError> {
-        let body = open_body(client, name, history).await?;
+        let body = open_body(client, name, history, framed).await?;
         Ok(Self {
-            route: crate::wire::stream::output_route(name),
+            route: if framed {
+                format!("/sse/output/{name}")
+            } else {
+                crate::wire::stream::output_route(name)
+            },
             inner: Box::pin(Machine {
                 client: client.clone(),
                 name: name.to_owned(),
                 history,
+                framed,
                 phase: Phase::Body(body),
                 backoff_attempt: 0,
                 entropy: entropy(),
@@ -199,6 +206,7 @@ struct Machine {
     client: Client,
     name: String,
     history: bool,
+    framed: bool,
     phase: Phase,
     /// The connect ritual's schedule, never reset: repeated drops
     /// climb to the cap and stay there.
@@ -320,8 +328,9 @@ impl Stream for Machine {
                         let client = this.client.clone();
                         let name = this.name.clone();
                         let history = this.history;
+                        let framed = this.framed;
                         this.phase = Phase::Opening(Box::pin(async move {
-                            open_body(&client, &name, history).await
+                            open_body(&client, &name, history, framed).await
                         }));
                     }
                     Poll::Pending => {
@@ -382,23 +391,30 @@ fn is_gone(err: &ClientError) -> bool {
 /// Open one body: the octet face first; a bare 404 — axum's
 /// route-miss, an empty body — sends the open to the old face. The
 /// daemon's own refusals and transport deaths ride back as they are.
-async fn open_body(client: &Client, name: &str, history: bool) -> Result<Body, ClientError> {
-    let mut route = crate::wire::stream::output_route(name);
-    if history {
-        route.push_str("?history=true");
-    }
-    match client.octet(&route).await {
-        Ok(stream) => {
-            return Ok(Body::Octet {
-                inner: Box::pin(stream),
-            });
+async fn open_body(
+    client: &Client,
+    name: &str,
+    history: bool,
+    framed: bool,
+) -> Result<Body, ClientError> {
+    if !framed {
+        let mut route = crate::wire::stream::output_route(name);
+        if history {
+            route.push_str("?history=true");
         }
-        Err(ClientError::Api {
-            status: 404,
-            ref message,
-            ..
-        }) if message.is_empty() => {}
-        Err(err) => return Err(err),
+        match client.octet(&route).await {
+            Ok(stream) => {
+                return Ok(Body::Octet {
+                    inner: Box::pin(stream),
+                });
+            }
+            Err(ClientError::Api {
+                status: 404,
+                ref message,
+                ..
+            }) if message.is_empty() => {}
+            Err(err) => return Err(err),
+        }
     }
     let sse_route = format!("/sse/output/{name}");
     let inner = client.sse(&sse_route).await?;
@@ -556,6 +572,25 @@ mod tests {
             items.push(item.expect("the stream never lies in these tests"));
         }
         items
+    }
+
+    #[tokio::test]
+    async fn terminal_output_uses_complete_frames_even_with_a_raw_route() {
+        let tape = Arc::new(Tape {
+            hits: AtomicUsize::new(0),
+            beats: vec![Beat::Pending],
+        });
+        let path = serve(tape_router(tape.clone(), Arc::default())).await;
+        let mut stream = client(&path).output_frames("x").await.expect("open frames");
+        assert_eq!(
+            take(&mut stream, 2).await,
+            [
+                Output::Feed(Bytes::from_static(b"SNAP-126")),
+                Output::Feed(Bytes::from_static(b"live-126")),
+            ]
+        );
+        assert_eq!(tape.hits.load(Ordering::Relaxed), 0);
+        std::fs::remove_file(path).expect("remove the test socket");
     }
 
     /// A live body stays open: no further item within a short window.

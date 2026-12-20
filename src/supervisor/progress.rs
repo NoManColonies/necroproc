@@ -21,6 +21,10 @@
 //! `Some` streams. The walks without verbs (the apply diff, the
 //! file-change restarts, the cascade's own dep flips) always pass `None`.
 
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 use tokio::sync::broadcast;
 
 use crate::entity::ProcessName;
@@ -42,6 +46,7 @@ const FRAME_CAPACITY: usize = 128;
 pub struct Emitter {
     tx: broadcast::Sender<WalkProgress>,
     last: std::sync::Mutex<Option<WalkProgress>>,
+    restart_refusals: Arc<Mutex<BTreeMap<ProcessName, String>>>,
 }
 
 impl Clone for Emitter {
@@ -49,6 +54,7 @@ impl Clone for Emitter {
         Self {
             tx: self.tx.clone(),
             last: std::sync::Mutex::new(self.last.lock().expect("the last-frame lock").clone()),
+            restart_refusals: self.restart_refusals.clone(),
         }
     }
 }
@@ -61,6 +67,7 @@ impl Emitter {
             Self {
                 tx,
                 last: std::sync::Mutex::new(None),
+                restart_refusals: Arc::default(),
             },
             rx,
         )
@@ -134,6 +141,16 @@ impl Emitter {
     /// The attempt window is opening.
     pub fn waiting_spawn(&self) {
         self.emit(WalkProgress::WaitingSpawn);
+    }
+
+    /// A restart hook can refuse while restoring a healthy state. Keep
+    /// the operation verdict separate from the running attempt's state.
+    pub(crate) fn refuse_restart(&self, node: &ProcessName, reason: String) {
+        self.restart_refusals.lock().insert(node.clone(), reason);
+    }
+
+    pub(crate) fn restart_refusal(&self, node: &ProcessName) -> Option<String> {
+        self.restart_refusals.lock().get(node).cloned()
     }
 
     /// The terminal success — the payload IS the verb's reply DTO.

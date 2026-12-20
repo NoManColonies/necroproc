@@ -12,7 +12,6 @@ async fn the_http_probe_flips_when_the_endpoint_answers_the_status() {
     meta.health.send_replace(Health::Pending);
     let port = canned_status_server("HTTP/1.1 200 OK", "OK").await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Http {
         url: format!("http://127.0.0.1:{port}/healthz"),
@@ -23,7 +22,7 @@ async fn the_http_probe_flips_when_the_endpoint_answers_the_status() {
     let task = tokio::spawn(super::probe_http(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -57,7 +56,6 @@ async fn the_http_probe_names_the_verdict_when_the_status_never_matches() {
     meta.health.send_replace(Health::Pending);
     let port = canned_status_server("HTTP/1.1 500 Internal Server Error", "nope").await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Http {
         url: format!("http://127.0.0.1:{port}/healthz"),
@@ -68,7 +66,7 @@ async fn the_http_probe_names_the_verdict_when_the_status_never_matches() {
     let task = tokio::spawn(super::probe_http(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -108,7 +106,6 @@ async fn the_port_probe_flips_when_someone_is_listening() {
         .expect("the test listener binds");
     let port = listener.local_addr().expect("the bound address").port();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Port {
         host: String::from("127.0.0.1"),
@@ -119,7 +116,7 @@ async fn the_port_probe_flips_when_someone_is_listening() {
     let task = tokio::spawn(super::probe_port(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -162,7 +159,6 @@ async fn the_port_probe_names_the_verdict_when_nobody_ever_listens() {
         listener.local_addr().expect("the bound address").port()
     };
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Port {
         host: String::from("127.0.0.1"),
@@ -173,7 +169,7 @@ async fn the_port_probe_names_the_verdict_when_nobody_ever_listens() {
     let task = tokio::spawn(super::probe_port(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -213,7 +209,6 @@ async fn the_uds_probe_flips_when_the_path_accepts_the_connect() {
     let listener = tokio::net::UnixListener::bind(&path).expect("the test listener binds");
     let path_string = path.display().to_string();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Uds {
         path: path_string.clone(),
@@ -223,7 +218,7 @@ async fn the_uds_probe_flips_when_the_path_accepts_the_connect() {
     let task = tokio::spawn(super::probe_uds(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -262,7 +257,6 @@ async fn the_uds_probe_names_the_verdict_when_the_path_is_deaf() {
     let path = std::env::temp_dir().join(format!("necroproc-uds-deaf-{}.sock", std::process::id()));
     std::fs::write(&path, b"not a socket").expect("the plain file");
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Uds {
         path: path.display().to_string(),
@@ -272,7 +266,7 @@ async fn the_uds_probe_names_the_verdict_when_the_path_is_deaf() {
     let task = tokio::spawn(super::probe_uds(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},

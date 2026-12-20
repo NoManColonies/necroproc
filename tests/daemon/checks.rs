@@ -34,7 +34,7 @@ fn write_checked_config(
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [{postgres_args}]\n    check:\n      log:\n        pattern: \"{magic}\"{timeout_line}\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: /bin/sh\n    args: [{postgres_args}]\n    check:\n      log:\n        pattern: \"{magic}\"{timeout_line}\n    on_healthy:\n      - cmd: /bin/true\n  - name: api\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [postgres]\n",
             socket.display()
         ),
     )
@@ -161,7 +161,8 @@ fn a_check_that_never_passes_kills_the_attempt_as_healthcheck_failed() {
     // the attempt, and the death speaks its own reason — the banner's
     // words land on the screen, the twin record rides the wire, and
     // the fact retires with the attempt.
-    wait_for_dump(&socket, "postgres", "crashed #1 (healthcheck-failed)");
+    let dump = wait_for_dump(&socket, "postgres", "crashed #1 (healthcheck-failed)");
+    assert!(!dump.contains("on-healthy"), "{dump}");
     wait_for_process(&socket, "postgres", |p| {
         p["last_death"]["reason"]["crashed"] == "healthcheck_failed"
     });

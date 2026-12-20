@@ -678,6 +678,17 @@ pub struct Process {
     /// here refuses the config.
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
+    /// Plain hooks that stream output and gate a commanded restart
+    /// before any stop or spawn. A failure refuses the restart.
+    /// With explicit presets, declare these on the preset instead.
+    #[serde(default)]
+    pub on_restart: Vec<crate::entity::LifecycleHook>,
+    /// Plain hooks that run when the attempt first passes its healthcheck,
+    /// or immediately after spawn if there is no check. Output is buffered
+    /// until the hook finishes. Failure leaves the process running.
+    /// With explicit presets, declare these on the preset instead.
+    #[serde(default)]
+    pub on_healthy: Vec<crate::entity::LifecycleHook>,
     /// Secrets injected into THIS process's env at raise time — a
     /// list of `{name, env}` tables (`crate::entity::SecretRef`):
     /// `name` selects the value in the OS keychain (`necroproc
@@ -893,6 +904,16 @@ pub struct Preset {
     /// a stdout key here refuses the config.
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
+    /// This preset's plain restart hooks. They stream output before
+    /// any stop or spawn, and a failure refuses the commanded restart.
+    #[serde(default)]
+    pub on_restart: Vec<crate::entity::LifecycleHook>,
+    /// This preset's plain readiness hooks. They run at the initial
+    /// healthcheck pass, or immediately after spawn with no check.
+    /// Output is buffered until the hook finishes. A failure leaves
+    /// the process running; `failure_mode: abort` stops the hook list.
+    #[serde(default)]
+    pub on_healthy: Vec<crate::entity::LifecycleHook>,
     /// THIS preset's secrets — the process-level field's law at this
     /// site: read fresh at raise time, the last env stroke (a value
     /// wins a duplicate silently, never an expansion base), a

@@ -262,7 +262,16 @@ impl Client {
         name: &str,
         history: bool,
     ) -> Result<output::OutputStream, ClientError> {
-        output::OutputStream::open(self, name, history).await
+        output::OutputStream::open(self, name, history, false).await
+    }
+
+    /// Keep daemon output frames whole for a terminal parser, including
+    /// the opening snapshot.
+    pub(crate) async fn output_frames(
+        &self,
+        name: &str,
+    ) -> Result<output::OutputStream, ClientError> {
+        output::OutputStream::open(self, name, true, true).await
     }
 
     /// GET a route's body as raw bytes — the read surface's one non-JSON

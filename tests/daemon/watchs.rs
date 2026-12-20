@@ -26,7 +26,7 @@ fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: app\n    cmd: {poltergeist}\n    args: [--stdout-text, boot-verse, --stdout-every, \"200\"]\n    watchs: [./app.conf]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: app\n    cmd: {poltergeist}\n    args: [--stdout-text, boot-verse, --stdout-every, \"200\"]\n    watchs: [./app.conf]\n    on_restart:\n      - cmd: /bin/true\n",
             socket.display()
         ),
     )
@@ -47,6 +47,7 @@ fn a_watchs_edit_restarts_the_running_app_under_the_file_change_voice() {
 
     // THE VOICE NAMES THE CAUSE; THE RETIRE RULING HOLDS.
     let dump = wait_for_dump(&socket, "app", "spawn #2 (file-change)");
+    assert!(dump.contains("on-restart #1 ok"), "{dump}");
     assert!(
         dump.contains("spawn #2 (file-change)"),
         "the dev-loop restart speaks the file-change voice: {dump}"

@@ -115,6 +115,7 @@ use crate::entity::HookFailureMode;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
+use crate::entity::State;
 use crate::entity::StdoutPipe;
 use crate::entity::duration::humanize;
 use crate::error::spawn::AbandonedSnafu;
@@ -123,6 +124,10 @@ use crate::error::spawn::PreSpawnSnafu;
 use crate::error::spawn::SpawnError;
 
 use super::spawn::SpawnPlan;
+
+mod lifecycle;
+pub(super) use lifecycle::HealthyHooks;
+pub(super) use lifecycle::run_on_restart;
 
 #[cfg(test)]
 mod tests;
@@ -158,7 +163,7 @@ enum HookEnding {
     Exited(ExitStatus),
     /// Its `timeout` landed: the group was killed.
     TimedOut(Duration),
-    /// The state left `Rising` underneath the walk — the killer owns
+    /// The state left the walk's command mark — the killer owns
     /// the ending; the group was killed so the walk can stop.
     Abandoned,
 }
@@ -173,16 +178,35 @@ struct HookRun {
 /// What the hook's wait loop watches the lifecycle state FOR — the
 /// two walks' different relationship to the state.
 #[derive(Clone, Copy)]
-enum Watch {
+pub(super) enum Watch {
     /// A raise's walk: the attempt holds `Rising`, and the state
     /// LEAVING it (a kill landing mid-walk) aborts — the group-kill
     /// escape hatch, the ending owned by the killer.
     Rising,
+    /// A restart gate is preempted if its command mark moves.
+    Restart,
+    /// The same gate at the head of a commanded dependency retry.
+    Retry,
+    /// A detached readiness hook may finish across a restart, but a
+    /// stop or shutdown cancels it so it cannot keep the daemon alive.
+    UntilBanish,
     /// A death's walk: the state has already landed (that is WHY the
     /// walk is running) and nothing a hook does can move it — no
     /// abort watches anything. A hook's own `timeout` is its only
     /// bound, so a walk inside the shutdown settle finishes.
     Detached,
+}
+
+impl Watch {
+    fn holds(self, state: &State) -> bool {
+        match self {
+            Self::Rising => matches!(state, State::Rising),
+            Self::Restart => matches!(state, State::Restarting | State::SwappingPreset(_)),
+            Self::Retry => matches!(state, State::RetryingDeps),
+            Self::UntilBanish => !matches!(state, State::Dying | State::Banished),
+            Self::Detached => true,
+        }
+    }
 }
 
 /// The pre-spawn walk's yield: the accumulated bequest deltas, plus

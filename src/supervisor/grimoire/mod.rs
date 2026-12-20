@@ -85,11 +85,10 @@ const LANDING_LIMIT: Duration = Duration::from_secs(60);
 /// its attempt was born under, captured at the seat (the apply voice's
 /// callside announce precedes the flip, so the selection at consumption
 /// is no longer the birth truth for it; the announce rides the
-/// decision, the grace rides the kill). `retiring` is the swap voice's
-/// OLD body — the arc's first half: its `post_cleanup` walks between
-/// the old attempt's death and the fresh birth (captured at the seat,
-/// before any selection rewrite; `None` for every voice that keeps
-/// the liturgy — the plain restarts and revives).
+/// decision, the grace rides the kill). `retiring` holds the old
+/// instruction when apply or a swap can announce the new selection
+/// before replacing it. A refused restart restores the old selection.
+/// On a successful swap it also supplies the old `post_cleanup` hooks.
 #[derive(Debug, Clone)]
 pub struct RestartPlan {
     pub prior: State,
@@ -336,6 +335,31 @@ impl Grimoire {
             .is_some_and(|tokens| !tokens.is_empty())
     }
 
+    /// Install the plan and progress stream in the state transition
+    /// that claims the command. A concurrent loser cannot leave a seat
+    /// behind or replace the winner's progress stream.
+    fn claim_restart_mark(
+        &self,
+        name: &ProcessName,
+        meta: &ProcessMetadata,
+        plan: RestartPlan,
+        mark: State,
+        progress: Option<&progress::Emitter>,
+    ) -> bool {
+        let mut plans = self.pending_restarts.lock();
+        meta.state.send_if_modified(|state| {
+            if *state != plan.prior || plans.contains_key(name) {
+                return false;
+            }
+            plans.insert(name.clone(), Arc::new(plan));
+            if let Some(emitter) = progress {
+                self.install_progress(name, emitter.clone());
+            }
+            *state = mark;
+            true
+        })
+    }
+
     /// Seat the `restarting` mark's plan — strictly BEFORE the flip, so
     /// the waking drive finds its verdict in place. FIRST-COME like the
     /// birth tokens: a rival restart's seat never overwrites a seated
@@ -343,6 +367,7 @@ impl Grimoire {
     /// retraction ([`Grimoire::retract_restart`]); over a stranger's
     /// seated plan the seat is not in the map and the retraction is a
     /// no-op by pointer identity.
+    #[cfg(test)]
     pub fn seat_restart(&self, name: &ProcessName, plan: Arc<RestartPlan>) -> Arc<RestartPlan> {
         self.pending_restarts
             .lock()
@@ -354,6 +379,7 @@ impl Grimoire {
     /// Undo an install whose flip lost its race — the caller's OWN seat
     /// is removed (pointer identity; a stranger's plan stays seated for
     /// its own drive).
+    #[cfg(test)]
     pub fn retract_restart(&self, name: &ProcessName, seat: &Arc<RestartPlan>) {
         let mut slots = self.pending_restarts.lock();
         if slots

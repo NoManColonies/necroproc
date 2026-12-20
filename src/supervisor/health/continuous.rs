@@ -37,9 +37,10 @@ use super::probe::probe_once;
 /// failing probe never kills — Degraded is not death; the kill
 /// channel does not ride here. The retire law: this watch lives
 /// only while the state is one of the two living shapes it owns
-/// (`Alive`/`Degraded(_)` — both degraded causes, the child runs); ANYTHING else — `Dying`, a crash, a
-/// banish, or a new attempt's `Summoning`/`Rising` — is someone
-/// else's move, and the watch retires before it can disagree (its
+/// (`Alive`/`Degraded(_)` — both degraded causes, the child runs).
+/// A restart claim pauses the watch while the hook may still refuse;
+/// the committed restart aborts it before replacing the child.
+/// Other states retire the watch before it can disagree (its
 /// own guarded flips cannot fire against those states regardless —
 /// belt and braces). A probe that takes too long is a failed probe,
 /// same as any other failure — WHAT the ask is and HOW LONG it may
@@ -71,15 +72,23 @@ pub(super) async fn run_watch_loop<F, Fut, S>(
     // the endpoint's patience proving nothing new.
     let mut next_probe = tokio::time::Instant::now() + frequency;
     loop {
+        let current = state.borrow_and_update().clone();
+        let running = matches!(current, State::Alive | State::Degraded(_));
+        if !running
+            && !matches!(
+                current,
+                State::Restarting | State::SwappingPreset(_) | State::RetryingDeps
+            )
+        {
+            return;
+        }
         tokio::select! {
-            // Someone else moved the attempt: retire unless the new
-            // shape is one of ours (our own twin-strokes also fire
-            // this arm — borrow, glance, keep watching).
-            _ = state.changed() => {
-                if !matches!(*state.borrow_and_update(), State::Alive | State::Degraded(_)) {
+            changed = state.changed() => {
+                if changed.is_err() {
                     return;
                 }
-            }            _ = tokio::time::sleep_until(next_probe) => {
+            }
+            _ = tokio::time::sleep_until(next_probe), if running => {
                 let passed = probe_once().await;
                 let mut degraded = false;
                 let mut recovered = false;

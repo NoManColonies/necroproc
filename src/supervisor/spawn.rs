@@ -133,6 +133,7 @@ pub struct Raised {
     pub writer: Option<Box<dyn std::io::Write + Send>>,
     pub pump: AttemptPump,
     pub pid: u32,
+    pub(super) on_healthy: Option<super::hooks::HealthyHooks>,
 }
 
 /// Raise one attempt of `instruction` into `meta`'s screen. The separator
@@ -480,6 +481,7 @@ fn raise_inner(
         writer,
         pump,
         pid,
+        on_healthy: super::hooks::HealthyHooks::capture(instruction, attempt, &plan, &base_env),
     })
 }
 

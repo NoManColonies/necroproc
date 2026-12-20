@@ -12,14 +12,13 @@ async fn the_latch_flips_a_rising_attempt_alive() {
     meta.health.send_replace(Health::Pending);
     let feed = meta.output_tx.subscribe();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = log_check("database system is ready");
     let (kill_tx, _kill_rx) = kill_channel();
     tokio::spawn(super::watch_log(
         feed,
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
     ));
@@ -51,14 +50,13 @@ async fn the_latch_never_overwrites_a_dying_claim() {
     meta.health.send_replace(Health::Pending);
     let feed = meta.output_tx.subscribe();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = log_check("database system is ready");
     let (kill_tx, _kill_rx) = kill_channel();
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
     ));
@@ -90,14 +88,13 @@ async fn a_pattern_split_across_chunks_still_latches() {
     meta.health.send_replace(Health::Pending);
     let feed = meta.output_tx.subscribe();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = log_check("ready to accept");
     let (kill_tx, _kill_rx) = kill_channel();
     tokio::spawn(super::watch_log(
         feed,
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
     ));
@@ -130,14 +127,13 @@ async fn an_unspoken_pattern_stays_pending_and_the_task_retires_on_death() {
     meta.health.send_replace(Health::Pending);
     let feed = meta.output_tx.subscribe();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = log_check("never spoken");
     let (kill_tx, mut kill_rx) = kill_channel();
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
     ));
@@ -193,14 +189,13 @@ async fn the_burned_window_names_the_verdict_through_the_kill_channel() {
     meta.health.send_replace(Health::Pending);
     let feed = meta.output_tx.subscribe();
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = log_check_with_timeout("never spoken", 0);
     let task = tokio::spawn(super::watch_log(
         feed,
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
     ));
@@ -235,14 +230,8 @@ async fn the_survival_deadline_flips_a_survivor_alive() {
     meta.state.send_replace(crate::entity::State::Rising);
     meta.health.send_replace(Health::Pending);
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = Check::Timeout(Duration::ZERO);
-    tokio::spawn(super::watch_survival(
-        state,
-        meta.clone(),
-        health.clone(),
-        check,
-    ));
+    tokio::spawn(super::watch_survival(state, meta.clone(), None, check));
 
     wait_for(|| *meta.state.borrow() == crate::entity::State::Alive).await;
     assert_eq!(
@@ -262,14 +251,8 @@ async fn a_death_before_the_deadline_retires_the_survival_watch_silently() {
     meta.state.send_replace(crate::entity::State::Rising);
     meta.health.send_replace(Health::Pending);
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = Check::Timeout(Duration::from_secs(60));
-    let task = tokio::spawn(super::watch_survival(
-        state,
-        meta.clone(),
-        health.clone(),
-        check,
-    ));
+    let task = tokio::spawn(super::watch_survival(state, meta.clone(), None, check));
 
     meta.state.send_replace(crate::entity::State::Crashed(
         crate::entity::CrashReason::Exited(Some(0)),
@@ -299,14 +282,8 @@ async fn the_survival_flip_never_overwrites_a_dying_claim() {
     meta.state.send_replace(crate::entity::State::Dying);
     meta.health.send_replace(Health::Pending);
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let check = Check::Timeout(Duration::ZERO);
-    let task = tokio::spawn(super::watch_survival(
-        state,
-        meta.clone(),
-        health.clone(),
-        check,
-    ));
+    let task = tokio::spawn(super::watch_survival(state, meta.clone(), None, check));
 
     wait_for(|| task.is_finished()).await;
     assert_eq!(

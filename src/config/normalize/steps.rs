@@ -72,6 +72,8 @@ pub(super) fn normalize_process(
             ("postmortem", !process.postmortem.is_empty()),
             ("before_init", !process.before_init.is_empty()),
             ("post_cleanup", !process.post_cleanup.is_empty()),
+            ("on_restart", !process.on_restart.is_empty()),
+            ("on_healthy", !process.on_healthy.is_empty()),
             ("secrets", !process.secrets.is_empty()),
         ] {
             if present {
@@ -181,6 +183,8 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             postmortem: process.postmortem.clone(),
             before_init: process.before_init.clone(),
             post_cleanup: process.post_cleanup.clone(),
+            on_restart: process.on_restart.clone(),
+            on_healthy: process.on_healthy.clone(),
             // The watchs shorthand follows the env layers' law: the
             // process-level list stays PROCESS-level (the instruction's
             // `WatchLayers.process` slot alone) — copying it into the
@@ -281,9 +285,15 @@ fn build_instruction(
             home,
         )?;
     }
-    // The book-end walks obey the same load-time check: their env
+    // The plain lifecycle hooks obey the same load-time check: their env
     // files anchor identically, and a typo'd path fails the boot.
-    for hook in preset.before_init.iter().chain(&preset.post_cleanup) {
+    for hook in preset
+        .before_init
+        .iter()
+        .chain(&preset.post_cleanup)
+        .chain(&preset.on_restart)
+        .chain(&preset.on_healthy)
+    {
         resolve_env_files(
             &hook.env_files,
             cwd_anchor(hook.cwd.as_deref().or(preset.cwd.as_deref())).as_deref(),
@@ -323,12 +333,14 @@ fn build_instruction(
             Some(("pre_spawn", index + 1, &hook.cmd)),
         )?;
     }
-    for (index, hook) in preset.before_init.iter().enumerate() {
-        check_secret_refs(
-            process,
-            &hook.secrets,
-            Some(("before_init", index + 1, &hook.cmd)),
-        )?;
+    for (field, hooks) in [
+        ("before_init", &preset.before_init),
+        ("on_restart", &preset.on_restart),
+        ("on_healthy", &preset.on_healthy),
+    ] {
+        for (index, hook) in hooks.iter().enumerate() {
+            check_secret_refs(process, &hook.secrets, Some((field, index + 1, &hook.cmd)))?;
+        }
     }
     // TEARDOWN REFUSES: the ending loads nothing — a `postmortem` or
     // `post_cleanup` entry carrying `secrets` names the defect here,
@@ -419,6 +431,8 @@ fn build_instruction(
         postmortem: preset.postmortem.clone(),
         before_init: preset.before_init.clone(),
         post_cleanup: preset.post_cleanup.clone(),
+        on_restart: preset.on_restart.clone(),
+        on_healthy: preset.on_healthy.clone(),
         check: preset.check.clone(),
         // THIS preset's secret references, AS WRITTEN — the birth
         // snapshot carries them (an edited `secrets` restarts in

@@ -549,6 +549,8 @@ async fn consume_marks(
     // matter what else is pending.
     if matches!(state, State::Dying) {
         *in_flight = None;
+        grimoire.take_restart(name);
+        grimoire.take_progress(name);
         // THE KILL WAITS THE RAISE: a dispatched raise concludes first
         // (its post-exec abandon check owns the fresh child's fate up
         // to this point), then the channel is drained — the fresh
@@ -629,7 +631,16 @@ async fn consume_marks(
     }
     if matches!(state, State::RetryingDeps) && *in_flight != Some(InFlight::Retry) {
         *in_flight = Some(InFlight::Retry);
-        drive_retry(name, meta, grimoire, raise_in_flight, birth_preset).await;
+        drive_retry(
+            name,
+            meta,
+            grimoire,
+            raise_in_flight,
+            birth_preset,
+            child,
+            pump,
+        )
+        .await;
         return false;
     }
     if matches!(state, State::Summoning)

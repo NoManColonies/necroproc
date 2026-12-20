@@ -19,7 +19,6 @@ async fn the_continuous_watch_degrades_and_self_recovers_in_twin_strokes() {
     let healthy = std::sync::Arc::new(AtomicBool::new(true));
     let port = flip_status_server(healthy.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Http {
         url: format!("http://127.0.0.1:{port}/healthz"),
@@ -34,7 +33,7 @@ async fn the_continuous_watch_degrades_and_self_recovers_in_twin_strokes() {
     tokio::spawn(super::probe_http(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         move |body| {
@@ -111,7 +110,6 @@ async fn the_port_watch_degrades_and_self_recovers_when_the_listener_moves() {
     let serving = std::sync::Arc::new(AtomicBool::new(true));
     let port = flip_listener_server(serving.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Port {
         host: String::from("127.0.0.1"),
@@ -126,7 +124,7 @@ async fn the_port_watch_degrades_and_self_recovers_when_the_listener_moves() {
     tokio::spawn(super::probe_port(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         move |body| {
@@ -206,7 +204,6 @@ async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
     let serving = std::sync::Arc::new(AtomicBool::new(true));
     let path = flip_socket_server(serving.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Uds {
         path: path.display().to_string(),
@@ -220,7 +217,7 @@ async fn the_uds_watch_degrades_and_self_recovers_when_the_path_moves() {
     tokio::spawn(super::probe_uds(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         move |body| {
@@ -330,7 +327,6 @@ async fn the_watch_retires_on_a_death_and_never_strokes_a_shape_it_does_not_own(
     let healthy = std::sync::Arc::new(AtomicBool::new(false));
     let port = flip_status_server(healthy.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, _kill_rx) = kill_channel();
     let check = Check::Http {
         url: format!("http://127.0.0.1:{port}/healthz"),
@@ -344,7 +340,7 @@ async fn the_watch_retires_on_a_death_and_never_strokes_a_shape_it_does_not_own(
     let task = tokio::spawn(super::probe_http(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -397,7 +393,6 @@ async fn a_probe_slower_than_the_timeout_is_a_failed_probe_that_degrades() {
     let stalled = std::sync::Arc::new(AtomicBool::new(false));
     let port = stalling_status_server(stalled.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Http {
         url: format!("http://127.0.0.1:{port}/healthz"),
@@ -408,7 +403,7 @@ async fn a_probe_slower_than_the_timeout_is_a_failed_probe_that_degrades() {
     tokio::spawn(super::probe_http(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},
@@ -458,7 +453,6 @@ async fn a_failing_probe_over_a_dependency_cause_strokes_nothing() {
     let serving = std::sync::Arc::new(AtomicBool::new(true));
     let port = flip_listener_server(serving.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, mut kill_rx) = kill_channel();
     let check = Check::Port {
         host: String::from("127.0.0.1"),
@@ -471,7 +465,7 @@ async fn a_failing_probe_over_a_dependency_cause_strokes_nothing() {
     tokio::spawn(super::probe_port(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         move |body| {
@@ -536,7 +530,6 @@ async fn the_pass_recovers_only_the_check_cause() {
     let serving = std::sync::Arc::new(AtomicBool::new(true));
     let port = flip_listener_server(serving.clone()).await;
     let state = meta.state.subscribe();
-    let health = meta.health.clone();
     let (kill_tx, _kill_rx) = kill_channel();
     let check = Check::Port {
         host: String::from("127.0.0.1"),
@@ -547,7 +540,7 @@ async fn the_pass_recovers_only_the_check_cause() {
     tokio::spawn(super::probe_port(
         state,
         meta.clone(),
-        health.clone(),
+        None,
         kill_tx,
         check,
         |_| {},

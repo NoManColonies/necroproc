@@ -1,6 +1,47 @@
 use super::*;
 
 #[tokio::test]
+async fn lifecycle_hook_updates_sync_and_the_next_birth_uses_the_applied_grace() {
+    let old = r#"
+processes:
+  - name: app
+    cmd: /bin/sleep
+    args: ['60']
+    stop_timeout: 3s
+    on_restart:
+      - cmd: /bin/false
+    on_healthy:
+      - cmd: /bin/true
+"#;
+    let fresh = old
+        .replace("3s", "150ms")
+        .replace("/bin/false", "/bin/true");
+    let fresh = format!("{fresh}        args: [fresh-health-hook]\n");
+    let grimoire = Arc::new(grimoire_from_yaml(old));
+    let name = ProcessName::new("app");
+    grimoire.pin(&name, None, GATE, None).await.expect("pin");
+    let pid = pid_of(&grimoire, "app");
+    let meta = grimoire.metadata(&name).expect("configured app");
+    let birth = meta.selection.borrow().clone().expect("initial birth");
+
+    let diff = grimoire.apply_diff(&resolved_from_yaml(&fresh), GATE);
+    assert!(diff.restarted.is_empty());
+    assert_eq!(pid_of(&grimoire, "app"), pid);
+    assert_eq!(meta.selection.borrow().as_ref(), Some(&birth));
+
+    grimoire.restart(&name, None).expect("command restart");
+    wait_for_named("app restarts with the applied hooks", || {
+        state_of(&grimoire, "app") == State::Alive && pid_of(&grimoire, "app") != pid
+    })
+    .await;
+    let fresh_birth = meta.selection.borrow().clone().expect("new birth");
+    assert_eq!(fresh_birth.stop_timeout, Duration::from_millis(150));
+    assert_eq!(fresh_birth.on_restart[0].cmd, "/bin/true");
+    assert_eq!(fresh_birth.on_healthy[0].args, ["fresh-health-hook"]);
+    grimoire.unpin(&name).await.expect("release app");
+}
+
+#[tokio::test]
 async fn restart_bounces_a_live_process_in_place() {
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();

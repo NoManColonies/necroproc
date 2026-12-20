@@ -376,11 +376,10 @@ too — one law, both faces.
    the pump feeds the screen. Restart-immune: the new attempt's spawn
    separator arrives as bytes, not as a re-snapshot.
 
-The old face's frames decode to the same bytes the tape carries: the
-current clients read the octet route instead (a `tail` writes them
-out; `attach` and the TUI's pane feed them to their terminals —
-the mirror law); a client on this face writes the decoded bytes or
-feeds its terminal the same way.
+These frames decode to the same bytes the octet tape carries. `tail`
+can write the raw tape directly. `attach` and the TUI feed complete
+decoded frames to their terminals so a buffered hook dump stays one
+parser operation.
 
 ### `GET /sse/events` — the lifecycle hub
 

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::entity::AttemptPump;
 use crate::entity::DeferredWait;
 use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
@@ -8,9 +9,14 @@ use crate::entity::State;
 use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
 use crate::supervisor::grimoire::register_edge;
+use crate::supervisor::hooks::Watch;
+use crate::supervisor::hooks::run_on_restart;
 use crate::supervisor::spawn::RaiseReason;
 
+use super::ChildGuard;
 use super::InFlight;
+use super::Teardown;
+use super::kill::teardown_with_grace;
 use super::walk::GateVerdict;
 use super::walk::dispatch_walk_raise;
 use super::walk::wait_walk_handle;
@@ -58,6 +64,8 @@ pub(super) async fn drive_retry(
     grimoire: &Arc<Grimoire>,
     raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
     birth_preset: &mut Option<crate::entity::PresetName>,
+    child: &mut ChildGuard,
+    pump: &mut Option<AttemptPump>,
 ) {
     let word: Arc<std::sync::Mutex<Option<State>>> =
         Arc::new(std::sync::Mutex::new(Some(State::DepsFailed)));
@@ -89,6 +97,7 @@ pub(super) async fn drive_retry(
     // install nothing — the failed deps' raises merge into the
     // target's dep stage).
     let progress = grimoire.take_progress(name);
+    let plan = grimoire.take_restart(name);
     // The hold's selection is the retry's truth — a deps-failed node
     // always carries one (the pin populated it; the swap announced it).
     // The raise half of the tempo: the body re-derives from the view.
@@ -101,6 +110,20 @@ pub(super) async fn drive_retry(
         }
     };
     let fresh = meta.fresh_instruction(&birth);
+    if let Err(reason) = run_on_restart(meta, &fresh, Watch::Retry).await {
+        if InFlight::Retry.holds(&meta.state.borrow())
+            && let Some(emitter) = &progress
+        {
+            emitter.refuse_restart(name, reason);
+        }
+        if let Some(plan) = &plan {
+            *word.lock().expect("the landing word's lock") = Some(plan.prior.clone());
+        }
+        return;
+    }
+    if !InFlight::Retry.holds(&meta.state.borrow()) {
+        return;
+    }
 
     // 1. THE FLIP — unsatisfied direct deps only. send_if_modified,
     //    never send_modify: a dep already claimed by a rival rite (its
@@ -115,11 +138,11 @@ pub(super) async fn drive_retry(
             // If retrying a crashed/held deferred dep, claim our
             // deferred permit strictly BEFORE flipping it to
             // `RetryingDeps` so it waits for THIS retry to settle.
-            let should_flip = matches!(
-                *dep_meta.state.borrow(),
-                State::Crashed(_) | State::DepsFailed
-            );
-            let permit = if should_flip && dep_meta.is_deferred() {
+            let prior = dep_meta.state.borrow().clone();
+            if !matches!(prior, State::Crashed(_) | State::DepsFailed) {
+                continue;
+            }
+            let permit = if dep_meta.is_deferred() {
                 let gate = dep_meta.deferred_gate();
                 if meta.holds_deferred(dep, &gate) {
                     None
@@ -129,14 +152,7 @@ pub(super) async fn drive_retry(
             } else {
                 None
             };
-            let flipped = dep_meta.state.send_if_modified(|state| {
-                if matches!(state, State::Crashed(_) | State::DepsFailed) {
-                    *state = State::RetryingDeps;
-                    true
-                } else {
-                    false
-                }
-            });
+            let flipped = grimoire.claim_retry(dep, &dep_meta, &prior, None);
             if flipped && let Some(permit) = permit {
                 meta.hold_deferred(dep.clone(), permit);
             }
@@ -246,6 +262,32 @@ pub(super) async fn drive_retry(
         abort_retry(meta);
         return;
     };
+    if let Some(probe) = handle.probe.lock().take() {
+        probe.abort();
+    }
+    // A dependency-degraded attempt can still have its old child.
+    // Stop it after the dependency gate and before the new birth.
+    if child.is_some() || pump.is_some() {
+        teardown_with_grace(
+            meta,
+            child,
+            pump,
+            Teardown::Signals,
+            Some(birth.stop_timeout),
+        )
+        .await;
+    }
+    if !InFlight::Retry.holds(&meta.state.borrow()) {
+        return;
+    }
+    meta.selection.send_if_modified(|slot| {
+        if slot.as_ref() != Some(&fresh) {
+            *slot = Some(fresh.clone());
+            true
+        } else {
+            false
+        }
+    });
     // THE HANDOFF DISCHARGE: from here the raise owns the mark
     // (`raise_attempt`'s guarded `RetryingDeps → Rising` on the
     // blocking thread) — the replay must never fight it. Only

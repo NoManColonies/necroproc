@@ -9,15 +9,15 @@ use tokio::sync::watch;
 
 use crate::entity::Check;
 use crate::entity::DEFAULT_CHECK_TIMEOUT;
-use crate::entity::Health;
 use crate::entity::ProcessMetadata;
 use crate::entity::State;
 use crate::entity::WatchEvent;
-use crate::entity::land_alive;
 
+use super::HealthyHooks;
 use super::PROBE_INTERVAL;
 use super::PROBE_REQUEST_TIMEOUT;
 use super::continuous::run_watch_loop;
+use super::land_ready;
 
 /// How the latch phase ended — [`run_probe_loop`]'s verdict to its
 /// caller. Only `Latched` may hand off to the continuous watch: a
@@ -53,7 +53,7 @@ enum LatchOutcome {
 async fn run_probe_loop<F, Fut>(
     mut state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     window: Duration,
     mut probe_once: F,
@@ -90,9 +90,7 @@ where
                     // `degraded(dependency)` instead of seeding a
                     // stuck `alive` over a dead closure. The losing
                     // branch bumps nothing.
-                    let ready = land_alive(&meta);
-                    if ready {
-                        health.send_replace(Health::Healthy);
+                    if land_ready(&meta, true, on_healthy) {
                         return LatchOutcome::Latched;
                     }
                     // The flip never landed: the attempt was moved
@@ -137,10 +135,10 @@ where
 /// a separator line on the screen and the fan-out (`degraded` /
 /// `recovered`) — the operator reading a dump sees the boundary
 /// where it happened.
-pub async fn probe_http<S>(
+pub(in crate::supervisor) async fn probe_http<S>(
     state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
@@ -179,7 +177,7 @@ pub async fn probe_http<S>(
     let outcome = run_probe_loop(
         state.clone(),
         meta.clone(),
-        health.clone(),
+        on_healthy,
         kill_tx,
         window,
         || probe_once(&client, &url, expected, PROBE_REQUEST_TIMEOUT),
@@ -193,9 +191,14 @@ pub async fn probe_http<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
-            probe_once(&client, &url, expected, window)
-        })
+        run_watch_loop(
+            state,
+            meta.state.clone(),
+            meta.health.clone(),
+            frequency,
+            speak,
+            || probe_once(&client, &url, expected, window),
+        )
         .await;
     }
 }
@@ -247,10 +250,10 @@ pub(super) async fn probe_once(
 /// a separator line on the screen and the fan-out (`degraded` /
 /// `recovered`) — the operator reading a dump sees the boundary
 /// where it happened.
-pub async fn probe_port<S>(
+pub(in crate::supervisor) async fn probe_port<S>(
     state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
@@ -279,7 +282,7 @@ pub async fn probe_port<S>(
     let outcome = run_probe_loop(
         state.clone(),
         meta.clone(),
-        health.clone(),
+        on_healthy,
         kill_tx,
         window,
         || connect_once(&address, PROBE_REQUEST_TIMEOUT),
@@ -293,9 +296,14 @@ pub async fn probe_port<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
-            connect_once(&address, window)
-        })
+        run_watch_loop(
+            state,
+            meta.state.clone(),
+            meta.health.clone(),
+            frequency,
+            speak,
+            || connect_once(&address, window),
+        )
         .await;
     }
 }
@@ -330,10 +338,10 @@ pub async fn probe_port<S>(
 /// a separator line on the screen and the fan-out (`degraded` /
 /// `recovered`) — the operator reading a dump sees the boundary
 /// where it happened.
-pub async fn probe_uds<S>(
+pub(in crate::supervisor) async fn probe_uds<S>(
     state: watch::Receiver<State>,
     meta: std::sync::Arc<ProcessMetadata>,
-    health: watch::Sender<Health>,
+    on_healthy: Option<HealthyHooks>,
     kill_tx: tokio::sync::mpsc::UnboundedSender<WatchEvent>,
     check: Check,
     speak: S,
@@ -357,7 +365,7 @@ pub async fn probe_uds<S>(
     let outcome = run_probe_loop(
         state.clone(),
         meta.clone(),
-        health.clone(),
+        on_healthy,
         kill_tx,
         window,
         || connect_uds_once(&path, PROBE_REQUEST_TIMEOUT),
@@ -371,9 +379,14 @@ pub async fn probe_uds<S>(
     if matches!(outcome, LatchOutcome::Latched)
         && let Some(frequency) = frequency
     {
-        run_watch_loop(state, meta.state.clone(), health, frequency, speak, || {
-            connect_uds_once(&path, window)
-        })
+        run_watch_loop(
+            state,
+            meta.state.clone(),
+            meta.health.clone(),
+            frequency,
+            speak,
+            || connect_uds_once(&path, window),
+        )
         .await;
     }
 }

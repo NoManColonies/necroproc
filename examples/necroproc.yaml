@@ -104,6 +104,12 @@ processes:
           - "export TEST_VAR=$OTHER_VAR; export"
         env: { OTHER_VAR: 'some_value' }
         stdout_piped_to: env_bequest
+    on_healthy:
+      - cmd: echo
+        args: [I'm healthy]
+    on_restart:
+      - cmd: echo
+        args: [Restarting...]
     categories: [database]
     check:
       port:

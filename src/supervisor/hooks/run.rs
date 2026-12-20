@@ -28,7 +28,6 @@ use super::build::parse_bequest;
 
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
-use crate::entity::State;
 use crate::entity::StdoutPipe;
 use crate::error::spawn::SpawnError;
 use crate::util::signal::signal_group;
@@ -161,8 +160,8 @@ pub(super) fn postmortem_prep(
     if let Some(dir) = cwd.as_deref() {
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
-    load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
     if instruction.implicit_default {
+        load_env_layer(&instruction.env.process_env_files, &mut agg, &env_anchor)?;
         expand_env_map(&instruction.env.process_env, &mut agg)?;
     }
     load_env_layer(&instruction.env.preset_env_files, &mut agg, &env_anchor)?;
@@ -204,6 +203,24 @@ pub(super) fn run_one_hook(
     feed: Option<Vec<u8>>,
     voice: StdoutPipe,
 ) -> HookRun {
+    run_hook(
+        meta,
+        built,
+        timeout,
+        watch,
+        feed,
+        voice == StdoutPipe::Screen,
+    )
+}
+
+pub(super) fn run_hook(
+    meta: &Arc<ProcessMetadata>,
+    built: &BuiltHook,
+    timeout: Option<Duration>,
+    watch: Watch,
+    feed: Option<Vec<u8>>,
+    stream: bool,
+) -> HookRun {
     let mut command = Command::new(&built.cmd);
     command.args(&built.args);
     command.env_clear();
@@ -225,7 +242,7 @@ pub(super) fn run_one_hook(
             Ok(value) => value,
             Err(error) => {
                 let message = format!("secret {}: {error}", reference.name);
-                if matches!(voice, StdoutPipe::Screen) {
+                if stream {
                     meta.write_output(message.as_bytes());
                 }
                 return HookRun {
@@ -274,7 +291,7 @@ pub(super) fn run_one_hook(
             // separators, before the walk's failure banner); the
             // consumed voices keep the failure echo after the
             // ending, exactly as always.
-            if matches!(voice, StdoutPipe::Screen) {
+            if stream {
                 meta.write_output(err.to_string().as_bytes());
             }
             return HookRun {
@@ -351,7 +368,7 @@ pub(super) fn run_one_hook(
 
     let stdout_reader = child.stdout.take().expect("stdout was piped");
     let stderr_reader = child.stderr.take().expect("stderr was piped");
-    let tee = matches!(voice, StdoutPipe::Screen).then(|| Arc::clone(meta));
+    let tee = stream.then(|| Arc::clone(meta));
     let out = drain_channel(stdout_reader, tee.clone());
     let err = drain_channel(stderr_reader, tee);
     // THE FEED: the carried bytes into the hook's stdin, written by a
@@ -389,20 +406,15 @@ pub(super) fn run_one_hook(
         {
             break HookEnding::Exited(status);
         }
-        // The abort: only a raise's walk watches for it — the state
-        // left `Rising`, a kill landed mid-walk. Group-kill (the
-        // grandchild dies too) and end the walk; the killer owns the
-        // ending. A death's walk never watches (`Detached`).
-        if matches!(watch, Watch::Rising) && !matches!(*meta.state.borrow(), State::Rising) {
-            kill_group(&mut child, pgid);
+        if !watch.holds(&meta.state.borrow()) {
+            kill_group(&mut child, pgid, || drained(&out) && drained(&err));
             break HookEnding::Abandoned;
         }
         // The deadline: the hung hook is reaped as the hook's FAILURE.
         if let Some(at) = deadline
             && Instant::now() >= at
-            && status.is_none()
         {
-            kill_group(&mut child, pgid);
+            kill_group(&mut child, pgid, || drained(&out) && drained(&err));
             let window = timeout.expect("a deadline implies a timeout");
             break HookEnding::TimedOut(window);
         }
@@ -428,11 +440,11 @@ pub(super) fn run_one_hook(
 /// The group-kill ladder, hook-sized: SIGTERM to the group, a short
 /// bounded grace, SIGKILL to the group — then the caller's `wait`
 /// reaps. The group takes the hook's daemonized descendants with it.
-fn kill_group(child: &mut std::process::Child, pgid: u32) {
+fn kill_group(child: &mut std::process::Child, pgid: u32, drained: impl Fn() -> bool) {
     signal_group(pgid, libc::SIGTERM);
     let give_up = Instant::now() + KILL_GRACE;
     while Instant::now() < give_up {
-        if matches!(child.try_wait(), Ok(Some(_))) {
+        if matches!(child.try_wait(), Ok(Some(_))) && drained() {
             return;
         }
         std::thread::sleep(POLL);

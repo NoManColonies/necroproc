@@ -85,7 +85,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   paints; real refusals surface at once), `hooks` (the liturgies'
   runner — the
   preset's `pre_spawn` walk before every raise and its `postmortem`
-  walk after every witnessed death; plain-pipe hook execution between
+  walk after every witnessed death; `on_restart` gates commanded
+  restarts and `on_healthy` runs when an attempt first becomes ready;
+  plain-pipe hook execution between
   the separators, the env-bequest contract),
   `pump` (the per-attempt screen writer thread),
   `watcher` (the per-process watchdog: the command marks' drains —
@@ -928,12 +930,31 @@ banners on the process's screen; a flagged hook's stdout is the env
 bequest, its deltas overlaying the config env layers, never
 displacing them). THE POSTMORTEM WALK: every witnessed death (a crash,
 a kill ladder's ending, a healthcheck verdict — never a transition: a
-restart or a preset swap speaks no banner and walks nothing) runs
+restart or a preset swap does not run postmortem) runs
 the dead attempt's `postmortem` liturgy right after its death banner,
 `NECROPROC_DEATH_REASON` in the hook env; a hook failure warns and
 the walk continues — the lifecycle state is untouched. At shutdown
 the walks sit inside the settle (ladders → walks → at-rest →
-snapshot dump), so snapshots carry their lines. THE CONFIG LEDGER:
+snapshot dump), so snapshots carry their lines.
+
+`on_restart` runs before the retiring attempt stops and before the
+new attempt's `pre_spawn`. It uses the incoming preset and streams
+both channels to the screen. A hook failure refuses the restart and
+restores the prior state, leaving a running attempt in place.
+Manual restarts, revives, execution-changing config applies (including
+secret-reference edits), preset restarts, and watched file edits all
+use this gate.
+
+`on_healthy` runs once per attempt, after the initial check passes
+or immediately after a successful spawn with no check. The
+attempt becomes ready without waiting for the hooks. Each hook's
+completed stdout and stderr publish in one screen operation. The
+monitor and `attach` preserve that frame through parsing, so a draw
+or process output cannot split it. Failures warn and continue;
+`failure_mode: abort` stops the remaining hooks. Later health
+recoveries do not rerun them.
+
+THE CONFIG LEDGER:
 the daemon holds CURRENT + PENDING under one lock
 (`config/reload.rs`); a file event lands the pending (last one wins,
 broken files verbatim); apply runs THE DIFF over the catalog keyed by
@@ -957,7 +978,8 @@ keep-alive vec swapped — to EMPTY for a dep-less body, so no stale
 edge can husk past its own banish), the previous attempt
 killed-if-live under the captured grace (the ladder never reads the
 rewritten selection for a swap), the fresh deps gated `alive`+HEALTHY,
-the fresh attempt raised. Every landing is per the retention table:
+the fresh attempt raised with its grace from the synced instruction.
+After the restart hook passes, landings follow the retention table:
 the gate refused — the new deps are KEPT (the deps vec is the
 keep-alive), the node marks `deps-failed`, and the abandoned deps
 prune (sole-holder cascade, after the mark — their verdicts must not

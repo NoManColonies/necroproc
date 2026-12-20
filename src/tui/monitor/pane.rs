@@ -13,8 +13,9 @@
 //!
 //! The scroll word, the hint gates and the body read ONE window: the
 //! draw's old ruling (one consistent snapshot under one lock) holds by
-//! construction now, and no lock is taken across the feed — the
-//! terminal is the owner's alone.
+//! construction: the terminal owner parses each complete output frame
+//! before it handles another feed or window request. A buffered hook
+//! dump is one frame, so a draw cannot see a partial dump.
 
 use std::num::NonZeroU16;
 use std::sync::Arc;

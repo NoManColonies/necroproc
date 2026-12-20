@@ -159,15 +159,18 @@ fn wide_row_of(
     cols: u16,
     needle: &str,
 ) -> u16 {
-    let lines: Vec<String> = screen_text_at(captured, 42, cols)
-        .lines()
-        .map(String::from)
-        .collect();
-    let hit = lines
-        .iter()
-        .position(|line| line.contains(needle))
-        .expect("the needle on the wide screen");
-    (hit as u16) + 1
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let screen = screen_text_at(captured, 42, cols);
+        if let Some(row) = screen.lines().position(|line| line.contains(needle)) {
+            return row as u16 + 1;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the wide screen never contained {needle:?}: {screen}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// THE UNPIN BACKSPACES THE TREE ROW: the dashboard at 24×80 (the

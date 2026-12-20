@@ -47,14 +47,7 @@ impl Grimoire {
         if self.handle(name).is_none() {
             return NotSummonedSnafu { name: name.clone() }.fail();
         }
-        // THE STREAM'S SLOT, seated before any flip: the waking drive
-        // consumes the slot when it walks, so the emitter must be in
-        // place before the mark it follows. A flip that loses its race
-        // retracts the seat (channel identity — a rival walk's install
-        // stays).
-        if let Some(emitter) = progress {
-            self.install_progress(name, emitter.clone());
-        }
+        let attempt = meta.attempts.load(Ordering::Relaxed) + 1;
         // THE CLASSIFICATION, at the read: a `deps-failed` hold is the
         // retry cascade's command (the atomic flip IS the verb — the
         // watchdog flips the unsatisfied deps, awaits the gate, raises,
@@ -69,10 +62,7 @@ impl Grimoire {
             // stays the walk shape — a manual restart of an unwell
             // child is a restart, not a dep re-kick.
             State::DepsFailed | State::Degraded(DegradedReason::Dependency) => {
-                if !claim_retry(&meta) {
-                    if let Some(emitter) = progress {
-                        self.retract_progress(name, emitter);
-                    }
+                if !self.claim_retry(name, &meta, &prior, progress) {
                     return ForestGateSnafu {
                         name: name.clone(),
                         state: meta.state.borrow().clone(),
@@ -85,7 +75,7 @@ impl Grimoire {
                 );
             }
             State::Alive | State::Degraded(DegradedReason::Check) | State::Crashed(_) => {
-                let plan = Arc::new(RestartPlan {
+                let plan = RestartPlan {
                     prior: prior.clone(),
                     reason: match prior {
                         State::Crashed(_) => RaiseReason::Revive,
@@ -93,28 +83,8 @@ impl Grimoire {
                     },
                     birth_grace: birth_grace_of(&meta),
                     retiring: None,
-                });
-                let seat = self.seat_restart(name, Arc::clone(&plan));
-                // THE FLIP: atomic, whitelisted — a rival that claimed
-                // first (or a kill) loses this flip and the verb
-                // refuses on the busy state. send_if_modified: a lost
-                // flip bumps nothing (the ghost-notify wedge).
-                let flipped = meta.state.send_if_modified(|state| {
-                    if matches!(
-                        state,
-                        State::Alive | State::Degraded(DegradedReason::Check) | State::Crashed(_)
-                    ) {
-                        *state = State::Restarting;
-                        true
-                    } else {
-                        false
-                    }
-                });
-                if !flipped {
-                    self.retract_restart(name, &seat);
-                    if let Some(emitter) = progress {
-                        self.retract_progress(name, emitter);
-                    }
+                };
+                if !self.claim_restart_mark(name, &meta, plan, State::Restarting, progress) {
                     return ForestGateSnafu {
                         name: name.clone(),
                         state: meta.state.borrow().clone(),
@@ -127,9 +97,6 @@ impl Grimoire {
                 );
             }
             state => {
-                if let Some(emitter) = progress {
-                    self.retract_progress(name, emitter);
-                }
                 return ForestGateSnafu {
                     name: name.clone(),
                     state,
@@ -137,7 +104,7 @@ impl Grimoire {
                 .fail();
             }
         }
-        Ok(meta.attempts.load(Ordering::Relaxed) + 1)
+        Ok(attempt)
     }
 
     /// THE FILE-CHANGE RESTART, COMMANDED: the per-process file
@@ -160,30 +127,23 @@ impl Grimoire {
             return NotSummonedSnafu { name: name.clone() }.fail();
         }
         let prior = meta.state.borrow().clone();
-        let plan = Arc::new(RestartPlan {
-            prior: prior.clone(),
+        let attempt = meta.attempts.load(Ordering::Relaxed) + 1;
+        let plan = RestartPlan {
+            prior,
             reason: RaiseReason::FileChange,
             birth_grace: birth_grace_of(&meta),
             retiring: None,
-        });
-        let seat = self.seat_restart(name, Arc::clone(&plan));
-        let flipped = meta.state.send_if_modified(|state| {
-            if matches!(state, State::Alive | State::Degraded(_)) {
-                *state = State::Restarting;
-                true
-            } else {
-                false
-            }
-        });
-        if !flipped {
-            self.retract_restart(name, &seat);
+        };
+        if !matches!(plan.prior, State::Alive | State::Degraded(_))
+            || !self.claim_restart_mark(name, &meta, plan, State::Restarting, None)
+        {
             return ForestGateSnafu {
                 name: name.clone(),
                 state: meta.state.borrow().clone(),
             }
             .fail();
         }
-        Ok(meta.attempts.load(Ordering::Relaxed) + 1)
+        Ok(attempt)
     }
 
     /// The batch sweep: every `Crashed` corpse AND every `deps-failed`
@@ -265,13 +225,8 @@ impl Grimoire {
             // watchdog runs the cascade (flip unsatisfied deps, gate,
             // raise), fully detached, nothing to spawn here.
             if matches!(prior, State::DepsFailed) {
-                if let Some(emitter) = pre_seat {
-                    self.install_progress(&name, emitter.clone());
-                }
-                if claim_retry(&meta) {
+                if self.claim_retry(&name, &meta, &prior, pre_seat) {
                     claims.kicked.push(name);
-                } else if let Some(emitter) = pre_seat {
-                    self.retract_progress(&name, emitter);
                 }
                 continue;
             }
@@ -285,31 +240,14 @@ impl Grimoire {
             let State::Crashed(_) = prior else {
                 continue;
             };
-            let plan = Arc::new(RestartPlan {
-                prior: prior.clone(),
+            let plan = RestartPlan {
+                prior,
                 reason: RaiseReason::Revive,
                 birth_grace: birth_grace_of(&meta),
                 retiring: None,
-            });
-            let seat = self.seat_restart(&name, Arc::clone(&plan));
-            if let Some(emitter) = pre_seat {
-                self.install_progress(&name, emitter.clone());
-            }
-            let flipped = meta.state.send_if_modified(|state| {
-                if matches!(state, State::Crashed(_)) {
-                    *state = State::Restarting;
-                    true
-                } else {
-                    false
-                }
-            });
-            if flipped {
+            };
+            if self.claim_restart_mark(&name, &meta, plan, State::Restarting, pre_seat) {
                 claims.kicked.push(name);
-            } else {
-                self.retract_restart(&name, &seat);
-                if let Some(emitter) = pre_seat {
-                    self.retract_progress(&name, emitter);
-                }
             }
         }
         if claims.kicked.is_empty() {
@@ -342,7 +280,7 @@ impl Grimoire {
     ///   change TURNS THE WATCH OVER (the continuous turnover); the
     ///   sync-only family
     ///   (`stop_timeout`, `snapshot_file`, the latch check,
-    ///   `pre_spawn`, `postmortem`, `default_*_preset`) swaps
+    ///   lifecycle hooks, `default_*_preset`) swaps
     ///   silently (config sync); `depends_on` arcs move under the
     ///   sole-holder latch (a solely-held dropped dep dies; a co-held
     ///   one survives; an added dep is claimed or raised gated).
@@ -558,31 +496,78 @@ impl Grimoire {
         // `restarts_by_diff` named). send_if_modified: a lost flip
         // bumps nothing (the ghost-notify wedge).
         let prior = meta.state.borrow().clone();
-        let seat = self.seat_restart(
-            name,
-            Arc::new(RestartPlan {
-                prior: prior.clone(),
-                reason: RaiseReason::ConfigApply,
-                birth_grace: birth.stop_timeout,
-                retiring: None,
-            }),
-        );
-        let flipped = meta.state.send_if_modified(|state| {
-            if matches!(state, State::Alive | State::Degraded(_)) {
-                *state = State::Restarting;
-                true
-            } else {
-                false
-            }
-        });
-        if !flipped {
-            self.retract_restart(name, &seat);
+        let plan = RestartPlan {
+            prior: prior.clone(),
+            reason: RaiseReason::ConfigApply,
+            birth_grace: birth.stop_timeout,
+            retiring: Some(birth),
+        };
+        if !matches!(prior, State::Alive | State::Degraded(_))
+            || !self.claim_restart_mark(name, meta, plan, State::Restarting, None)
+        {
             tracing::warn!(
                 name = %name.as_str(),
                 state = %crate::cli::status::state_text(prior),
                 "the apply's restart flip lost its race — the state stands"
             );
         }
+    }
+
+    /// If the restart gate refuses, the retiring attempt still owns its
+    /// selection. Undo the eager apply or closure announcement, if it
+    /// is still the selection we would have raised.
+    pub(in crate::supervisor) fn restore_restart_selection(
+        &self,
+        name: &ProcessName,
+        meta: &ProcessMetadata,
+        incoming: &ProcessInstruction,
+        retiring: &ProcessInstruction,
+        reason: RaiseReason,
+    ) {
+        let restored = meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() == Some(incoming) && incoming != retiring {
+                *slot = Some(retiring.clone());
+                true
+            } else {
+                false
+            }
+        });
+        if restored
+            && reason == RaiseReason::ConfigApply
+            && let Some(pin) = self.pins.write().iter_mut().find(|pin| &pin.name == name)
+            && pin.preset == incoming.preset
+        {
+            pin.preset = retiring.preset.clone();
+        }
+    }
+
+    /// Command a dependency retry, retaining the exact state that a
+    /// refused restart hook must restore.
+    pub(in crate::supervisor) fn claim_retry(
+        &self,
+        name: &ProcessName,
+        meta: &ProcessMetadata,
+        prior: &State,
+        progress: Option<&Emitter>,
+    ) -> bool {
+        if !matches!(
+            prior,
+            State::Crashed(_) | State::DepsFailed | State::Degraded(DegradedReason::Dependency)
+        ) {
+            return false;
+        }
+        self.claim_restart_mark(
+            name,
+            meta,
+            RestartPlan {
+                prior: prior.clone(),
+                reason: RaiseReason::DepsRetry,
+                birth_grace: birth_grace_of(meta),
+                retiring: None,
+            },
+            State::RetryingDeps,
+            progress,
+        )
     }
 
     /// The QUIET half of a kept walk — everything a walk may do when
@@ -678,29 +663,6 @@ impl Grimoire {
         // ---- the sync-only family: the view speaks, nothing runs ----
         Ok(())
     }
-}
-
-/// The retry-cascade claim: `DepsFailed → RetryingDeps` (and the
-/// dependency-degraded mark joins the shape — the retry cascade IS
-/// its re-kick), the atomic command flip — the restart verb's second
-/// behavior and the batch rite's deps-failed leg both speak through
-/// it. The process's own watchdog consumes the mark. `false` = lost
-/// (a rival claimed, a kill intervened): the caller's refusal path
-/// applies.
-pub(super) fn claim_retry(meta: &ProcessMetadata) -> bool {
-    // send_if_modified: a lost claim bumps nothing (the ghost-notify
-    // wedge — see claim_spawn).
-    meta.state.send_if_modified(|state| {
-        if matches!(
-            state,
-            State::DepsFailed | State::Degraded(DegradedReason::Dependency)
-        ) {
-            *state = State::RetryingDeps;
-            true
-        } else {
-            false
-        }
-    })
 }
 
 /// The seat's birth-grace capture: the selection's `stop_timeout` —

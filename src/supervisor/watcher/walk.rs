@@ -15,6 +15,8 @@ use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
 use crate::supervisor::grimoire::raise_attempt;
 use crate::supervisor::grimoire::register_edge;
+use crate::supervisor::hooks::Watch;
+use crate::supervisor::hooks::run_on_restart;
 use crate::supervisor::spawn::RaiseReason;
 use crate::util::signal::signal_group;
 
@@ -218,8 +220,8 @@ pub(super) fn dispatch_walk_raise(
 /// body, its payload naming the target preset. The verb classified,
 /// seated the plan ([`crate::supervisor::grimoire::RestartPlan`]), and
 /// flipped; this drive is the work, and every outcome lands per THE
-/// REFUSAL TABLE (nothing reverts — dead is dead, the word names the
-/// root cause):
+/// REFUSAL TABLE. The `on_restart` gate precedes any retirement or
+/// dependency rewiring. Refusal there restores the prior state:
 ///
 /// | prior (the seat's capture) | dep-gate refusal | spawn / pre-spawn failure |
 /// |---|---|---|
@@ -343,7 +345,7 @@ pub(super) async fn drive_restart(
     // THE FRESH BODY, per voice: the swap's extras land here — the
     // reject, then the named preset's body with its announce — and the
     // restart's re-derivation reads the synced view.
-    let mut announced = false;
+    let selection_at_entry = meta.selection.borrow().clone();
     let fresh = if let (InFlight::Swap, Some(target)) = (mark, swap) {
         // THE SAME-PRESET REJECT (defense in depth — the issuer's
         // pins-record no-op already guards): the mark names the preset
@@ -371,29 +373,44 @@ pub(super) async fn drive_restart(
             );
             return;
         };
-        // THE ANNOUNCE, at the walk's entry (the user ruling: the
-        // chosen preset is spoken the moment it is decided — the mark
-        // named it on the wire, the selection now names the body).
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(&derived) {
-                *slot = Some(derived.clone());
-                true
-            } else {
-                false
-            }
-        });
-        announced = true;
         derived
     } else {
         // THE RESTART VOICE: the selection is the birth truth; the
         // fresh body re-derives from the synced view ("restart it
         // manually" is how a post-apply config takes effect).
-        let Some(birth) = meta.selection.borrow().clone() else {
+        let Some(birth) = &selection_at_entry else {
             tracing::warn!(%name, "a restart mark without a selection — landing the refusal row");
             return;
         };
-        meta.fresh_instruction(&birth)
+        meta.fresh_instruction(birth)
     };
+    if let Err(reason_text) = run_on_restart(meta, &fresh, Watch::Restart).await {
+        let still_claimed = mark.holds(&meta.state.borrow());
+        if still_claimed
+            && let (Some(announced), Some(retiring)) = (&selection_at_entry, &plan.retiring)
+        {
+            grimoire.restore_restart_selection(name, meta, announced, retiring, reason);
+        }
+        if still_claimed && let Some(emitter) = &progress {
+            emitter.refuse_restart(name, reason_text);
+        }
+        *word.lock().expect("the landing word's lock") = Some(prior);
+        return;
+    }
+    if !mark.holds(&meta.state.borrow()) {
+        return;
+    }
+    let is_swap = matches!(mark, InFlight::Swap);
+    if is_swap {
+        meta.selection.send_if_modified(|slot| {
+            if slot.as_ref() != Some(&fresh) {
+                *slot = Some(fresh.clone());
+                true
+            } else {
+                false
+            }
+        });
+    }
     let fresh_set: std::collections::HashSet<_> = fresh.depends_on.iter().cloned().collect();
     let retired: Vec<Arc<ProcessHandle>> = meta
         .deps
@@ -472,6 +489,11 @@ pub(super) async fn drive_restart(
         emitter.waiting_kill();
     }
     let witnessed = child.is_some() || pump.is_some();
+    if let Some(handle) = grimoire.handle(name)
+        && let Some(probe) = handle.probe.lock().take()
+    {
+        probe.abort();
+    }
     if witnessed {
         teardown_with_grace(
             meta,
@@ -500,7 +522,9 @@ pub(super) async fn drive_restart(
     // names the fresh one). A corpse-shape swap — no kill — walks it
     // here all the same: the era ends at the swap, wherever its
     // attempt stood.
-    if let Some(retiring) = plan.retiring.as_ref() {
+    if reason == RaiseReason::PresetSwap
+        && let Some(retiring) = plan.retiring.as_ref()
+    {
         // THE BASE (122): the daemon env (inherited, then the server
         // layer) resolved fresh for this walk — a failed layer skips
         // the walk, warned (the swap's warn-and-continue law), and
@@ -531,7 +555,7 @@ pub(super) async fn drive_restart(
     // words: clients see the new body exactly when the new attempt is
     // about to exist. (The swap voice announced at its entry — this
     // no-ops there, the slot already naming the fresh body.)
-    if !announced {
+    if !is_swap {
         meta.selection.send_if_modified(|slot| {
             if slot.as_ref() != Some(&fresh) {
                 *slot = Some(fresh.clone());

@@ -308,9 +308,10 @@ impl Grimoire {
             let Some(node_meta) = self.metadata(&node) else {
                 continue;
             };
-            let seat = self.seat_restart(
+            self.claim_restart_mark(
                 &node,
-                Arc::new(RestartPlan {
+                &node_meta,
+                RestartPlan {
                     prior: state.clone(),
                     reason: RaiseReason::PresetSwap,
                     birth_grace: was.stop_timeout,
@@ -319,19 +320,10 @@ impl Grimoire {
                     // selections. Its `post_cleanup` walks in the
                     // drive, between the kill and the fresh birth.
                     retiring: Some(was.clone()),
-                }),
+                },
+                State::Restarting,
+                None,
             );
-            let flipped = node_meta.state.send_if_modified(|state| {
-                if matches!(state, State::Alive | State::Degraded(_)) {
-                    *state = State::Restarting;
-                    true
-                } else {
-                    false
-                }
-            });
-            if !flipped {
-                self.retract_restart(&node, &seat);
-            }
         }
 
         // DEFERRED PRE-CLAIMING: before kicking the root (and after
@@ -383,7 +375,7 @@ impl Grimoire {
                     // refusal table landing every outcome. THE PRESET
                     // IS KEPT REGARDLESS — the state IS the outcome,
                     // spoken on the hub.
-                    let plan = Arc::new(RestartPlan {
+                    let plan = RestartPlan {
                         prior: state.clone(),
                         reason: RaiseReason::PresetSwap,
                         birth_grace: root_birth
@@ -396,33 +388,14 @@ impl Grimoire {
                         // Its `post_cleanup` walks in the drive,
                         // between the kill and the fresh birth.
                         retiring: root_birth.clone(),
-                    });
-                    let seat = self.seat_restart(name, Arc::clone(&plan));
-                    // THE STREAM'S SLOT, seated before the flip — the
-                    // waking drive consumes it first thing (a seat that
-                    // races a lost flip retracts, channel identity).
-                    if let Some(emitter) = progress {
-                        self.install_progress(name, emitter.clone());
-                    }
-                    let flipped = node_meta.state.send_if_modified(|state| {
-                        if matches!(
-                            state,
-                            State::Alive
-                                | State::Degraded(_)
-                                | State::Crashed(_)
-                                | State::DepsFailed
-                        ) {
-                            *state = State::SwappingPreset(resolved.clone());
-                            true
-                        } else {
-                            false
-                        }
-                    });
-                    if !flipped {
-                        self.retract_restart(name, &seat);
-                        if let Some(emitter) = progress {
-                            self.retract_progress(name, emitter);
-                        }
+                    };
+                    if !self.claim_restart_mark(
+                        name,
+                        &node_meta,
+                        plan,
+                        State::SwappingPreset(resolved.clone()),
+                        progress,
+                    ) {
                         return ForestGateSnafu {
                             name: name.clone(),
                             state: node_meta.state.borrow().clone(),

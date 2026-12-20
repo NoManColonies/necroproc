@@ -49,13 +49,38 @@ mod probe;
 mod watch;
 
 pub use continuous::watch_continuous;
-pub use probe::probe_http;
-pub use probe::probe_port;
-pub use probe::probe_uds;
-pub use watch::watch_log;
-pub use watch::watch_survival;
+pub(super) use probe::probe_http;
+pub(super) use probe::probe_port;
+pub(super) use probe::probe_uds;
+pub(super) use watch::watch_log;
+pub(super) use watch::watch_survival;
 
 use std::time::Duration;
+
+use crate::entity::Health;
+use crate::entity::ProcessMetadata;
+use crate::entity::land_alive;
+
+use super::hooks::HealthyHooks;
+
+/// Land the initial verdict and start the attempt's detached hook list.
+/// Continuous transitions never enter this path.
+pub(super) fn land_ready(
+    meta: &std::sync::Arc<ProcessMetadata>,
+    checked: bool,
+    on_healthy: Option<HealthyHooks>,
+) -> bool {
+    if !land_alive(meta) {
+        return false;
+    }
+    if checked {
+        meta.health.send_replace(Health::Healthy);
+    }
+    if let Some(hooks) = on_healthy {
+        hooks.run_on_healthy(meta.clone());
+    }
+    true
+}
 
 /// The probe cadence while a latched probe's verdict window is open:
 /// the daemon re-asks its endpoint every quarter second — fast

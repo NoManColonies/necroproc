@@ -30,7 +30,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"300ms\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--http-healthcheck-port, {port}, --http-healthcheck-route, /healthz, --http-healthcheck-flip, {}]\n    check:\n      http:\n        url: \"http://127.0.0.1:{port}/healthz\"\n        frequency: \"300ms\"\n    on_healthy:\n      - cmd: /bin/true\n",
             socket.display(),
             flip.display()
         ),
@@ -48,6 +48,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
         p["state"] == "alive" && p["health"] == "healthy"
     });
     let alive_pid = summary(&processes(&socket), "postgres")["pid"].clone();
+    wait_for_dump(&socket, "postgres", "on-healthy #1 ok");
 
     // THE SOUR TURN: the flip file vanishes, the endpoint answers
     // 404, the next watch-probe fails — degraded, with the fact
@@ -87,6 +88,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
     // where it soured, `recovered` where it came back, in that
     // order, below the child's last byte.
     let dump = wait_for_dump(&socket, "postgres", "recovered");
+    assert_eq!(dump.matches("on-healthy #1 ok").count(), 1, "{dump}");
     let degraded_at = dump
         .find("· degraded ───")
         .expect("the degrade rides the separator grammar");

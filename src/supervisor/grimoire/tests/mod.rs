@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use super::Grimoire;
 use super::RestartPlan;
-use super::restart::claim_retry;
 use super::snapshot::tmp_sibling;
 use super::snapshot::wrap_stamp_row;
 use crate::config::EffectiveServer;

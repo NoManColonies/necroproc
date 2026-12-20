@@ -26,20 +26,18 @@ mod verbs;
 /// the other's), the table region after the header. The assertions
 /// ride the regions — a name can legitimately appear on both halves,
 /// and only the region tells them apart.
-fn halves(screen: &str) -> (Vec<&str>, Vec<&str>) {
+fn halves(screen: &str) -> Option<(Vec<&str>, Vec<&str>)> {
     let lines: Vec<&str> = screen.lines().collect();
-    let tree_start = lines
-        .iter()
-        .position(|line| line.contains(" tree "))
-        .expect("the tree title rules the top half");
+    let tree_start = lines.iter().position(|line| line.contains(" tree "))?;
     let header = lines
         .iter()
-        .position(|line| line.contains("memory"))
-        .expect("the table header rules the bottom half");
-    (
+        .enumerate()
+        .skip(tree_start + 2)
+        .find_map(|(index, line)| line.contains("memory").then_some(index))?;
+    Some((
         lines[tree_start..header - 1].to_vec(),
         lines[header + 1..].to_vec(),
-    )
+    ))
 }
 
 /// THE TALL WINDOW'S DECODE: the churned 42-row fixtures replay the
@@ -109,11 +107,14 @@ fn wait_halves(captured: &std::sync::Arc<std::sync::Mutex<Vec<u8>>>) -> (Vec<Str
     let start = Instant::now();
     loop {
         let screen = tall_screen(captured);
-        let (tree, table) = halves(&screen);
-        let tree: Vec<String> = tree.into_iter().map(String::from).collect();
-        let table: Vec<String> = table.into_iter().map(String::from).collect();
-        if !tree.is_empty() && !table.is_empty() {
-            return (tree, table);
+        if let Some((tree, table)) = halves(&screen)
+            && !tree.is_empty()
+            && !table.is_empty()
+        {
+            return (
+                tree.into_iter().map(String::from).collect(),
+                table.into_iter().map(String::from).collect(),
+            );
         }
         assert!(
             start.elapsed() < Duration::from_secs(10),

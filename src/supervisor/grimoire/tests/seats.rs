@@ -134,15 +134,17 @@ fn a_refused_claim_bumps_nothing_the_notify_is_the_transition() {
     let grimoire = grimoire_from_yaml(
         "processes:\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     );
-    let meta = grimoire
-        .metadata(&ProcessName::new("sleeper"))
-        .expect("configured");
+    let name = ProcessName::new("sleeper");
+    let meta = grimoire.metadata(&name).expect("configured");
     let mut rx = meta.state.subscribe();
 
     // Idle: every command flip refuses — and each refusal must
     // leave the watch untouched. The restart flip's whitelist
     // (live shapes only) is the rite family's atomic step now.
-    assert!(!claim_retry(&meta), "Idle is not a hold");
+    assert!(
+        !grimoire.claim_retry(&name, &meta, &State::Idle, None),
+        "Idle is not a hold"
+    );
     assert!(
         !rx.has_changed().expect("the watch is open"),
         "a refused claim_retry bumped the watch"
@@ -168,7 +170,10 @@ fn a_refused_claim_bumps_nothing_the_notify_is_the_transition() {
         "the hold landed"
     );
     rx.borrow_and_update();
-    assert!(claim_retry(&meta), "the hold claims");
+    assert!(
+        grimoire.claim_retry(&name, &meta, &State::DepsFailed, None),
+        "the hold claims"
+    );
     assert!(
         rx.has_changed().expect("the watch is open"),
         "the claim spoke"

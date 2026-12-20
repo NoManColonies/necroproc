@@ -706,6 +706,10 @@ impl ProcessMetadata {
             Some(instruction) => instruction.preset.clone(),
             None => self.default_pin_name(),
         };
+        Self::banner_line_for(&preset, body)
+    }
+
+    pub(crate) fn banner_line_for(preset: &PresetName, body: &str) -> String {
         format!(
             "\x1b[2m─── {} · [{preset}] · {body} ───\x1b[0m\r\n",
             crate::util::time::iso8601_utc(jiff::Timestamp::now()),
@@ -734,6 +738,33 @@ impl ProcessMetadata {
     /// zero protocol change.
     pub fn write_output(&self, bytes: &[u8]) {
         let mut echo = Vec::with_capacity(bytes.len() + 2);
+        Self::append_hook_output(&mut echo, bytes);
+        self.screen.hook_output(echo);
+    }
+
+    /// Publish both completed channels and their separators as one screen
+    /// operation. The terminal owner parses it without servicing a draw
+    /// or another feed, and the client receives it as one output chunk.
+    pub(crate) fn write_hook_dump(
+        &self,
+        preset: &PresetName,
+        start: String,
+        stdout: &[u8],
+        stderr: &[u8],
+        end: &str,
+    ) {
+        let mut dump = start.into_bytes();
+        for channel in [stdout, stderr] {
+            if !channel.is_empty() {
+                Self::append_hook_output(&mut dump, channel);
+            }
+        }
+        dump.extend_from_slice(Self::banner_line_for(preset, end).as_bytes());
+        self.screen.hook_output(dump);
+    }
+
+    fn append_hook_output(echo: &mut Vec<u8>, bytes: &[u8]) {
+        let start = echo.len();
         let mut after_cr = false;
         for &b in bytes {
             if b == b'\n' && !after_cr {
@@ -742,10 +773,9 @@ impl ProcessMetadata {
             echo.push(b);
             after_cr = b == b'\r';
         }
-        if !echo.ends_with(b"\r\n") {
+        if !echo[start..].ends_with(b"\r\n") {
             echo.extend_from_slice(b"\r\n");
         }
-        self.screen.hook_output(echo);
     }
 
     /// The seat's geometry moving: THIS screen resizes and speaks
