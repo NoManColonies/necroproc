@@ -50,9 +50,14 @@ pub(crate) enum HintSurface {
     ChooserHint,
     /// The log page's global footer — the plain chrome face.
     LogsFooter,
+    /// The setting page's global footer — the plain chrome face.
+    SettingFooter,
     /// The log page's bottom rule's left slot — the widget's own
     /// hint legs (the user's word: never the global footer).
     LogsRule,
+    /// The setting page's bottom rule's left slot — the widget's own
+    /// hint legs (the user's word: never the global footer).
+    SettingRule,
     /// The keybind catalog's right corner — the close always, the
     /// scroll only while the content overflows.
     HintsHint,

@@ -130,9 +130,9 @@ fn the_windows_gate_decides_static_clamped_and_silent() {
 
     // The narrow row: the head clamp — exactly the window's cells.
     let note = fresh_warning();
-    let window = strip_note_window(64, chosen);
+    let window = strip_note_window(100, chosen);
     assert!(window < warning.width(), "the sentence out-measures it");
-    let (spans, _) = strip(Tab::Monitor, chosen, Some(&note), row(64));
+    let (spans, _) = strip(Tab::Monitor, chosen, Some(&note), row(100));
     let tail = spans.last().expect("the warning rides last");
     let expected: String = warning.chars().take(window).collect();
     assert_eq!(tail.to_string(), expected, "the head breath's clamp");
@@ -159,5 +159,5 @@ fn the_click_targets_stay_the_labels_cells() {
         contested.1, plain.1,
         "the hits byte-identical with the warning standing"
     );
-    assert_eq!(contested.1.len(), 3, "one click rect per label");
+    assert_eq!(contested.1.len(), 4, "one click rect per label");
 }

@@ -106,14 +106,16 @@ pub(super) fn spawn(path: PathBuf, strokes: UnboundedSender<Stroke>) {
     });
 }
 
-/// One watch handle: the member file itself plus its parent directory
-/// (rename-over saves land in the parent). Warnings never stop the
-/// window — the ear is robustness, not liveness.
+/// One watch handle: the member file itself (only while it stands —
+/// an absent file's watch is notify's refusal, and the parent's
+/// watch below carries the appearance event) plus its parent
+/// directory (rename-over saves land in the parent). Warnings never
+/// stop the window — the ear is robustness, not liveness.
 fn watch_member(debouncer: &mut Watcher, member: &Path, watched: &mut BTreeSet<PathBuf>) {
-    if !watched.insert(member.to_path_buf()) {
-        return;
-    }
-    if let Err(error) = debouncer.watch(member, RecursiveMode::NonRecursive) {
+    if watched.insert(member.to_path_buf())
+        && member.exists()
+        && let Err(error) = debouncer.watch(member, RecursiveMode::NonRecursive)
+    {
         tracing::warn!(
             target: LOG_TARGET,
             setting = %member.display(),
@@ -258,7 +260,7 @@ pub(super) fn apply(
             // session's own picks clear — the file is the source of
             // truth the moment it changes.
             let (snapshot, source) = super::theme::snapshot_of(&ui);
-            let mode = super::theme::mode_of(source);
+            let mode = super::theme::state_of(source);
             state.apply_file_theme(snapshot, mode);
             // THE GLYPHS: the file's layer re-resolved beneath the
             // boot's flag and the env's word — a different face

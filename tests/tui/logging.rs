@@ -50,17 +50,20 @@ fn the_log_page_lands_on_three_and_the_cycle_walks_three_stops() {
         ],
     );
 
-    // THE PAGE'S FOOTER: the plain chrome face — the five legs, no
-    // process verbs, no `z freeze`, no `g category`, no `D debug`.
+    // THE PAGE'S FOOTER: the plain chrome face — the four legs, no
+    // process verbs, no `z freeze`, no `g category`, no `D debug`,
+    // no `t theme` (the dialog retired, the setting page its
+    // successor).
     let footer = screen_text(&captured);
     assert!(
-        footer.contains(" q quit · ? hint · s shutdown · c rescan · t theme "),
+        footer.contains(" q quit · ? hint · s shutdown · c rescan "),
         "the page's footer is the plain chrome: {footer:?}"
     );
     assert!(
         !footer.contains("D debug")
             && !footer.contains("z freeze")
-            && !footer.contains("g category"),
+            && !footer.contains("g category")
+            && !footer.contains("t theme"),
         "no retired leg speaks on the page: {footer:?}"
     );
 

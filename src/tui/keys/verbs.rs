@@ -1,6 +1,6 @@
 //! The modal dispatch: the ENTER path's verb mapping — the confirm
-//! glass's actions, the choosers' payloads, the verb menu's items,
-//! and the theme selector's commit — lifted beside the keymap so the
+//! glass's actions, the choosers' payloads, and the verb menu's
+//! items — lifted beside the keymap so the
 //! quiet laws and the tab splits stay testable without a terminal.
 //! [`crate::tui::keys`] raises the glasses; this maps their choices
 //! to the wire.
@@ -23,10 +23,7 @@ use super::Tab;
 /// behind it. The dropdown selects and opens its pane; the picker
 /// pins the preset on the chosen process; the menu fires its verb —
 /// quietly (the tree above speaks the walk), the pane-opening `view
-/// output` the one loud exception. The theme selector's commit rides
-/// its own arm: the caret's name becomes the session's pick for the
-/// glass's mode (remembered per mode), the palette re-resolved,
-/// never the config.
+/// output` the one loud exception.
 pub(in crate::tui) fn dispatch_modal(
     kind: Kind,
     state: &mut Session,
@@ -77,8 +74,10 @@ pub(in crate::tui) fn dispatch_modal(
                 Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, None)),
                 Tab::Monitor => Flow::Control(monitor.pin_process(name, None)),
                 // THE LOG PAGE OWNS NO ROWS: no quiet view exists —
-                // the loud dialog speaks the walk.
+                // the loud dialog speaks the walk. The setting page
+                // the same: no rows to throb.
                 Tab::Logs => Flow::Control(monitor.pin_process(name, None)),
+                Tab::Setting => Flow::Control(monitor.pin_process(name, None)),
             },
             ConfirmAction::Unpin(name) => {
                 let unpinning = monitor.unpin_process(name);
@@ -87,12 +86,14 @@ pub(in crate::tui) fn dispatch_modal(
                     Tab::Dashboard => Flow::Quiet(call),
                     Tab::Monitor => Flow::Control(call),
                     Tab::Logs => Flow::Control(call),
+                    Tab::Setting => Flow::Control(call),
                 }
             }
             ConfirmAction::Restart(name) => match state.active {
                 Tab::Dashboard => Flow::Quiet(monitor.restart_process(name)),
                 Tab::Monitor => Flow::Control(monitor.restart_process(name)),
                 Tab::Logs => Flow::Control(monitor.restart_process(name)),
+                Tab::Setting => Flow::Control(monitor.restart_process(name)),
             },
             // THE SIDEBAR'S QUICK VERBS: the glass asked (like every
             // control verb); the confirm walks QUIETLY — the dashboard
@@ -113,8 +114,9 @@ pub(in crate::tui) fn dispatch_modal(
                 Tab::Dashboard => Flow::Quiet(monitor.revive()),
                 Tab::Monitor => Flow::Control(monitor.revive()),
                 // The batch rite from the log page: loud — no rows
-                // exist there to throb.
+                // exist there to throb. The setting page the same.
                 Tab::Logs => Flow::Control(monitor.revive()),
+                Tab::Setting => Flow::Control(monitor.revive()),
             },
             ConfirmAction::Migrate { path, body } => {
                 // THE MIGRATION'S WRITE: the glass carried the exact
@@ -151,23 +153,40 @@ pub(in crate::tui) fn dispatch_modal(
                 }
                 Flow::Continue
             }
+            ConfirmAction::SaveSetting { path, body } => {
+                // THE SAVE'S WRITE: the glass carried the exact bytes
+                // (the snapshot law — the draft serialized whole at
+                // open), the confirm puts them at the resolved path.
+                // THE PAGE'S WHOLE ACT: the write lands, and 148's
+                // ear takes the rest (the theme, the glyphs, the ring
+                // re-seat from the file's settle — the page never
+                // applies a field itself; the file is the only
+                // landing). An overwrite IS the save's meaning — no
+                // exists-guard here, the migration's twin's one
+                // difference. The verdict rides the ring (a cosmetic
+                // write never fails a window).
+                match std::fs::write(&path, &body) {
+                    Ok(()) => tracing::info!(
+                        target: crate::tui::LOG_TARGET,
+                        "the settings save to {}",
+                        path.display()
+                    ),
+                    Err(error) => tracing::warn!(
+                        target: crate::tui::LOG_TARGET,
+                        "the settings' save refuses: {error}"
+                    ),
+                }
+                Flow::Continue
+            }
+            ConfirmAction::ResetSetting => {
+                // THE RESET'S ACT: the draft restores to the
+                // vocabulary's own defaults — the file and the
+                // session untouched (the reset is ink to ink; the
+                // save, when it comes, writes the defaults whole).
+                state.setting.reset();
+                Flow::Continue
+            }
         };
-    }
-    // THE THEME SELECTOR'S COMMIT: the caret's theme becomes the
-    // session's own for the glass's mode — remembered per mode (the
-    // flip's law), the active palette re-resolved, never the config.
-    // The glass closes behind the commit, every chooser's law.
-    if let Kind::Themes {
-        mode,
-        names,
-        cursor,
-        ..
-    } = kind
-    {
-        if let Some(&name) = names.get(cursor) {
-            state.commit_theme(mode, name);
-        }
-        return Flow::Continue;
     }
     match kind.selected(&monitor.summaries) {
         Some(Payload::Process(name)) => {
@@ -194,8 +213,10 @@ pub(in crate::tui) fn dispatch_modal(
                 Tab::Dashboard => Flow::Quiet(monitor.pin_process(name, Some(preset))),
                 Tab::Monitor => Flow::Control(monitor.pin_process(name, Some(preset))),
                 // The log page owns no rows — the chooser cannot
-                // raise there; the loud arm is the honest safety.
+                // raise there; the loud arm is the honest safety. The
+                // setting page the same.
                 Tab::Logs => Flow::Control(monitor.pin_process(name, Some(preset))),
+                Tab::Setting => Flow::Control(monitor.pin_process(name, Some(preset))),
             }
         }
         // The verb menu: dispatch at the cursor, the glass closing

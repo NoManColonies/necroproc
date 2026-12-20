@@ -404,6 +404,17 @@ which a per-chunk cost reads as a per-byte one.
   the face; fix the file and the fix applies. The daemon never hears
   the file — a settings edit lands no pending change and no `a`/`d`
   gate.
+- The setting page (`4`, the strip's fourth stop) edits the same
+  file on a face: the glyph face, the ring capacity, the light and
+  dark palettes, and the intro switch are a DRAFT — nothing lands
+  until `enter` opens the confirm glass and the write lands (the
+  ear then applies the rest), `r` restores the draft to the
+  built-in defaults behind its own glass. The mode radios move the
+  session LIVE (light, dark, and `system` — the following state,
+  the corner icon wearing `𝐀` while it stands), session-only. The
+  theme rows breathe: a stepped palette previews in the whole frame
+  while the cursor stands on the row. The `t theme` dialog is
+  retired — the page its only successor.
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
   client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
   `G` home to the live tail, the wheel riding too — the frozen pane's `z`

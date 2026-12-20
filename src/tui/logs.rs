@@ -128,6 +128,12 @@ impl LogPage {
         self.title = format!("logging (capacity {})", self.tee.capacity());
     }
 
+    /// The ring's live ceiling — the setting page's draft birth reads
+    /// it (the resolved winner when the file is absent).
+    pub(super) fn capacity(&self) -> usize {
+        self.tee.capacity()
+    }
+
     /// The seat's rows above the live edge — the tests' read (the
     /// fields stay page-internal).
     #[cfg(test)]
@@ -428,14 +434,16 @@ impl LogPage {
 
     /// The log page's global footer — the plain chrome face the user
     /// settled:
-    /// `q quit · ? hint · s shutdown · c rescan · t theme` — ONE
+    /// `q quit · ? hint · s shutdown · c rescan` — ONE
     /// line, no process verbs, no `z freeze`, no `g category`; `R
     /// revive` joins under its gate (crashed corpses exist) and
     /// yields to the row's width like every leg — the other pages'
     /// exact face. Every leg a hover-bolded click target through the
     /// real dispatch. Pure — the draw feeds it the crash census, the
     /// row's width, and the origin; the unit tests pin the line and
-    /// its targets.
+    /// its targets. THE SETTING PAGE'S TOO: the fourth stop's global
+    /// footer is this same face, this same body — one law, one
+    /// render site per page.
     pub(super) fn footer_line(
         crashed: usize,
         width: u16,
@@ -448,7 +456,6 @@ impl LogPage {
             ("?", "hint"),
             ("s", "shutdown"),
             ("c", "rescan"),
-            ("t", "theme"),
         ];
         if crashed > 0 {
             let mut with_batch = legs.clone();

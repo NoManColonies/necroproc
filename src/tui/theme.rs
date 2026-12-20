@@ -180,6 +180,59 @@ impl Mode {
     }
 }
 
+/// The session's mode STATE — the two pinned modes and the system
+/// state, the mode FOLLOWING the operating system's appearance
+/// instead of pinning one. The following state carries its concrete
+/// answer (the palette's mode and the flip's exit referent — the
+/// answer is adopted once at the state's entry, not re-asked every
+/// frame). Its entries: a boot whose source leaf reads `system`, the
+/// setting page's radio choice, and the live ear's re-resolve of a
+/// hot `theme.default: system`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ModeState {
+    /// The light mode, pinned — ☀.
+    Light,
+    /// The dark mode, pinned — ☾.
+    Dark,
+    /// Following the machine — 𝐀 (the nerd face its own); the carried
+    /// mode is the appearance's adopted answer.
+    System(Mode),
+}
+
+impl ModeState {
+    /// The concrete mode the palette resolution serves — the state's
+    /// own answer while following, the state itself while pinned.
+    pub(crate) fn mode(self) -> Mode {
+        match self {
+            ModeState::Light => Mode::Light,
+            ModeState::Dark => Mode::Dark,
+            ModeState::System(mode) => mode,
+        }
+    }
+
+    /// THE FLIP: a pinned state lands on its opposite, pinned; the
+    /// system state lands on the DISPLAYED mode's opposite, manual —
+    /// the toggle's own meaning. The following state re-enters only
+    /// through the setting page's radio, a hot `theme.default:
+    /// system`, or the next boot's source.
+    pub(crate) fn flip(self) -> Self {
+        match self {
+            ModeState::Light => ModeState::Dark,
+            ModeState::Dark => ModeState::Light,
+            ModeState::System(mode) => ModeState::from(mode.flip()),
+        }
+    }
+}
+
+impl From<Mode> for ModeState {
+    fn from(mode: Mode) -> Self {
+        match mode {
+            Mode::Light => ModeState::Light,
+            Mode::Dark => ModeState::Dark,
+        }
+    }
+}
+
 /// The launch roster: the mode's cuts in the dialog's own order —
 /// the ruled pair leading, the curated Ghostty families following
 /// (each name kebab, the config's leaves and the dialog's rows
@@ -310,14 +363,14 @@ pub(crate) fn boot_snapshot() -> &'static Snapshot {
 }
 
 /// The boot mode's seat: installed once at boot beside the snapshot,
-/// the session's own starting mode (the flip's arithmetic, the
-/// dialog's scope and the icon's face all ride it).
-static BOOT_MODE: OnceLock<Mode> = OnceLock::new();
+/// the session's own starting STATE (the flip's arithmetic, the icon's
+/// face and the radio's selection all ride it).
+static BOOT_MODE: OnceLock<ModeState> = OnceLock::new();
 
-/// The boot's resolved mode, as installed — never installed (the
-/// bare unit tests' world), the dark default answers.
-pub(crate) fn boot_mode() -> Mode {
-    *BOOT_MODE.get_or_init(|| Mode::DEFAULT)
+/// The boot's resolved mode state, as installed — never installed (the
+/// bare unit tests' world), the dark default pinned answers.
+pub(crate) fn boot_mode() -> ModeState {
+    *BOOT_MODE.get_or_init(|| ModeState::from(Mode::DEFAULT))
 }
 
 /// The mode source's word parse — kebab, the three values, anything
@@ -356,17 +409,30 @@ fn appearance() -> Option<Mode> {
     }
 }
 
+/// The machine's answer as the following state's carried mode — the
+/// setting page's radio door (the boot's own blocking detect, its
+/// answer adopted; unreadable, the dark default).
+pub(crate) fn machine_appearance() -> Mode {
+    appearance().unwrap_or(Mode::DEFAULT)
+}
+
 /// THE SOURCE CHAIN: the named source (the env first, then the
-/// config's `default` leaf) names the boot's mode — `light` and
-/// `dark` pin it, `system` trusts the machine's appearance, an
-/// unpinned chain or an unreadable machine reads the dark default.
-/// Pure, so the pins table the whole law.
-fn resolve_mode(source: Option<crate::config::DefaultMode>, appearance: Option<Mode>) -> Mode {
+/// config's `default` leaf) names the boot's mode STATE — `light` and
+/// `dark` pin it, `system` trusts the machine's appearance (adopting
+/// its answer as the carried mode), an unpinned chain or an
+/// unreadable machine reads the dark default pinned. Pure, so the
+/// pins table the whole law.
+fn resolve_state(
+    source: Option<crate::config::DefaultMode>,
+    appearance: Option<Mode>,
+) -> ModeState {
     match source {
-        Some(crate::config::DefaultMode::Light) => Mode::Light,
-        Some(crate::config::DefaultMode::Dark) => Mode::Dark,
-        Some(crate::config::DefaultMode::System) => appearance.unwrap_or(Mode::DEFAULT),
-        None => Mode::DEFAULT,
+        Some(crate::config::DefaultMode::Light) => ModeState::Light,
+        Some(crate::config::DefaultMode::Dark) => ModeState::Dark,
+        Some(crate::config::DefaultMode::System) => {
+            ModeState::System(appearance.unwrap_or(Mode::DEFAULT))
+        }
+        None => ModeState::from(Mode::DEFAULT),
     }
 }
 
@@ -427,24 +493,26 @@ pub(crate) fn snapshot_of(
 /// The mode the chain names NOW — the boot's resolve and the live
 /// ear's re-resolve through the same door: the env first, then the
 /// read's source leaf, `system` asking the machine's appearance once
-/// (the boot's own ask, repeated — the setting file's events are the
-/// once-at-boot law's named exception).
-pub(crate) fn mode_of(source: Option<crate::config::DefaultMode>) -> Mode {
-    resolve_mode(env_source().or(source), appearance())
+/// and adopting its answer as the carried mode (the boot's own ask,
+/// repeated — the setting file's events are the once-at-boot law's
+/// named exception).
+pub(crate) fn state_of(source: Option<crate::config::DefaultMode>) -> ModeState {
+    resolve_state(env_source().or(source), appearance())
 }
 
-/// THE BOOT INSTALL: resolve the boot's mode through the source
+/// THE BOOT INSTALL: resolve the boot's mode state through the source
 /// chain (the env first, then the read's `default` leaf, then the
 /// machine's appearance, then dark), install it beside the snapshot,
-/// and point the active palette at that mode's resolution. The TUI
-/// calls this once at the raise's head, before the splash paints —
+/// and point the active palette at the state's mode's resolution. The
+/// TUI calls this once at the raise's head, before the splash paints —
 /// the splash is the palette's first reader, the session reads the
-/// mode through [`boot_mode`].
+/// state through [`boot_mode`].
 pub(crate) fn install_boot(explicit_config: Option<&Path>, explicit_setting: Option<&Path>) {
     let (snapshot, source) = read_boot(explicit_config, explicit_setting);
     let _ = SNAPSHOT.set(snapshot);
-    let mode = resolve_mode(env_source().or(source), appearance());
-    let _ = BOOT_MODE.set(mode);
+    let state = state_of(source);
+    let _ = BOOT_MODE.set(state);
+    let mode = state.mode();
     set_active(resolve(mode, None, snapshot[mode.index()]));
 }
 
@@ -686,10 +754,11 @@ pub(crate) fn version_block() -> ratatui::text::Span<'static> {
 /// default, the nerd pair under the flag), the key's voice. The
 /// click target's rect is the draw's arithmetic; this is the face
 /// alone.
-pub(crate) fn mode_icon(mode: Mode, glyphs: &crate::cli::glyphs::Glyphs) -> Span<'static> {
-    let glyph = match mode {
-        Mode::Light => glyphs.sun,
-        Mode::Dark => glyphs.moon,
+pub(crate) fn mode_icon(state: ModeState, glyphs: &crate::cli::glyphs::Glyphs) -> Span<'static> {
+    let glyph = match state {
+        ModeState::Light => glyphs.sun,
+        ModeState::Dark => glyphs.moon,
+        ModeState::System(_) => glyphs.system,
     };
     Span::styled(glyph.to_owned(), Style::new().fg(key()))
 }

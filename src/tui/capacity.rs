@@ -73,6 +73,12 @@ fn valid_capacity(capacity: &usize) -> bool {
     (1..=RING_CAPACITY_CEILING).contains(capacity)
 }
 
+/// The validity rule, spoken — the setting page's capacity edit bound
+/// by the same law the layers speak (one rule, every writer).
+pub(crate) fn valid(capacity: usize) -> bool {
+    valid_capacity(&capacity)
+}
+
 fn parse_capacity(value: &str) -> Option<usize> {
     value.trim().parse().ok()
 }

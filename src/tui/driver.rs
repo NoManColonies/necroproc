@@ -62,6 +62,7 @@ pub(super) enum Tab {
     Dashboard,
     Monitor,
     Logs,
+    Setting,
 }
 
 /// Which dashboard surface owns Up/Down. Focus starts at the tree and
@@ -722,6 +723,9 @@ pub(super) fn rearm_throb(
         // THE LOG PAGE OWNS NO STAGE: no driver, no summaries — the
         // throb is the other pages' alone.
         Tab::Logs => {}
+        // THE SETTING PAGE OWNS NO STAGE either: no driver, no
+        // summaries.
+        Tab::Setting => {}
     }
 }
 

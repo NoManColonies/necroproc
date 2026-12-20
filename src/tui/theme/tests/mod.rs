@@ -4,6 +4,7 @@
 //! own tests directory.
 
 use super::Mode;
+use super::ModeState;
 use super::Palette;
 
 /// A color's weight: the channel sum — crude, but the surface
@@ -600,29 +601,46 @@ fn the_mode_source_word_parses_kebab_or_skips() {
 }
 
 /// THE SOURCE CHAIN'S TABLE: the named source (env first, config
-/// second, the two OR'd at the install) picks the boot's mode —
+/// second, the two OR'd at the install) picks the boot's mode STATE —
 /// `light` and `dark` pin it, `system` trusts the machine's
-/// appearance, an unpinned chain or an unreadable machine reads
-/// the dark default. The appearance rides in as a parameter: the
-/// OS ask is the boot's own edge, never the pins'.
+/// appearance (its answer carried), an unpinned chain or an
+/// unreadable machine reads the dark default pinned. The appearance
+/// rides in as a parameter: the OS ask is the boot's own edge, never
+/// the pins'.
 #[test]
 fn the_source_chain_names_the_boot_mode() {
-    use super::resolve_mode;
+    use super::resolve_state;
     use crate::config::DefaultMode;
     let dark = Some(Mode::Dark);
     let light = Some(Mode::Light);
     let none = None;
     // The pinned leaves speak themselves, appearance irrelevant.
-    assert_eq!(resolve_mode(Some(DefaultMode::Light), dark), Mode::Light);
-    assert_eq!(resolve_mode(Some(DefaultMode::Dark), light), Mode::Dark);
-    // `system` trusts the machine, and an unreadable machine (the
-    // headless, the unspecified) falls to dark.
-    assert_eq!(resolve_mode(Some(DefaultMode::System), light), Mode::Light);
-    assert_eq!(resolve_mode(Some(DefaultMode::System), dark), Mode::Dark);
-    assert_eq!(resolve_mode(Some(DefaultMode::System), none), Mode::Dark);
-    // The unpinned chain reads the dark default — the bare law.
-    assert_eq!(resolve_mode(None, light), Mode::Dark);
-    assert_eq!(resolve_mode(None, none), Mode::Dark);
+    assert_eq!(
+        resolve_state(Some(DefaultMode::Light), dark),
+        ModeState::Light
+    );
+    assert_eq!(
+        resolve_state(Some(DefaultMode::Dark), light),
+        ModeState::Dark
+    );
+    // `system` trusts the machine — the answer carried as the
+    // following state's mode — and an unreadable machine (the
+    // headless, the unspecified) falls to dark, still following.
+    assert_eq!(
+        resolve_state(Some(DefaultMode::System), light),
+        ModeState::System(Mode::Light)
+    );
+    assert_eq!(
+        resolve_state(Some(DefaultMode::System), dark),
+        ModeState::System(Mode::Dark)
+    );
+    assert_eq!(
+        resolve_state(Some(DefaultMode::System), none),
+        ModeState::System(Mode::Dark)
+    );
+    // The unpinned chain reads the dark default pinned — the bare law.
+    assert_eq!(resolve_state(None, light), ModeState::Dark);
+    assert_eq!(resolve_state(None, none), ModeState::Dark);
 }
 
 /// THE FILE'S READ AGAINST THE ROSTER: the ui document maps through
@@ -657,16 +675,20 @@ fn the_ui_document_maps_through_the_shared_snapshot_law() {
     );
 }
 
-/// THE LIVE RE-RESOLVE'S DOOR: the mode the chain names NOW — the
+/// THE LIVE RE-RESOLVE'S DOOR: the state the chain names NOW — the
 /// same resolve the boot speaks, the env still first. The pinned
 /// leaves speak themselves (the machine's ask is the boot's own
 /// edge, never the pins' — `system` delegates to the source chain,
 /// whose table the test above holds).
 #[test]
-fn the_mode_of_door_names_the_pinned_leaves() {
-    use super::mode_of;
+fn the_state_of_door_names_the_pinned_leaves() {
+    use super::state_of;
     use crate::config::DefaultMode;
-    assert_eq!(mode_of(Some(DefaultMode::Light)), Mode::Light);
-    assert_eq!(mode_of(Some(DefaultMode::Dark)), Mode::Dark);
-    assert_eq!(mode_of(None), Mode::Dark, "the unpinned chain's bare law");
+    assert_eq!(state_of(Some(DefaultMode::Light)), ModeState::Light);
+    assert_eq!(state_of(Some(DefaultMode::Dark)), ModeState::Dark);
+    assert_eq!(
+        state_of(None),
+        ModeState::Dark,
+        "the unpinned chain's bare law"
+    );
 }

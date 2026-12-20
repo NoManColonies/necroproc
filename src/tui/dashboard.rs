@@ -320,8 +320,9 @@ pub(super) fn column_facts(summaries: &[ProcessSummary]) -> (u16, u16) {
 
 /// The tab strip's label for one tab: `[1] dashboard` — self-naming —
 /// `[2] monitor: <aimed>` (the aimed process's name; `—` when the
-/// catalog aims at nothing), and `[3] log` (no suffix — the ring is
-/// the world's own, nothing aimed). Pure, unit-tested.
+/// catalog aims at nothing), `[3] log` (no suffix — the ring is
+/// the world's own, nothing aimed), and `[4] setting` (no suffix —
+/// the draft is the session's own, nothing aimed). Pure, unit-tested.
 fn tab_label(tab: Tab, chosen: Option<&ProcessName>) -> String {
     match tab {
         Tab::Dashboard => String::from("[1] dashboard"),
@@ -330,6 +331,7 @@ fn tab_label(tab: Tab, chosen: Option<&ProcessName>) -> String {
             None => String::from("[2] monitor: —"),
         },
         Tab::Logs => String::from("[3] log"),
+        Tab::Setting => String::from("[4] setting"),
     }
 }
 
@@ -359,13 +361,15 @@ pub(super) fn strip_note_window(row_width: u16, chosen: Option<&ProcessName>) ->
         + tab_label(Tab::Monitor, chosen).width()
         + 3
         + tab_label(Tab::Logs, None).width()
+        + 3
+        + tab_label(Tab::Setting, None).width()
         + 2;
     (row_width as usize).saturating_sub(consumed)
 }
 
 /// The tab strip: every page's topmost row — THE LOGO leading (the
 /// brand block's ` NECROPROC ` at the row's own left edge — identity
-/// chrome, no click target), then the three labels joined by ` · `,
+/// chrome, no click target), then the four labels joined by ` · `,
 /// the ACTIVE tab bold where the others recede dim. The click rects
 /// ride back with the spans: one per label, exactly the cells the
 /// label spends, so a MouseDown routes by label — their geometry
@@ -395,7 +399,7 @@ pub(super) fn strip(
     let mut spans = vec![logo.clone(), Span::raw(" ")];
     let mut hits = Vec::new();
     let mut x = area.x + logo.width() as u16 + 1;
-    for (index, tab) in [Tab::Dashboard, Tab::Monitor, Tab::Logs]
+    for (index, tab) in [Tab::Dashboard, Tab::Monitor, Tab::Logs, Tab::Setting]
         .into_iter()
         .enumerate()
     {

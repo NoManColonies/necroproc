@@ -260,13 +260,6 @@ pub(super) fn categories_legs() -> Vec<(&'static str, &'static str)> {
     vec![("p", "pin"), ("P", "unpin"), ("esc", "close")]
 }
 
-/// The theme selector's corner legs — the chooser's walk with the
-/// commit's own word (the caret's theme is CHOSEN, not selected
-/// into: Enter takes it for the session, Esc unhappens it).
-pub(super) fn theme_legs() -> Vec<(&'static str, &'static str)> {
-    vec![("↑/↓", "select"), ("enter", "choose"), ("esc", "close")]
-}
-
 /// The scrollable body dialogs' corner legs: `esc close` always —
 /// `↑/↓ scroll` joining only while the content overflows the glass
 /// (the chooser dropdown's own law: the hint advertises only what

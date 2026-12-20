@@ -84,6 +84,7 @@ pub(super) async fn window(
     strip_note_rx: tokio::sync::watch::Receiver<Option<crate::entity::ProcessName>>,
     migration: Option<super::modal::Kind>,
     setting: &Path,
+    config: Option<&Path>,
     herdr: &mut super::herdr::Reporter,
 ) -> Result<Ending, tui::Error> {
     // THE GLASS ARRIVES FROM THE BOOT STAGE: the same terminal the
@@ -122,6 +123,19 @@ pub(super) async fn window(
     // swaps for the session's own — the ring cloned whole (the retired
     // modal cloned it at open; the page is born with the window).
     state.logs = crate::tui::logs::LogPage::new(tee.clone());
+    // THE SETTING PAGE'S LIVE SEAT: the paths are the boot chain's
+    // own (the resolved setting path, the explicit config the yaml
+    // leg beneath an absent file needs), and the draft re-borns with
+    // the live truth before the first paint — the arrivals keep the
+    // rule (the page's activation).
+    state.setting = crate::tui::setting::SettingPage::new(
+        setting.to_path_buf(),
+        config.map(std::path::Path::to_path_buf),
+    );
+    let leaf = state.setting.source_leaf();
+    let birth =
+        crate::tui::setting::DraftBirth::gather(&state, monitor.glyphs, tee.capacity(), leaf);
+    state.setting.reborn(&birth);
     // THE STRIP'S LIVE CHANNEL: the shared ritual's refused-fact
     // receiver swaps in over the constructor's dead stand-in — the
     // full window is the one Session whose contest has a speaker.
@@ -251,6 +265,11 @@ pub(super) async fn window(
                     let _ = logs_redraw.changed().await;
                     Wake::Logs
                 }
+                // THE SETTING PAGE OWNS NO WAKE: the draft is the
+                // session's own (the keys its only mover) and the
+                // ear speaks through its own arm — the future never
+                // resolves (the lifecycle arm's retirement idiom).
+                Tab::Setting => std::future::pending().await,
             }
         };
         tokio::select! {
@@ -785,6 +804,9 @@ pub(super) async fn window(
                             // THE LOG PAGE OWNS NO BEAT: no uptime
                             // renders on it.
                             Tab::Logs => {}
+                            // THE SETTING PAGE OWNS NO BEAT either:
+                            // no uptime renders on it.
+                            Tab::Setting => {}
                         }
                         rearm_throb(
                             &mut monitor_driver,

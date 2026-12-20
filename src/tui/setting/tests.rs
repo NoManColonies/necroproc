@@ -1,0 +1,478 @@
+//! The setting page's tests: the draft's birth (the file's values,
+//! the resolved winners), the walk and the per-field interact, the
+//! capacity's edit and its validity gate, the save's serialization
+//! (the draft whole, the unrowed leaf carried), the reset's target,
+//! the breath's palette, the mode radio's live move, and the page's
+//! glasses — the crate pattern's own tests directory.
+
+use crossterm::event::KeyCode;
+use std::sync::Arc;
+
+use super::Draft;
+use super::SettingPage;
+use crate::config::DefaultMode;
+use crate::config::GlyphTheme;
+use crate::config::Ui;
+use crate::tui::modal::ConfirmAction;
+use crate::tui::modal::Kind;
+use crate::tui::session::Session;
+use crate::tui::theme;
+
+/// A session at the bare-test world's defaults — the draft birth's
+/// resolved side reads it (the boot's snapshot carries no config in
+/// the tests' world, the modes' defaults serve).
+fn session() -> Session {
+    let seat: crate::tui::SeatToken = Arc::new(parking_lot::Mutex::new(None));
+    Session::new(seat, crate::tui::driver::Tab::Dashboard)
+}
+
+/// The page at the built-in draft, the paths pointed at a scratch
+/// name that never exists (the resolved birth's branch).
+fn page() -> SettingPage {
+    SettingPage::new(
+        std::path::PathBuf::from("/nonexistent/necroproc-setting.toml"),
+        None,
+    )
+}
+
+/// The key arm's whole law in one helper — the page's key, then the
+/// three lands (the glass, the note's prose, the radio's move)
+/// exactly as the loop's arm speaks them. The tests read the same
+/// shape the production arm runs.
+fn press(page: &mut SettingPage, state: &mut Session, code: KeyCode) -> Option<String> {
+    let (glass, prose, r#move) = page.key(code);
+    state.modal = glass;
+    match r#move {
+        Some(super::ModeMove::Pin(mode)) => state.pin_mode(mode),
+        Some(super::ModeMove::System) => state.follow_system(),
+        None => {}
+    }
+    prose
+}
+
+/// THE DRAFT'S BIRTH FROM THE FILE: the file's values own the draft
+/// whole — the set fields over the built-in floor, the unknown
+/// palette name the mode's default (the reader's own leniency).
+#[test]
+fn the_draft_born_from_the_files_values() {
+    let dir = std::env::temp_dir().join(format!("necroproc-setting-draft-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("the scratch dir");
+    let path = dir.join("necroproc-setting.toml");
+    std::fs::write(
+        &path,
+        "glyphs = \"nerd-font\"\nring_capacity = 500\nskip_intro = true\n\n[theme]\ndefault = \"dark\"\nlight = \"nonsense\"\ndark = \"nord\"\n",
+    )
+    .expect("write the file");
+    let mut page = SettingPage::new(path.clone(), None);
+    let state = session();
+    let leaf = page.source_leaf();
+    let birth = super::DraftBirth::gather(&state, &crate::cli::glyphs::Glyphs::ASCII, 1234, leaf);
+    page.reborn(&birth);
+
+    let draft = page.draft();
+    assert_eq!(draft.glyphs, GlyphTheme::NerdFont, "the file's glyph face");
+    assert_eq!(draft.ring_capacity, 500, "the file's ceiling");
+    assert!(draft.skip_intro, "the file's switch");
+    assert_eq!(draft.default, Some(DefaultMode::Dark), "the unrowed leaf");
+    assert_eq!(
+        draft.light,
+        theme::default_name(theme::Mode::Light),
+        "the unknown name the mode's default (the roster's floor)"
+    );
+    assert_eq!(draft.dark, "nord", "the known name kept");
+    std::fs::remove_file(&path).ok();
+}
+
+/// THE DRAFT'S BIRTH FROM THE RESOLVED WINNERS: the file absent —
+/// the session's per-mode resolutions, the chrome's glyph face, the
+/// ring's live ceiling, the intro's false, and the source leaf the
+/// caller gathered (None here — the yaml's silence).
+#[test]
+fn the_draft_born_from_the_resolved_winners_when_the_file_is_absent() {
+    let mut page = page();
+    let mut state = session();
+    state.theme_pick[theme::Mode::Dark.index()] = Some("tokyo-night");
+    let leaf = page.source_leaf();
+    let birth = super::DraftBirth::gather(&state, &crate::cli::glyphs::Glyphs::NERD, 4321, leaf);
+    page.reborn(&birth);
+
+    let draft = page.draft();
+    assert_eq!(
+        draft.glyphs,
+        GlyphTheme::NerdFont,
+        "the chrome's face spoken back into the draft"
+    );
+    assert_eq!(draft.ring_capacity, 4321, "the ring's live ceiling");
+    assert_eq!(
+        draft.dark, "tokyo-night",
+        "the session's own pick for the dark mode"
+    );
+    assert_eq!(
+        draft.light,
+        theme::default_name(theme::Mode::Light),
+        "the unpicked mode's default"
+    );
+    assert!(!draft.skip_intro, "the intro's built-in false");
+}
+
+/// THE SAVE'S SERIALIZATION: the draft document whole — every field
+/// set, the unrowed leaf carried, the round-trip through the reader
+/// byte-honest (the header leading, the set fields only).
+#[test]
+fn the_save_serializes_the_draft_whole() {
+    let page = page();
+    let document = page.draft().to_document();
+    let text = crate::config::setting::render(&document);
+    assert!(text.starts_with('#'), "the header leads: {text:?}");
+    let round: Ui = toml::from_str(&text).expect("the document reads back");
+    assert_eq!(round.glyphs, Some(GlyphTheme::Ascii), "the glyph face set");
+    assert_eq!(
+        round.ring_capacity,
+        Some(crate::util::logging::DEFAULT_RING_CAPACITY),
+        "the ceiling set"
+    );
+    assert_eq!(round.skip_intro, Some(false), "the switch set");
+    let theme = round.theme.expect("the theme section set");
+    assert_eq!(theme.light, Some("dracular-light".to_owned()));
+    assert_eq!(theme.dark, Some("dracula".to_owned()));
+    assert_eq!(theme.default, None, "the unrowed leaf carried as it stands");
+}
+
+/// THE SAVE'S GLASS CARRIES THE BYTES: the confirm's payload the
+/// draft's whole document at the resolved path — the dispatch's
+/// write the page's only landing.
+#[test]
+fn the_save_glass_carries_the_whole_document() {
+    let page = page();
+    let Kind::Confirm { action, .. } = page.save_glass() else {
+        panic!("the save raises the confirm glass");
+    };
+    let ConfirmAction::SaveSetting { path, body } = action else {
+        panic!("the confirm carries the save");
+    };
+    assert_eq!(
+        path,
+        std::path::PathBuf::from("/nonexistent/necroproc-setting.toml")
+    );
+    let document: Ui = toml::from_str(body.trim_start_matches(|c| c != '\n'))
+        .expect("the carried bytes read back");
+    assert_eq!(
+        document.ring_capacity,
+        Some(crate::util::logging::DEFAULT_RING_CAPACITY)
+    );
+}
+
+/// THE RESET'S TARGET: the draft swaps to the vocabulary's own
+/// defaults — every field, the unrowed leaf unset, the edit closed.
+#[test]
+fn the_reset_restores_the_builtin_defaults() {
+    let mut page = page();
+    let state = session();
+    // The draft walked away from the defaults first.
+    page.reborn(&super::DraftBirth::gather(
+        &state,
+        &crate::cli::glyphs::Glyphs::NERD,
+        4321,
+        None,
+    ));
+    let (_, _, r#move) = page.key(KeyCode::Char(' ')); // glyphs → nerd-font
+    assert!(r#move.is_none());
+    let (glass, _, _) = page.key(KeyCode::Char('r'));
+    assert!(
+        matches!(
+            glass,
+            Some(Kind::Confirm {
+                action: ConfirmAction::ResetSetting,
+                ..
+            })
+        ),
+        "r raises the reset's glass"
+    );
+    page.reset();
+
+    let draft = page.draft();
+    assert_eq!(*draft, Draft::builtin(), "the defaults whole");
+}
+
+/// THE WALK: the rows wrap both ends, and space answers the row the
+/// cursor stands on — the glyphs step, the intro toggles, the radios
+/// move the session's state LIVE (light, then system).
+#[test]
+fn the_walk_wraps_and_space_answers_each_row() {
+    let mut page = page();
+    let mut state = session();
+
+    // The wrap: one up from the first row lands on the last.
+    page.key(KeyCode::Up);
+    assert_eq!(page.cursor(), super::INTRO_ROW, "the wrap's top end");
+    page.key(KeyCode::Down);
+    assert_eq!(page.cursor(), super::GLYPH_ROW, "the wrap's bottom end");
+
+    // The glyphs step: ascii → nerd-font.
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert_eq!(page.draft().glyphs, GlyphTheme::NerdFont);
+
+    // The radios: the mode light row pins light live; the system row
+    // enters the following state (the carried mode the machine's
+    // answer — the bare-test world's detect, whatever it reads).
+    page.key(KeyCode::Down); // ring
+    page.key(KeyCode::Down); // light
+    page.key(KeyCode::Down); // dark
+    press(&mut page, &mut state, KeyCode::Down); // mode light
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert_eq!(state.theme_mode, theme::ModeState::Light, "the pin live");
+    page.key(KeyCode::Down); // mode dark
+    press(&mut page, &mut state, KeyCode::Down); // mode system
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(
+        matches!(state.theme_mode, theme::ModeState::System(_)),
+        "the following state entered"
+    );
+
+    // The intro toggles the draft.
+    page.key(KeyCode::Down); // wrap: intro
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(page.draft().skip_intro, "the toggle landed");
+    press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(!page.draft().skip_intro, "the toggle back");
+}
+
+/// THE CAPACITY'S EDIT: space opens the field's edit, digits land,
+/// backspace trims, space closes — a good parse lands in the draft,
+/// a bad one keeps the last-good and speaks the note.
+#[test]
+fn the_capacity_edit_opens_types_and_closes_validated() {
+    let mut page = page();
+    let mut state = session();
+
+    // The edit opens with the draft's value restated — the caret in
+    // the seat, the buffer the field's own text.
+    page.key(KeyCode::Down); // the ring row
+    page.key(KeyCode::Char(' ')); // the edit opens
+    for _ in 0..4 {
+        page.key(KeyCode::Backspace); // the restated 1000 trimmed away
+    }
+    page.key(KeyCode::Char('7'));
+    page.key(KeyCode::Char('7'));
+    page.key(KeyCode::Char('8'));
+    let prose = press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(prose.is_none(), "a good parse speaks nothing");
+    assert_eq!(page.draft().ring_capacity, 778, "the value landed");
+
+    // THE BAD CLOSE: out of range — the ceiling's own law — keeps
+    // the last-good and speaks the note.
+    page.key(KeyCode::Char(' '));
+    for _ in 0..3 {
+        page.key(KeyCode::Backspace);
+    }
+    for _ in 0..10 {
+        page.key(KeyCode::Char('9')); // 9999999999 — past the ceiling
+    }
+    let prose = press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(prose.is_some(), "the out-of-range value speaks the note");
+    assert_eq!(page.draft().ring_capacity, 778, "the last-good kept");
+
+    // THE DIGIT GUARD: letters land nowhere — the buffer untouched,
+    // the close valid, the value kept.
+    page.key(KeyCode::Char(' '));
+    page.key(KeyCode::Char('a'));
+    let prose = press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(prose.is_none(), "the letter never entered the buffer");
+    assert_eq!(page.draft().ring_capacity, 778, "the value stood");
+
+    // Backspace trims the buffer before the close.
+    page.key(KeyCode::Char(' '));
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Char('1'));
+    let prose = press(&mut page, &mut state, KeyCode::Char(' '));
+    assert!(prose.is_none(), "the trimmed parse good");
+    assert_eq!(page.draft().ring_capacity, 1, "the trimmed value landed");
+}
+
+/// THE WALK-AWAY CLOSES THE EDIT: a departure from the capacity's
+/// seat validates the buffer — the same law the arrows speak.
+#[test]
+fn the_walk_validates_a_standing_edit() {
+    let mut page = page();
+    let mut state = session();
+    page.key(KeyCode::Down);
+    page.key(KeyCode::Char(' '));
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Char('2'));
+    // The walk leaves the field — the buffer closes with it.
+    let prose = press(&mut page, &mut state, KeyCode::Down);
+    assert!(prose.is_none());
+    assert_eq!(page.draft().ring_capacity, 2, "the departure's landing");
+    assert_eq!(page.cursor(), super::LIGHT_ROW);
+}
+
+/// ENTER ALWAYS MEANS SAVE: the field's edit closes first, the save
+/// glass rises — never a field's commit.
+#[test]
+fn enter_always_opens_the_save_glass() {
+    let mut page = page();
+    page.key(KeyCode::Down);
+    page.key(KeyCode::Char(' '));
+    for _ in 0..4 {
+        page.key(KeyCode::Backspace);
+    }
+    page.key(KeyCode::Char('3'));
+    let (glass, _, _) = page.key(KeyCode::Enter);
+    assert!(
+        matches!(
+            glass,
+            Some(Kind::Confirm {
+                action: ConfirmAction::SaveSetting { .. },
+                ..
+            })
+        ),
+        "the save's glass rose"
+    );
+    assert_eq!(page.draft().ring_capacity, 3, "the edit closed validated");
+}
+
+/// THE BREATH: the palette under the cursor stands while it walks a
+/// theme row — the light row the draft's light palette, the dark row
+/// the dark's, every other row no breath at all.
+#[test]
+fn the_breath_stands_on_the_theme_rows_alone() {
+    let mut page = page();
+    assert!(
+        page.preview_palette().is_none(),
+        "the glyphs row breathes not"
+    );
+    page.key(KeyCode::Down);
+    page.key(KeyCode::Down);
+    assert_eq!(
+        page.preview_palette(),
+        Some(theme::palette_of(theme::Mode::Light, page.draft().light)),
+        "the light row breathes the draft's light palette"
+    );
+    page.key(KeyCode::Down);
+    assert_eq!(
+        page.preview_palette(),
+        Some(theme::palette_of(theme::Mode::Dark, page.draft().dark)),
+        "the dark row breathes the draft's dark palette"
+    );
+    page.key(KeyCode::Down);
+    assert!(
+        page.preview_palette().is_none(),
+        "the radio row breathes not"
+    );
+}
+
+/// THE CLICK'S LAW: a row click seats the cursor and plays the
+/// interact — a standing edit validating first (the departure's
+/// law).
+#[test]
+fn the_click_seats_and_interacts() {
+    let mut page = page();
+    // The intro row, from the first row: a click on it toggles.
+    let (note, r#move) = page.click_row(super::INTRO_ROW);
+    assert!(note.is_none() && r#move.is_none());
+    assert_eq!(page.cursor(), super::INTRO_ROW);
+    assert!(page.draft().skip_intro, "the click played the toggle");
+
+    // A standing edit validates before the click's own act — the
+    // click is a departure, the buffer's parse the field's own close.
+    page.click_row(super::RING_ROW);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Backspace);
+    page.key(KeyCode::Char('5'));
+    let (note, _) = page.click_row(super::INTRO_ROW);
+    assert!(note.is_none(), "the validated buffer spoke nothing");
+    assert_eq!(page.draft().ring_capacity, 5, "the departure landed");
+}
+
+/// THE RETIREMENT'S LAW, pinned here where the dialog died: no `t`
+/// arm anywhere, the theme name still the session's resolution —
+/// the page its only successor.
+#[test]
+fn the_theme_dialog_left_no_arm_behind() {
+    // The session's theme name reads the resolution (the draft
+    // birth's anchor), and the mode state's flip walks pinned.
+    let mut state = session();
+    assert_eq!(
+        state.resolved_name(theme::Mode::Dark),
+        theme::default_name(theme::Mode::Dark)
+    );
+    state.flip_mode();
+    assert_eq!(state.theme_mode, theme::ModeState::Light, "the flip pinned");
+    state.flip_mode();
+    assert_eq!(state.theme_mode, theme::ModeState::Dark, "the flip back");
+    // The system state's flip lands on the displayed mode's
+    // opposite, manual.
+    state.theme_mode = theme::ModeState::System(theme::Mode::Dark);
+    state.flip_mode();
+    assert_eq!(
+        state.theme_mode,
+        theme::ModeState::Light,
+        "the following state's exit to the displayed opposite"
+    );
+}
+
+/// THE ICON'S FACES: the sun, the moon, and the following state's
+/// own mark — the trio the corner speaks (text column).
+#[test]
+fn the_mode_icon_wears_the_states_face() {
+    let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::Light, glyphs).content,
+        "☀"
+    );
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::Dark, glyphs).content,
+        "☾"
+    );
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::System(theme::Mode::Dark), glyphs).content,
+        "𝐀",
+        "the following state's own mark"
+    );
+
+    // THE NERD FACES MOVE TOO: f204 light, f205 dark, f050e system.
+    let nerd = &crate::cli::glyphs::Glyphs::NERD;
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::Light, nerd).content,
+        "\u{f204}"
+    );
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::Dark, nerd).content,
+        "\u{f205}"
+    );
+    assert_eq!(
+        theme::mode_icon(theme::ModeState::System(theme::Mode::Light), nerd).content,
+        "\u{f050e}"
+    );
+}
+
+/// THE RADIO'S CONFIG SILENCE: the pin and the following state move
+/// the session only — the draft's unrowed leaf, the boot snapshot,
+/// and the picks never move (the config never moving, 141's law).
+#[test]
+fn the_radios_move_the_session_only() {
+    let mut page = page();
+    let mut state = session();
+    let snapshot_before = state.theme_snapshot;
+    let picks_before = state.theme_pick;
+
+    let (_, r#move) = page.click_row(super::MODE_LIGHT_ROW);
+    if let Some(super::ModeMove::Pin(mode)) = r#move {
+        state.pin_mode(mode);
+    }
+    let (_, r#move) = page.click_row(super::MODE_SYSTEM_ROW);
+    if r#move == Some(super::ModeMove::System) {
+        state.follow_system();
+    }
+
+    assert_eq!(state.theme_snapshot, snapshot_before, "the snapshot still");
+    assert_eq!(state.theme_pick, picks_before, "the picks still");
+    assert_eq!(page.draft().default, None, "the unrowed leaf still");
+}

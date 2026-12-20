@@ -77,14 +77,15 @@ pub(crate) struct Pager {
 }
 
 /// A page's seat on the axis: the dashboard home, the monitor one
-/// step right, the log two — the seats' ORDER names the flight's
-/// direction alone; the pan itself is one band (see
-/// [`Pager::offsets`]).
+/// step right, the log two, the setting three — the seats' ORDER
+/// names the flight's direction alone; the pan itself is one band
+/// (see [`Pager::offsets`]).
 fn pos(tab: Tab) -> f32 {
     match tab {
         Tab::Dashboard => 0.0,
         Tab::Monitor => 1.0,
         Tab::Logs => 2.0,
+        Tab::Setting => 3.0,
     }
 }
 

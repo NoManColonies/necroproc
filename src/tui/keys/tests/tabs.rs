@@ -24,8 +24,8 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
     };
 
     // The fixture boots on the monitor: the forward gear rides the
-    // whole ring — monitor → log → dashboard → monitor — wrapping
-    // both ends from the one seat.
+    // whole ring — monitor → log → setting → dashboard → monitor —
+    // wrapping both ends from the one seat.
     assert_eq!(state.active, Tab::Monitor, "the fixture's landing");
     assert!(matches!(
         press(KeyCode::Char('L'), &mut state, &mut monitor),
@@ -36,7 +36,17 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
         press(KeyCode::Char('L'), &mut state, &mut monitor),
         Flow::Continue
     ));
+    assert_eq!(state.active, Tab::Setting, "L walked to the setting page");
+    assert!(matches!(
+        press(KeyCode::Char('L'), &mut state, &mut monitor),
+        Flow::Continue
+    ));
     assert_eq!(state.active, Tab::Dashboard, "L wrapped home");
+    assert!(matches!(
+        press(KeyCode::Char('H'), &mut state, &mut monitor),
+        Flow::Continue
+    ));
+    assert_eq!(state.active, Tab::Setting, "H walked back to the setting");
     assert!(matches!(
         press(KeyCode::Char('H'), &mut state, &mut monitor),
         Flow::Continue

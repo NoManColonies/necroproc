@@ -2,6 +2,7 @@
 # reads only necroproc.yaml; the yaml's ui section is ignored while this file exists.
 glyphs = "nerd-font"
 ring_capacity = 2000
+skip_intro = false
 
 [theme]
 default = "system"

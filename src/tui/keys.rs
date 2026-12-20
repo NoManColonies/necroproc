@@ -207,14 +207,6 @@ pub(super) fn handle_key(
                 state.modal = None;
                 Flow::Continue
             }
-            // The theme selector's toggle: `t` a second time closes
-            // the glass — the same law's newest arm. The preview's
-            // breath never touched the session's palette, so the
-            // close IS Esc's rollback: nothing happened.
-            crossterm::event::KeyCode::Char('t') if kind.is_themes() => {
-                state.modal = None;
-                Flow::Continue
-            }
             // The scrollable bodies (keybind catalog, progress
             // dialog, operation summary): arrows step the scroll seat
             // one row at a time — no cursor to walk.
@@ -287,13 +279,15 @@ pub(super) fn handle_key(
         None => match key.code {
             crossterm::event::KeyCode::Char('q') => Flow::Quit,
             // THE TAB DIGITS: direct selection — `1` home,
-            // `2` the aimed monitor's screen, `3` the log page.
-            // Global chrome (the strip is every page's), gated like
-            // any key (the config gate above swallows it; a modal
-            // above that — drivers swap on no-modal passes only).
+            // `2` the aimed monitor's screen, `3` the log page,
+            // `4` the setting page. Global chrome (the strip is
+            // every page's), gated like any key (the config gate
+            // above swallows it; a modal above that — drivers swap
+            // on no-modal passes only).
             crossterm::event::KeyCode::Char('1') => switch_tab(state, monitor, Tab::Dashboard),
             crossterm::event::KeyCode::Char('2') => switch_tab(state, monitor, Tab::Monitor),
             crossterm::event::KeyCode::Char('3') => switch_tab(state, monitor, Tab::Logs),
+            crossterm::event::KeyCode::Char('4') => switch_tab(state, monitor, Tab::Setting),
             // THE TAB CYCLE: `H` previous, `L` next, WRAPPING the
             // strip — the same global chrome the digits speak, beside
             // them, riding [`switch_tab`] through the same pager.
@@ -441,27 +435,17 @@ pub(super) fn handle_key(
                 state.modal = Some(Kind::hints(state.active));
                 Flow::Continue
             }
-            // THE THEME SELECTOR (`t`): the palette's session
-            // chooser — the CURRENT mode's roster in the glass, the
-            // page previewing under the caret, Enter keeping one for
-            // the session. GLOBAL chrome — both pages speak the key;
-            // the bare windows stay unmapped (their own dispatch,
-            // their own set). `t` TOGGLES: the second press closes
-            // (the toggle law's arm above). The config gate above
-            // swallows it; a modal up swallows it — the glass's OWN
-            // glass excepted.
-            crossterm::event::KeyCode::Char('t') => {
-                state.modal = Some(Kind::themes(state.theme_mode, state.theme_name()));
-                Flow::Continue
-            }
             // THE MODE FLIP (`0`): the digit layer's third key,
             // beside the tabs' `1`/`2` — the corner's click's same
             // toggle. The flip re-resolves the OTHER mode's theme
             // (the session's pick for it first, then the boot
             // snapshot's, then its default — the per-mode memory),
-            // session-only, the config never moving. GLOBAL chrome —
-            // gated like every key, swallowed under a modal (the
-            // tabs' digits' own law).
+            // session-only, the config never moving. From the system
+            // state the flip lands on the DISPLAYED mode's opposite,
+            // manual — the state re-enters only through the setting
+            // page's radio, a hot `theme.default: system`, or the
+            // next boot. GLOBAL chrome — gated like every key,
+            // swallowed under a modal (the tabs' digits' own law).
             crossterm::event::KeyCode::Char('0') => {
                 state.flip_mode();
                 Flow::Continue
@@ -697,6 +681,29 @@ pub(super) fn handle_key(
                     state.logs.key(key_code);
                     Flow::Continue
                 }
+                // THE SETTING PAGE: the draft's own verbs — the walk,
+                // space's per-field interact, `r` the reset glass,
+                // enter the save glass (ALWAYS the save). The glass
+                // lands in the modal seat, a refusal prose speaks the
+                // footer note (the carousel's voice), and the radio's
+                // move lands through the session's own doors (the
+                // page's live seat, the session the only applier).
+                Tab::Setting => {
+                    let (glass, prose, r#move) = crate::tui::setting::key(key_code, state);
+                    if let Some(kind) = glass {
+                        state.modal = Some(kind);
+                    }
+                    if let Some(prose) = prose {
+                        state.note = Some(Note::new(prose, tokio::time::Instant::now()));
+                        state.rearm_note();
+                    }
+                    match r#move {
+                        Some(crate::tui::setting::ModeMove::Pin(mode)) => state.pin_mode(mode),
+                        Some(crate::tui::setting::ModeMove::System) => state.follow_system(),
+                        None => {}
+                    }
+                    Flow::Continue
+                }
             },
         },
     }
@@ -740,7 +747,7 @@ pub(super) fn config_flow<T: Send + 'static>(
 /// the config gate swallows it, a modal owns the keyboard.
 /// The strip's ring — the order the labels paint, the order `H`/`L`
 /// cycle. The dashboard::strip paints the same sequence.
-const TAB_RING: [Tab; 3] = [Tab::Dashboard, Tab::Monitor, Tab::Logs];
+const TAB_RING: [Tab; 4] = [Tab::Dashboard, Tab::Monitor, Tab::Logs, Tab::Setting];
 
 /// The cycle's stop: one step along [`TAB_RING`], WRAPPING both ends
 /// (the previous of the first is the last, the next of the last is
@@ -794,6 +801,21 @@ pub(super) fn arrive(
         // THE LOG PAGE OWNS NO SUMMARIES: the ring is already alive —
         // the arrival re-syncs nothing.
         Tab::Logs => {}
+        // THE SETTING PAGE'S ACTIVATION: the draft re-borns — the
+        // file's truth when the file exists, else the resolved
+        // winners (the page's own rule; the ink is disposable by
+        // law, the arrival its birth). The mode's state untouched:
+        // the radios are the session's live seat, never the draft's.
+        Tab::Setting => {
+            let leaf = state.setting.source_leaf();
+            let birth = crate::tui::setting::DraftBirth::gather(
+                state,
+                monitor.glyphs,
+                state.logs.capacity(),
+                leaf,
+            );
+            state.setting.reborn(&birth);
+        }
     }
 }
 

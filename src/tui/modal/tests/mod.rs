@@ -12,7 +12,6 @@ use crate::entity::CrashReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
-use crate::tui::driver::Tab;
 use crate::wire::ProcessSummary;
 
 mod catalog;
@@ -21,7 +20,6 @@ mod render;
 mod rows;
 mod search;
 mod seat;
-mod theme;
 
 fn preset_item(name: impl Into<String>) -> crate::wire::PresetSummary {
     crate::wire::PresetSummary {

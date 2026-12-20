@@ -893,6 +893,5 @@ mod search_dropdown;
 mod shutdown;
 mod sidebar;
 mod tabs;
-mod theme;
 mod version;
 mod wheel;

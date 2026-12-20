@@ -311,34 +311,34 @@ fn the_contested_seat_speaks_its_warning_and_frees_clean() {
         captured,
         master,
         reader_thread,
-    } = spawn_tui_at(&dir, 42, 100, &["--process", "hermit"], &[]);
-    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
-    wait_screen_at(&captured, 42, 100, "Warning: Other session is holding");
+    } = spawn_tui_at(&dir, 42, 115, &["--process", "hermit"], &[]);
+    wait_screen_at(&captured, 42, 115, "[2] monitor: hermit");
+    wait_screen_at(&captured, 42, 115, "Warning: Other session is holding");
 
     // THE WALK: the head breath sits its 3s, then one char per step —
     // a mid-sentence fragment proves the chunk is MOVING, not parked.
-    wait_screen_at(&captured, 42, 100, "mangled");
+    wait_screen_at(&captured, 42, 115, "mangled");
 
     // THE PAGE GATE, VISIBLE: `1` to the dashboard — the warning
     // hides whole (the labels plain); the machine is tab-blind, the
     // walk breathing behind the scenes.
     let mut writer = master.take_writer().expect("take the pty writer");
     writer.write_all(b"1").expect("type 1 into the window");
-    wait_screen_gone_at(&captured, 42, 100, "Warning: Other session is holding");
-    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
+    wait_screen_gone_at(&captured, 42, 115, "Warning: Other session is holding");
+    wait_screen_at(&captured, 42, 115, "[2] monitor: hermit");
 
     // BACK: the walk where it stands — the note survived the
     // round-trip (a dropped note would never speak again).
     writer.write_all(b"2").expect("type 2 into the window");
-    wait_screen_at(&captured, 42, 100, "mangled");
+    wait_screen_at(&captured, 42, 115, "mangled");
 
     // THE DISAPPEARANCE LAW: the holder exits — freed fires, the
     // parked ritual re-claims and GRANTS, the fact clears, the note
     // drops whole — the warning gone, the label plain, nobody
     // touching a key.
     drop(tail);
-    wait_screen_gone_at(&captured, 42, 100, "Warning");
-    wait_screen_at(&captured, 42, 100, "[2] monitor: hermit");
+    wait_screen_gone_at(&captured, 42, 115, "Warning");
+    wait_screen_at(&captured, 42, 115, "[2] monitor: hermit");
 
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);

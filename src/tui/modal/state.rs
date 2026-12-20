@@ -37,10 +37,8 @@ impl Kind {
             // variant whole; `selected` plays no part. The category
             // dialog's dispatch is its OWN keys (`p`/`P`), the
             // category read off the cursor directly — Enter plays no
-            // part there either. The theme selector's commit is
-            // [`dispatch_modal`]'s own arm too (the caret's name —
-            // not a payload).
-            Self::Confirm { .. } | Self::Categories { .. } | Self::Themes { .. } => None,
+            // part there either.
+            Self::Confirm { .. } | Self::Categories { .. } => None,
             // Neither is the progress
             // dialog, the operation summary, or the keybind catalog —
             // the catalog's rows are words, not verbs.
@@ -90,7 +88,6 @@ impl Kind {
             Self::Processes { .. } => Some(("tab", "procs")),
             Self::Presets { .. } => Some(("space", "presets")),
             Self::Hints { .. } => Some(("?", "hint")),
-            Self::Themes { .. } => Some(("t", "theme")),
             Self::Menu { .. }
             | Self::Categories { .. }
             | Self::Progress(_)
@@ -118,32 +115,6 @@ impl Kind {
     /// the arrows and wheel work its scroll seat, not a cursor.
     pub(in crate::tui) fn is_hints(&self) -> bool {
         matches!(self, Self::Hints { .. })
-    }
-
-    /// The theme selector's own toggle test — `t` closes only the
-    /// theme glass. A chooser like the rest: the arrows walk it,
-    /// Enter commits, the row clicks seat.
-    pub(in crate::tui) fn is_themes(&self) -> bool {
-        matches!(self, Self::Themes { .. })
-    }
-
-    /// The preview's palette: the CARET row's theme while the theme
-    /// glass stands — the frame's breath swaps it in for the page's
-    /// paint ([`super::super::view`]'s law), `None` for every other
-    /// kind (no preview anywhere else). The caret's row always
-    /// resolves: the roster is static, the palette's own law.
-    pub(in crate::tui) fn preview_palette(&self) -> Option<crate::tui::theme::Palette> {
-        match self {
-            Self::Themes {
-                mode,
-                names,
-                cursor,
-                ..
-            } => names
-                .get(*cursor)
-                .map(|spoken| crate::tui::theme::palette_of(*mode, spoken)),
-            _ => None,
-        }
     }
 
     /// Whether this modal is a top-anchored scrollable body (`Hints`,
@@ -275,9 +246,6 @@ impl Kind {
                 window,
                 ..
             } => (*cursor, payloads.len(), *window),
-            // The theme selector's roster always fits — no view, no
-            // hop.
-            Self::Themes { .. } => return false,
             // The confirm's two rows always fit — no view, no hop.
             Self::Confirm { .. } | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
                 return false;
@@ -356,14 +324,6 @@ impl Kind {
                 }
                 *cursor = (*cursor + len - 1) % len;
             }
-            // The theme selector walks its roster the same wrap.
-            Self::Themes { names, cursor, .. } => {
-                let len = names.len();
-                if len == 0 {
-                    return;
-                }
-                *cursor = (*cursor + len - 1) % len;
-            }
             // The confirm walks its own two rows the same wrap.
             Self::Confirm { cursor, .. } => {
                 *cursor = (*cursor + 1) % 2;
@@ -417,14 +377,6 @@ impl Kind {
                 payloads, cursor, ..
             } => {
                 let len = payloads.len();
-                if len == 0 {
-                    return;
-                }
-                *cursor = (*cursor + 1) % len;
-            }
-            // The theme selector walks its roster the same wrap.
-            Self::Themes { names, cursor, .. } => {
-                let len = names.len();
                 if len == 0 {
                     return;
                 }
@@ -506,9 +458,8 @@ impl Kind {
             }
             // THE CONFIRM'S IMMUNITY: no window, the notch swallowed
             // whole — the cursor and its hover hold whatever the
-            // notch did. The theme selector's roster always fits —
-            // the same immunity.
-            Self::Confirm { .. } | Self::Themes { .. } => {}
+            // notch did.
+            Self::Confirm { .. } => {}
             // The scrollable bodies never arrive (the wheel arm
             // answers them first); the arm stays total regardless.
             Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
@@ -579,11 +530,8 @@ impl Kind {
                 *window = Some(window_slot);
             }
             // The confirm's two rows always fit — no window to drag.
-            Self::Confirm { .. }
-            | Self::Themes { .. }
-            | Self::Progress(_)
-            | Self::Operations(_)
-            | Self::Hints { .. } => {}
+            Self::Confirm { .. } | Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {
+            }
         }
     }
 
@@ -620,7 +568,6 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => glass.as_ref(),
             Self::Progress(dialog) => dialog.glass.as_ref(),
@@ -639,7 +586,6 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => Some(glass),
             Self::Progress(dialog) => Some(&mut dialog.glass),
@@ -720,8 +666,6 @@ impl Kind {
                 window,
                 ..
             } => (payloads.len(), *cursor, window),
-            // The theme selector's roster: the snapshot's own rows.
-            Self::Themes { names, cursor, .. } => (names.len(), *cursor, &None),
             // The confirm's two rows: the choice's whole surface.
             Self::Confirm { cursor, .. } => (2, *cursor, &None),
             // The catalog's rows are words, not verbs: no row answers
@@ -780,11 +724,6 @@ impl Kind {
             | Self::Categories { cursor, .. } => {
                 *cursor = index;
             }
-            // The theme selector's roster seats by index like the
-            // snapshots'.
-            Self::Themes { cursor, .. } => {
-                *cursor = index;
-            }
             // The confirm's rows seat by index like the snapshots' —
             // the click IS the walk's landing.
             Self::Confirm { cursor, .. } => {
@@ -809,7 +748,6 @@ impl Kind {
             | Self::Presets { hover: seat, .. }
             | Self::Menu { hover: seat, .. }
             | Self::Categories { hover: seat, .. }
-            | Self::Themes { hover: seat, .. }
             | Self::Confirm { hover: seat, .. } => *seat = hover,
             Self::Progress(_) | Self::Operations(_) | Self::Hints { .. } => {}
         }

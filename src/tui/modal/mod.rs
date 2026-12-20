@@ -67,7 +67,6 @@ use rows::menu_items;
 use rows::menu_rows;
 use rows::preset_rows;
 use rows::process_rows;
-use rows::theme_rows;
 
 #[cfg(test)]
 mod tests;
@@ -148,6 +147,25 @@ pub(super) enum ConfirmAction {
         path: std::path::PathBuf,
         body: String,
     },
+    /// The setting page's save — the draft serialized whole at open
+    /// (the snapshot law): the resolved setting path and the
+    /// rendered document's exact bytes. The confirm WRITES them —
+    /// the page's whole landing, 148's ear taking the rest (the
+    /// theme, the glyphs, the ring apply from the file's settle; the
+    /// page never applies a field itself). An overwrite IS the
+    /// save's meaning — no exists-guard, the migration's twin's
+    /// difference. The rows speak the choice: `save` / `cancel`.
+    SaveSetting {
+        path: std::path::PathBuf,
+        body: String,
+    },
+    /// The setting page's reset — the draft restored to the
+    /// vocabulary's own defaults (the glyphs' ascii, the ring's
+    /// default capacity, the modes' default palettes, the intro's
+    /// false, the unrowed leaf unset). THE FILE AND THE SESSION
+    /// UNTOUCHED: the reset is the draft's own undo, ink to ink.
+    /// The rows speak the choice: `reset` / `cancel`.
+    ResetSetting,
 }
 
 /// A modal on the glass — one variant per kind, each carrying only
@@ -324,35 +342,6 @@ pub(super) enum Kind {
         /// The scroll seat — body rows above the window; clamped at
         /// the render, the one site that always runs.
         scroll: usize,
-        glass: Option<Rect>,
-    },
-    /// The theme selector (`t`): the palette's session chooser — the
-    /// MODE-SCOPED snapshot law too: the CURRENT mode's roster names
-    /// owned from open (a mode's other themes are a flip away, never
-    /// a cross-family Enter; the flip is the corner's click or `0`,
-    /// both swallowed while a modal owns the keys — the glass's mode
-    /// cannot move mid-open). The rows carry the roster's own
-    /// ` · active` marker (the session's current name for the mode —
-    /// the one Enter would idempotently re-commit), the index cursor
-    /// opens on it, and Enter commits the caret's theme to the
-    /// SESSION (never the config). THE HOVER IS THE PREVIEW'S SEAT
-    /// AND THE CARET ITS TRUTH: while the glass stands, the page
-    /// behind it paints in the caret row's palette ([`Session`]'s
-    /// preview breath — the active palette pointed elsewhere for one
-    /// frame's paint, restored at the drop), so the operator sees
-    /// each theme before Enter takes it; Esc closes and nothing
-    /// happened (the breath never touched the session's choice — the
-    /// rollback IS the close). Centered always — a bare key raised
-    /// it, no row to seat on.
-    Themes {
-        mode: crate::tui::theme::Mode,
-        /// The mode's roster, spoken — the rows' own words and the
-        /// commit's referents.
-        names: Vec<&'static str>,
-        rows: Vec<Line<'static>>,
-        cursor: usize,
-        /// The mouse's hover seat — sight only ([`Self::set_hover`]).
-        hover: Option<usize>,
         glass: Option<Rect>,
     },
 }
@@ -535,31 +524,6 @@ impl Kind {
             title: String::from(" keybinds "),
             sections: catalog::for_page(tab),
             scroll: 0,
-            glass: None,
-        }
-    }
-
-    /// The theme selector: the CURRENT mode's roster, the rows built
-    /// once at open (the snapshot law — the roster is static, the
-    /// active name fixed for the glass's life), the cursor anchored
-    /// on the active row (Enter on a fresh open is an idempotent
-    /// re-commit, never an accidental swap — the picker's own law).
-    /// An empty roster cannot happen (each mode's roster carries its
-    /// default at least), so the constructor speaks no `Option`: the
-    /// glass always has a row to stand on.
-    pub(super) fn themes(mode: crate::tui::theme::Mode, active: &str) -> Self {
-        let names: Vec<&'static str> = crate::tui::theme::roster_names(mode).to_vec();
-        let cursor = names
-            .iter()
-            .position(|spoken| *spoken == active)
-            .unwrap_or(0);
-        let rows = theme_rows(&names, Some(active));
-        Self::Themes {
-            mode,
-            names,
-            rows,
-            cursor,
-            hover: None,
             glass: None,
         }
     }
@@ -763,41 +727,6 @@ impl Kind {
                     0,
                 ));
             }
-            // THE THEME SELECTOR: the centered snapshot glass — the
-            // mode's roster, the caret walking it, the corner's own
-            // map (`enter choose`). The rows are the variant's own
-            // (built at open, the active name's marker riding); the
-            // PREVIEW is not this arm's work — the frame's breath
-            // swaps the active palette before the page paints (the
-            // draw's own law), so this glass paints in the session's
-            // palette whatever the caret hovers.
-            Self::Themes {
-                rows,
-                cursor,
-                hover,
-                glass,
-                ..
-            } => {
-                let mut hint = crate::tui::hint::HintSink::new(
-                    crate::tui::hint::HintSurface::ChooserHint,
-                    hint_hover,
-                    true,
-                    hits,
-                );
-                *glass = Some(Self::render_list(
-                    frame,
-                    area,
-                    Line::from(" themes "),
-                    rows,
-                    *cursor,
-                    &mut None,
-                    *hover,
-                    &mut hint,
-                    &glass::theme_legs(),
-                    0,
-                    0,
-                ));
-            }
             // The verb menu: the chooser's content-fit glass, but
             // SEATED — its top on the row that opened it — and its
             // rect riding back in the variant (the outside-click
@@ -849,6 +778,8 @@ impl Kind {
                 let first = match action {
                     ConfirmAction::RestartDaemon => "restart",
                     ConfirmAction::Migrate { .. } => "migrate",
+                    ConfirmAction::SaveSetting { .. } => "save",
+                    ConfirmAction::ResetSetting => "reset",
                     _ => "confirm",
                 };
                 let rows = vec![Line::raw(first), Line::raw("cancel")];
@@ -935,7 +866,6 @@ impl Kind {
             | Self::Presets { glass, .. }
             | Self::Menu { glass, .. }
             | Self::Categories { glass, .. }
-            | Self::Themes { glass, .. }
             | Self::Confirm { glass, .. }
             | Self::Hints { glass, .. } => *glass,
             Self::Progress(dialog) => dialog.glass,

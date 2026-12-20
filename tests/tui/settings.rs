@@ -13,7 +13,10 @@
 use std::io::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
 
+use crate::common::decode::Paint;
 use crate::common::*;
 use crate::helpers::*;
 
@@ -386,4 +389,180 @@ fn the_daemon_never_hears_a_setting_file_edit() {
     writer.write_all(b"q").expect("type q into the window");
     wait_for_exit(&mut child, &captured);
     reader_thread.join().expect("join the capture");
+}
+
+/// THE PAGE SAVES AND THE EAR TAKES THE REST: the draft stepped on
+/// the page, the save's glass confirmed — the write lands whole,
+/// 148's ear applies it live (the face follows the file's settle),
+/// the ring carries the receipt, and the file on disk carries the
+/// draft's every field. THE PAGE'S WHOLE ACT IS THE WRITE: no other
+/// landing exists.
+#[test]
+fn the_page_saves_and_the_ear_takes_the_rest() {
+    let dir = temp_dir("settings-page-save");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_until(&captured, &["☾"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE PAGE: the fourth stop, the draft's block — the dark row's
+    // value the session's own resolution (the file absent, the
+    // resolved winners).
+    writer.write_all(b"4").expect("type 4 into the window");
+    wait_until(&captured, &[" setting ", "theme dark: dracula"]);
+
+    // THE STEP: three rows down (the dark row), one space — the
+    // roster walks dracula to gruvbox-dark, the frame breathes it
+    // (the candidate's page at the body's cell).
+    for _ in 0..3 {
+        writer.write_all(b"\x1b[B").expect("type Down");
+    }
+    writer.write_all(b" ").expect("type space");
+    wait_until(&captured, &["theme dark: gruvbox-dark"]);
+    wait_until_paint(&captured, 24, 80, 10, 46, Paint::Rgb(0x28, 0x28, 0x28));
+
+    // THE DEPARTURE: two steps off (the light row between breathes
+    // its own draft) — the session's face stands, nothing landed.
+    writer.write_all(b"\x1b[B").expect("type Down");
+    writer.write_all(b"\x1b[B").expect("type Down");
+    wait_until_paint(&captured, 24, 80, 10, 46, Paint::Rgb(0x28, 0x2a, 0x36));
+
+    // THE SAVE: enter opens the glass, the cursor BORN ON CANCEL —
+    // Down to the confirm row, Enter fires the write.
+    writer.write_all(b"\r").expect("type enter");
+    wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
+    writer.write_all(b"\x1b[B").expect("type Down");
+    writer.write_all(b"\r").expect("type enter");
+
+    // THE EAR APPLIES: the file settled — the face follows it live
+    // (gruvbox-dark's page over the body), no dialog anywhere.
+    wait_until_paint(&captured, 24, 80, 10, 46, Paint::Rgb(0x28, 0x28, 0x28));
+    let seen = screen_text(&captured);
+    assert!(
+        !seen.contains("migrate settings"),
+        "no dialog on the apply: {seen:?}"
+    );
+
+    // THE RING'S RECEIPT and THE FILE'S WHOLENESS: the log page
+    // names the settle; the disk carries the draft whole — every
+    // field, the header leading.
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["the settings file settled"]);
+    let file = std::fs::read_to_string(dir.join("necroproc-setting.toml"))
+        .expect("the save wrote the file");
+    assert!(file.starts_with('#'), "the header leads: {file:?}");
+    assert!(file.contains("glyphs = \"ascii\""), "{file:?}");
+    assert!(&file.contains("ring_capacity = 1000"), "{file:?}");
+    assert!(file.contains("skip_intro = false"), "{file:?}");
+    assert!(file.contains("dark = \"gruvbox-dark\""), "{file:?}");
+    assert!(file.contains("light = \"dracular-light\""), "{file:?}");
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// THE INTRO'S SAVE LANDS ON THE NEXT BOOT: the intro row toggled
+/// on the page, the save confirmed — the file carries
+/// `ui.skip_intro = true`, and the NEXT boot's stage skips the
+/// splash whole (the page the first sight, the banner never riding
+/// the capture).
+#[test]
+fn the_intro_s_save_lands_on_the_next_boot() {
+    let dir = temp_dir("settings-page-intro");
+    let (_daemon, _config) = raise_daemon_with_ui(&dir, "");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["[1] dashboard"]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+
+    // THE TOGGLE: `4` to the page, the walk to the intro row (the
+    // wrap's last stop — one step UP from the glyphs), one space.
+    writer.write_all(b"4").expect("type 4 into the window");
+    wait_until(&captured, &[" skip intro: [ ]"]);
+    writer.write_all(b"\x1b[A").expect("type Up");
+    writer.write_all(b" ").expect("type space");
+    wait_until(&captured, &["skip intro: [x]"]);
+
+    // THE SAVE: the glass, the confirm row, the write — the receipt
+    // read at the ring's own page.
+    writer.write_all(b"\r").expect("type enter");
+    wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
+    writer.write_all(b"\x1b[B").expect("type Down");
+    writer.write_all(b"\r").expect("type enter");
+    open_log_page(&mut writer, &captured);
+    wait_until(&captured, &["the settings file settled"]);
+
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+
+    // THE FILE'S LEAF and THE NEXT BOOT: skip_intro spelled, and
+    // the stage's intro face skipped — the page chrome the first
+    // paint, the banner nowhere in the capture (the dwell lengthened
+    // so an unskipped splash would certainly have ridden it).
+    let file = std::fs::read_to_string(dir.join("necroproc-setting.toml"))
+        .expect("the save wrote the file");
+    assert!(file.contains("skip_intro = true"), "{file:?}");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[("NECROPROC_SPLASH_DWELL", "1500")]);
+    wait_until(&captured, &["[1] dashboard", "q quit"]);
+    std::thread::sleep(std::time::Duration::from_millis(1700));
+    let raw: Vec<u8> = captured
+        .lock()
+        .expect("the capture lock cannot be poisoned")
+        .clone();
+    assert!(
+        !raw.windows(BANNER_ROW.len())
+            .any(|window| window == BANNER_ROW.as_bytes()),
+        "the splash never rode the skipped boot: {}",
+        String::from_utf8_lossy(&raw)
+    );
+
+    let mut writer = master.take_writer().expect("take the pty writer");
+    writer.write_all(b"q").expect("type q into the window");
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().expect("join the capture");
+}
+
+/// Poll until a cell's background wears the paint — the save's live
+/// landing is the frame after the ear's apply (the background probe
+/// at an explicit geometry).
+fn wait_until_paint(
+    captured: &Arc<Mutex<Vec<u8>>>,
+    rows: u16,
+    cols: u16,
+    row: u16,
+    col: u16,
+    want: Paint,
+) {
+    let start = std::time::Instant::now();
+    loop {
+        if bg_at(captured, rows, cols, row, col) == want {
+            return;
+        }
+        assert!(
+            start.elapsed() < WAIT_BUDGET,
+            "the cell at {row}×{col} never wore {want:?} — reads {:?}",
+            bg_at(captured, rows, cols, row, col),
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }

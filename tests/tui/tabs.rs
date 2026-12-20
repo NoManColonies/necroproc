@@ -387,10 +387,16 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
 
     // The landing is the dashboard: its footer speaks the focus row
     // (the monitor's own says `tab procs`), the strip's digit faces
-    // painted over all three.
+    // painted over all four.
     wait_until(
         &captured,
-        &["tab/←/→ focus", "[1] dashboard", "[2] monitor", "[3] log"],
+        &[
+            "tab/←/→ focus",
+            "[1] dashboard",
+            "[2] monitor",
+            "[3] log",
+            "[4] setting",
+        ],
     );
 
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -399,35 +405,50 @@ fn the_h_and_l_cycle_the_strip_and_wrap() {
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["tab procs"]);
 
-    // L again: the log page — the ring's new stop, the widget's own
-    // rule and the plain chrome footer.
+    // L again: the log page — the ring's third stop, the widget's
+    // own rule and the plain chrome footer.
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["↑/↓ scroll · G tail", "live tail"]);
     let screen = screen_text(&captured);
     assert!(
-        screen.contains(" q quit · ? hint · s shutdown · c rescan · t theme "),
+        screen.contains(" q quit · ? hint · s shutdown · c rescan "),
         "the log page's footer is the plain chrome: {screen:?}"
     );
 
-    // L a third time: past the last stop, WRAPPING home to the
+    // L a third time: the setting page — the ring's fourth stop,
+    // the draft's block whole at the ARRIVAL (a mid-flight frame
+    // clips the block; the full field's words are the settled
+    // needle).
+    writer.write_all(b"L").expect("type L into the window");
+    wait_until(&captured, &[" setting ", "theme light: dracular-light"]);
+    let screen = screen_text(&captured);
+    assert!(
+        screen.contains("mode system") && screen.contains("skip intro"),
+        "the draft's fields painted: {screen:?}"
+    );
+
+    // L a fourth time: past the last stop, WRAPPING home to the
     // dashboard.
     writer.write_all(b"L").expect("type L into the window");
     wait_until(&captured, &["tab/←/→ focus"]);
 
     // H: the previous stop from the first — wrapping forward to the
-    // log page.
+    // setting page.
+    writer.write_all(b"H").expect("type H into the window");
+    wait_until(&captured, &["↑/↓ select · space interact"]);
+
+    // H again: wrapping back to the log. The digit faces ride the
+    // whole walk — the cycle never relabels the strip.
     writer.write_all(b"H").expect("type H into the window");
     wait_until(&captured, &["↑/↓ scroll · G tail"]);
-
-    // H again: wrapping back to the monitor. The digit faces ride
-    // the whole walk — the cycle never relabels the strip.
     writer.write_all(b"H").expect("type H into the window");
     wait_until(&captured, &["tab procs"]);
     let screen = screen_text(&captured);
     assert!(
         screen.contains("[1] dashboard")
             && screen.contains("[2] monitor")
-            && screen.contains("[3] log"),
+            && screen.contains("[3] log")
+            && screen.contains("[4] setting"),
         "the strip keeps its digit faces: {screen:?}"
     );
 

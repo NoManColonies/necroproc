@@ -112,7 +112,7 @@ macro_rules! type_keys {
 }
 
 #[test]
-fn the_mode_flip_and_the_dialog_speak_the_palette() {
+fn the_mode_flip_and_the_page_breathe_the_palette() {
     let dir = temp_dir("theme-arc");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket, None, None);
@@ -139,49 +139,58 @@ fn the_mode_flip_and_the_dialog_speak_the_palette() {
     type_keys!(&mut writer, b"0");
     wait_paint(&captured, LIGHT_KEY);
     wait_until(&captured, &["☀"]);
-    wait_until_gone(&captured, "☾");
 
-    // THE DIALOG: `t` opens the CURRENT mode's glass — the light
-    // roster's rows, the active marker riding, the corner's own map
-    // (`enter choose`).
+    // THE RETIRED `t` CLAIMS NOTHING: the dialog is gone — the key
+    // answers nothing, and the setting page's `4` lands at once (a
+    // standing glass would own the keys and swallow it).
     type_keys!(&mut writer, b"t");
-    wait_until(&captured, &[" themes "]);
-    wait_until(&captured, &["dracular-light · active"]);
-    wait_until(&captured, &["enter choose"]);
+    type_keys!(&mut writer, b"4");
+    wait_until(&captured, &[" setting ", "theme light"]);
+    let screen = screen_text(&captured);
+    assert!(!screen.contains("themes"), "no dialog anywhere: {screen:?}");
 
-    // THE PREVIEW'S PAINT: the caret steps to `gruvbox-light` and
-    // the WHOLE FRAME wears the candidate — the field's recede the
-    // candidate's page (the footer's floor), the glass's own floor
-    // the candidate's panel — while the session's choice never
-    // moved.
+    // THE DRAFT'S BLOCK: the fields centered, the modes' defaults
+    // spoken (the file absent, the resolved winners).
+    wait_until(&captured, &["theme dark: dracula", "skip intro: [ ]"]);
+
+    // THE WALK TO THE LIGHT ROW: two steps down from the glyphs.
     type_keys!(&mut writer, b"\x1b[B");
+    type_keys!(&mut writer, b"\x1b[B");
+
+    // THE STEP'S BREATH: space steps dracular-light to
+    // `gruvbox-light` and the WHOLE FRAME wears the candidate — the
+    // footer's cell and the body's cell the candidate's page —
+    // while the session's choice never moved.
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["theme light: gruvbox-light"]);
     wait_bg(&captured, 23, 30, Paint::Rgb(0xfb, 0xf1, 0xc7));
-    wait_bg(&captured, 10, 46, Paint::Rgb(0xeb, 0xdb, 0xb2));
+    wait_bg(&captured, 10, 46, Paint::Rgb(0xfb, 0xf1, 0xc7));
 
-    // ESC ROLLS BACK: the glass closes and nothing happened — the
-    // frame repaints in the session's own palette (the field's
-    // floor back to the session's page), the breath never touched
-    // it.
-    type_keys!(&mut writer, b"\x1b");
-    wait_until_gone(&captured, " themes ");
+    // THE DEPARTURE RESTORES: two steps off the light row (the dark
+    // row between breathes its own draft — the machinery's honest
+    // reach) — the frame repaints in the session's own palette (the
+    // light default's page), the draft's ink unlanded.
+    type_keys!(&mut writer, b"\x1b[B");
+    type_keys!(&mut writer, b"\x1b[B");
     wait_bg(&captured, 23, 30, Paint::Rgb(0xf8, 0xf8, 0xf2));
-    wait_paint(&captured, LIGHT_KEY);
 
-    // THE TOGGLE'S SECOND PRESS: `t` opens, `t` closes — the same
-    // law the other toggles speak.
-    type_keys!(&mut writer, b"t");
-    wait_until(&captured, &[" themes "]);
-    type_keys!(&mut writer, b"t");
-    wait_until_gone(&captured, " themes ");
-
-    // ENTER COMMITS, IDEMPOTENTLY: the caret sits on the active row,
-    // so the commit re-commits the same theme — the glass closes,
-    // the face stands.
-    type_keys!(&mut writer, b"t");
-    wait_until(&captured, &[" themes "]);
+    // ENTER OPENS THE SAVE'S GLASS; ESC DENIES IT: the draft is ink
+    // — the file never written, the disk bare.
     type_keys!(&mut writer, b"\r");
-    wait_until_gone(&captured, " themes ");
-    wait_paint(&captured, LIGHT_KEY);
+    wait_until(&captured, &["save settings to necroproc-setting.toml?"]);
+    wait_until(&captured, &["save", "cancel"]);
+    type_keys!(&mut writer, b"\x1b");
+    wait_until_gone(&captured, "save settings to necroproc-setting.toml?");
+    assert!(
+        !dir.join("necroproc-setting.toml").exists(),
+        "the denied save wrote nothing"
+    );
+
+    // `r` OPENS THE RESET'S GLASS; ESC DENIES IT the same way.
+    type_keys!(&mut writer, b"r");
+    wait_until(&captured, &["restore the built-in defaults?"]);
+    type_keys!(&mut writer, b"\x1b");
+    wait_until_gone(&captured, "restore the built-in defaults?");
 
     // THE FLIP HOME: `0` again — the dark seat serves, the moon
     // returns.
@@ -363,7 +372,7 @@ fn the_env_source_overrides_the_config_leaf() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 #[test]
-fn the_curated_roster_boots_and_lists_nine() {
+fn the_curated_boot_steps_its_roster_on_the_page() {
     let dir = temp_dir("theme-curated");
     let socket = dir.join("daemon.sock");
     // THE CURATED BOOT: the dark leaf names a Ghostty family cut —
@@ -398,23 +407,91 @@ fn the_curated_roster_boots_and_lists_nine() {
     wait_paint(&captured, DARK_KEY);
     wait_until(&captured, &["☾"]);
 
-    // THE GLASS LISTS THE CURATED ROSTER: nine rows per mode, the
-    // head leading, the boot's own cut carrying the active marker.
-    type_keys!(&mut writer, b"t");
-    wait_until(&captured, &[" themes "]);
-    wait_until(&captured, &["dracula"]);
-    wait_until(&captured, &["gruvbox-dark"]);
-    wait_until(&captured, &["nord"]);
-    wait_until(&captured, &["tokyo-night · active"]);
-    wait_until(&captured, &["catppuccin-mocha"]);
-    wait_until(&captured, &["kanagawa"]);
-    wait_until(&captured, &["rose-pine"]);
-    wait_until(&captured, &["everforest-dark"]);
-    wait_until(&captured, &["one-dark"]);
+    // THE PAGE SPEAKS THE BOOT'S CUT: the dark row's value the
+    // curated name (the draft's birth reads the resolved winners).
+    type_keys!(&mut writer, b"4");
+    wait_until(&captured, &["theme dark: tokyo-night"]);
 
-    // ESC ROLLS BACK: the glass closes, the boot's cut stands.
-    type_keys!(&mut writer, b"\x1b");
-    wait_until_gone(&captured, " themes ");
+    // THE WALK TO THE DARK ROW: three steps down from the glyphs.
+    for _ in 0..3 {
+        type_keys!(&mut writer, b"\x1b[B");
+    }
+
+    // THE STEP: space walks the roster — tokyo-night's next stop
+    // catppuccin-mocha — and the WHOLE FRAME breathes it, the
+    // footer's cell the candidate's page.
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["theme dark: catppuccin-mocha"]);
+    wait_bg(&captured, 23, 30, Paint::Rgb(0x1e, 0x1e, 0x2e));
+
+    // THE DEPARTURE RESTORES THE BOOT'S FACE: nothing landed — the
+    // frame back in the curated cut, the draft's ink unlanded.
+    type_keys!(&mut writer, b"\x1b[B");
+    wait_bg(&captured, 23, 30, Paint::Rgb(0x1a, 0x1b, 0x26));
+    wait_paint(&captured, DARK_KEY);
+
+    type_keys!(&mut writer, b"q");
+    wait_for_exit(&mut child, &captured);
+
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
+    drop(daemon);
+    std::fs::remove_dir_all(&dir).expect("clean the temp dir");
+}
+
+/// THE SYSTEM STATE: the radio's third choice enters the following
+/// state — the strip's corner wears 𝐀 while it stands (the state's
+/// own mark, whatever the carried mode serves), `0` lands on the
+/// displayed mode's OPPOSITE (manual — the toggle's own meaning),
+/// and the state dies with the session (the config never moving).
+#[test]
+fn the_system_state_wears_its_mark_and_flips_out_pinned() {
+    let dir = temp_dir("theme-system");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket, None, None);
+
+    let mut command = spawn_daemon(&config, &[]);
+    let daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket), "the daemon boots");
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    let mut writer = master.take_writer().expect("take the pty writer");
+    wait_until(&captured, &["[1] dashboard"]);
+    wait_paint(&captured, DARK_KEY);
+    wait_until(&captured, &["☾"]);
+
+    // THE PAGE'S RADIO: six steps down from the glyphs — mode
+    // system — and space enters the following state.
+    type_keys!(&mut writer, b"4");
+    wait_until(&captured, &[" setting "]);
+    for _ in 0..6 {
+        type_keys!(&mut writer, b"\x1b[B");
+    }
+    wait_until(&captured, &["mode system: ○"]);
+    type_keys!(&mut writer, b" ");
+    wait_until(&captured, &["mode system: ●"]);
+    wait_until(&captured, &["𝐀"]);
+    wait_until_gone(&captured, "☾");
+
+    // THE FLIP'S EXIT: from the following state the toggle lands on
+    // the DISPLAYED mode's opposite, manual — the carried answer's
+    // dark serves, so light rises, the sun.
+    type_keys!(&mut writer, b"0");
+    wait_paint(&captured, LIGHT_KEY);
+    wait_until(&captured, &["☀"]);
+    wait_until_gone(&captured, "𝐀");
+
+    // THE FLIP BACK: dark again, the moon — the state never
+    // re-entered (the radio its only door, the session's choice).
+    type_keys!(&mut writer, b"0");
+    wait_paint(&captured, DARK_KEY);
+    wait_until(&captured, &["☾"]);
 
     type_keys!(&mut writer, b"q");
     wait_for_exit(&mut child, &captured);

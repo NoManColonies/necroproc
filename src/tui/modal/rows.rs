@@ -184,26 +184,6 @@ pub(super) fn menu_items(
     items
 }
 
-/// The theme selector's rows: the roster names, the session's
-/// current one carrying a dim ` · active` marker — the one Enter
-/// would idempotently re-commit, and the one a different choice
-/// would move away from (the preset picker's own marker law). Pure.
-pub(super) fn theme_rows(names: &[&'static str], active: Option<&str>) -> Vec<Line<'static>> {
-    names
-        .iter()
-        .map(|spoken| {
-            let mut spans = vec![Span::raw(*spoken)];
-            if Some(*spoken) == active {
-                spans.push(Span::styled(
-                    " · active",
-                    Style::new().add_modifier(Modifier::DIM),
-                ));
-            }
-            Line::from(spans)
-        })
-        .collect()
-}
-
 /// The menu's painted rows: the 1-based number shortcut riding each
 /// label (the digit JUMPS the cursor — Enter dispatches), the digit
 /// dim like every fact that is not the row's own word. Pure.

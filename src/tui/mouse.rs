@@ -22,6 +22,7 @@ use super::keys;
 use super::keys::Flow;
 use super::modal::Kind;
 use super::monitor::Monitor;
+use super::note::Note;
 use super::session::Session;
 
 /// The dashboard's visible catalog — the walk, the hit-test, the
@@ -214,6 +215,17 @@ pub(super) fn handle_mouse(
                 .iter()
                 .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
                 .map(|(_, index)| *index);
+        } else if state.active == Tab::Setting {
+            // THE SETTING PAGE'S ROW HOVER: the same hit-test the
+            // clicks ride maps the pointer's cell to a row (the
+            // rows' rects recorded at the render, the strip_hits
+            // law; off the rows clears). Pure sight — the row bolds;
+            // it seats nothing, dispatches nothing.
+            state.setting_row_hover = state
+                .setting_row_hits
+                .iter()
+                .find(|(rect, _)| rect_covers(rect, mouse.column, mouse.row))
+                .map(|(_, index)| *index);
         }
         // THE HINTS' HOVER: after the row checks — a cell is row or
         // hint, never both (a row's match clears the hover whole).
@@ -343,6 +355,34 @@ pub(super) fn handle_mouse(
         for (rect, index) in &state.filter_hits {
             if rect_covers(rect, mouse.column, mouse.row) {
                 state.logs.click_box(*index);
+                return Flow::Continue;
+            }
+        }
+    }
+    // THE SETTING PAGE'S ROW CLICKS: a LEFT press on a row's rect
+    // walks the page's cursor to it and plays the row's interact —
+    // the click IS the space on the row it chose (the eye's seat
+    // follows; the radios move live, the draft fields answer their
+    // own laws). The right press stays unmapped; a modal owns the
+    // clicks as it owns the keys; other pages' registries are empty
+    // (the rects refill only on the setting page's render).
+    if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
+        && state.modal.is_none()
+        && state.active == Tab::Setting
+    {
+        for (rect, index) in &state.setting_row_hits {
+            if rect_covers(rect, mouse.column, mouse.row) {
+                let index = *index;
+                let (prose, r#move) = state.setting.click_row(index);
+                if let Some(prose) = prose {
+                    state.note = Some(Note::new(prose, tokio::time::Instant::now()));
+                    state.rearm_note();
+                }
+                match r#move {
+                    Some(crate::tui::setting::ModeMove::Pin(mode)) => state.pin_mode(mode),
+                    Some(crate::tui::setting::ModeMove::System) => state.follow_system(),
+                    None => {}
+                }
                 return Flow::Continue;
             }
         }

@@ -64,7 +64,8 @@ fn page(sections: &[(&'static str, &[(&'static str, &'static str)])]) -> Vec<Sec
 
 /// The page's catalog: the dashboard speaks its navigation, the
 /// category sidebar, the tree, and the table; the monitor speaks its
-/// page and the output pane. The groupings and the words are
+/// page and the output pane; the setting speaks its draft. The
+/// groupings and the words are
 /// user-settled — a revision revises this one function and its pins.
 pub(super) fn for_page(tab: Tab) -> Vec<Section> {
     match tab {
@@ -76,11 +77,11 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("tab/←/→", "Cycle through panels"),
                     ("H", "Previous tab"),
                     ("L", "Next tab"),
+                    ("4", "Open the setting page"),
                     ("0", "Toggle light/dark mode"),
                     ("R", "Revive crashed processes"),
                     ("s", "Shutdown daemon"),
                     ("c", "Rescan config files for changes"),
-                    ("t", "Open theme selector dialog"),
                     ("?", "Open this dialog"),
                 ],
             ),
@@ -113,13 +114,13 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("tab", "Open process selector dialog"),
                     ("H", "Previous tab"),
                     ("L", "Next tab"),
+                    ("4", "Open the setting page"),
                     ("0", "Toggle light/dark mode"),
                     ("R", "Revive crashed processes"),
                     ("z", "Freeze output panel at current scrollback position"),
                     ("s", "Shutdown daemon"),
                     ("c", "Rescan config files for changes"),
                     ("g", "Open category selector dialog"),
-                    ("t", "Open theme selector dialog"),
                     ("?", "Open this dialog"),
                 ],
             ),
@@ -141,6 +142,7 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("3", "Open the log page"),
                     ("H", "Previous tab"),
                     ("L", "Next tab"),
+                    ("4", "Open the setting page"),
                     ("0", "Toggle light/dark mode"),
                     ("↑/↓", "Scroll the log"),
                     ("PgUp/PgDn", "Page the log"),
@@ -156,7 +158,31 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("R", "Revive crashed processes"),
                     ("s", "Shutdown daemon"),
                     ("c", "Rescan config files for changes"),
-                    ("t", "Open theme selector dialog"),
+                    ("?", "Open this dialog"),
+                ],
+            ),
+        ]),
+        Tab::Setting => page(&[
+            (
+                "Setting",
+                &[
+                    ("4", "Open the setting page"),
+                    ("H", "Previous tab"),
+                    ("L", "Next tab"),
+                    ("0", "Toggle light/dark mode"),
+                    ("↑/↓", "Select a field"),
+                    ("space", "Interact with the selected field"),
+                    ("r", "Reset the draft to the built-in defaults"),
+                    ("enter", "Save the draft to the settings file"),
+                ],
+            ),
+            (
+                "Global",
+                &[
+                    ("q", "Quit application (leave daemon continue running)"),
+                    ("R", "Revive crashed processes"),
+                    ("s", "Shutdown daemon"),
+                    ("c", "Rescan config files for changes"),
                     ("?", "Open this dialog"),
                 ],
             ),

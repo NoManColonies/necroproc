@@ -324,9 +324,10 @@ fn the_widget_rule_names_exactly_its_four_legs_in_the_template_face() {
     );
 }
 
-/// THE FOOTER IS THE PLAIN CHROME: the five legs in the user's
+/// THE FOOTER IS THE PLAIN CHROME: the four legs in the user's
 /// settled order, nothing else — no process verbs, no `z
-/// freeze`, no `g category` — and `R revive` joins under its
+/// freeze`, no `g category`, no `t theme` (the dialog retired, the
+/// setting page its successor) — and `R revive` joins under its
 /// gate (crashed corpses exist), dropping when the row cannot
 /// hold it.
 #[test]
@@ -340,8 +341,8 @@ fn the_log_footer_is_the_plain_chrome_face() {
         .map(|span| span.content.as_ref())
         .collect();
     assert_eq!(
-        text, " q quit · ? hint · s shutdown · c rescan · t theme ",
-        "the five legs, the settled order: {text:?}"
+        text, " q quit · ? hint · s shutdown · c rescan ",
+        "the four legs, the settled order: {text:?}"
     );
 
     let mut hits = Vec::new();
@@ -353,20 +354,20 @@ fn the_log_footer_is_the_plain_chrome_face() {
         .map(|span| span.content.as_ref())
         .collect();
     assert_eq!(
-        text, " q quit · R revive · ? hint · s shutdown · c rescan · t theme ",
+        text, " q quit · R revive · ? hint · s shutdown · c rescan ",
         "the batch rite joins under its gate: {text:?}"
     );
 
     let mut hits = Vec::new();
     let mut sink = HintSink::new(HintSurface::LogsFooter, None, false, &mut hits);
-    let line = LogPage::footer_line(2, 60, 0, 0, &mut sink);
+    let line = LogPage::footer_line(2, 50, 0, 0, &mut sink);
     let text: String = line
         .spans
         .iter()
         .map(|span| span.content.as_ref())
         .collect();
     assert_eq!(
-        text, " q quit · ? hint · s shutdown · c rescan · t theme ",
+        text, " q quit · ? hint · s shutdown · c rescan ",
         "the rite yields to the row's width: {text:?}"
     );
 }

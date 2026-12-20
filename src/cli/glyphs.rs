@@ -218,13 +218,19 @@ pub struct Glyphs {
     /// The pin marker — the status tree's pinned roots and the per-name
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
-    /// The mode icon's sun — the light mode's corner face (the TUI's
-    /// theme toggle). The text glyph U+2600 the default; the Nerd
-    /// codepoint the opt-in.
+    /// The mode icon's sun — the light mode's corner face (the theme
+    /// page's and `0`'s flip). The text glyph U+2600 the default; the
+    /// Nerd codepoint the opt-in.
     pub sun: &'static str,
     /// The mode icon's moon — the dark mode's corner face. The text
     /// glyph U+263E the default; the Nerd codepoint the opt-in.
     pub moon: &'static str,
+    /// The mode icon's system face — the corner's mark while the
+    /// session's mode FOLLOWS the operating system's appearance (the
+    /// setting page's radio and a `system` source leaf speak it). The
+    /// mathematical bold A U+1D400 the text default; the Nerd
+    /// codepoint the opt-in.
+    pub system: &'static str,
     /// The throbber faces — the spinner templates this column offers
     /// the roll (see [`Spinner`]). The ASCII column offers the single
     /// plain cycle with the plain terminal pair; the Nerd column
@@ -238,9 +244,10 @@ impl Glyphs {
     /// renders wide on a real Nerd Font, the first absorbing the cell
     /// overflow, the second the breathing room.
     pub const NERD: Glyphs = Glyphs {
-        pin: "\u{f08d} ",  // fa-thumbtack
-        sun: "\u{f0522}",  // the sun, the light mode's face
-        moon: "\u{f0a1a}", // the moon, the dark mode's face
+        pin: "\u{f08d} ",    // fa-thumbtack
+        sun: "\u{f204}",     // the sun, the light mode's face
+        moon: "\u{f205}",    // the moon, the dark mode's face
+        system: "\u{f050e}", // the display, the following mode's face
         spinners: &[&CIRCLE, &BATTERY, &CLOCK_OUTLINE],
     };
 
@@ -248,8 +255,9 @@ impl Glyphs {
     /// trailing blank, the icon separator.
     pub const ASCII: Glyphs = Glyphs {
         pin: "* ",
-        sun: "\u{2600}",  // ☀ — the sun, the light mode's face
-        moon: "\u{263E}", // ☾ — the moon, the dark mode's face
+        sun: "\u{2600}",     // ☀ — the sun, the light mode's face
+        moon: "\u{263E}",    // ☾ — the moon, the dark mode's face
+        system: "\u{1D400}", // 𝐀 — the following mode's face
         spinners: &[&Spinner {
             glyphs: throb::CYCLE,
             colors: &[PENDING],
@@ -355,6 +363,19 @@ fn theme_glyphs(theme: GlyphTheme) -> &'static Glyphs {
     match theme {
         GlyphTheme::Ascii => &Glyphs::ASCII,
         GlyphTheme::NerdFont => &Glyphs::NERD,
+    }
+}
+
+/// The column's own name — the setting page's draft birth (the live
+/// resolved winner spoken back into the draft's vocabulary). The
+/// match rides the sun's own word (the column statics are the
+/// compiler's promotions — one address per site, no pointer ever
+/// holds): the two faces' suns differ, the word the identity.
+pub fn named_theme(glyphs: &'static Glyphs) -> GlyphTheme {
+    if glyphs.sun == Glyphs::NERD.sun {
+        GlyphTheme::NerdFont
+    } else {
+        GlyphTheme::Ascii
     }
 }
 

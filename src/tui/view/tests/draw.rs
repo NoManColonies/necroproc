@@ -193,10 +193,10 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         "no footer target borrows the corner's cells"
     );
 
-    // 88 COLUMNS: the row honestly holds the theme beside the
-    // block — the dialog's claim joins, the corner still trailing.
-    // The category dialog's own join needs the wider row (87
-    // printable cells): 95 holds it, the corner never moving.
+    // 88 COLUMNS: the row honestly holds every claim beside the
+    // block (the theme leg retired, its cells freed — the dialog's
+    // claim rides from 77 printable cells on), the corner still
+    // trailing.
     let backend = TestBackend::new(88, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -205,8 +205,8 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("t theme") && !row.contains("g category"),
-        "the theme joins where the row holds it honestly, the dialog still yielding: {row:?}"
+        row.contains("g category") && !row.contains("t theme"),
+        "the dialog rides where the row holds it honestly, the theme gone: {row:?}"
     );
     let tail: String = (88 - corner..88)
         .map(|x| buffer[(x, 11)].symbol().to_string())

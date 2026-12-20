@@ -275,10 +275,10 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     let text: Vec<String> = spans.iter().map(|span| span.to_string()).collect();
     assert_eq!(
         text.join(""),
-        " NECROPROC  [1] dashboard · [2] monitor: api · [3] log",
-        "the logo leads, the three labels and their joins follow"
+        " NECROPROC  [1] dashboard · [2] monitor: api · [3] log · [4] setting",
+        "the logo leads, the four labels and their joins follow"
     );
-    assert_eq!(hits.len(), 3, "one click rect per label — the logo none");
+    assert_eq!(hits.len(), 4, "one click rect per label — the logo none");
     // The logo's span wears the inversion, letters bold; the active
     // tab's span carries BOLD; the others carry DIM.
     let logo = &spans[0];
@@ -289,6 +289,8 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
     assert!(active.style.add_modifier.contains(Modifier::BOLD));
     let inactive = &spans[4];
     assert!(inactive.style.add_modifier.contains(Modifier::DIM));
+    let tail = spans.last().expect("the fourth label rides last");
+    assert!(tail.style.add_modifier.contains(Modifier::DIM));
     // The hit rects sit where the labels sit: label 1 after the
     // logo's cells and the one cell of air, label 2 after the
     // three-cell join, label 3 after the next — the geometry the
@@ -308,6 +310,17 @@ fn the_strip_highlights_the_active_tab_and_names_its_clicks() {
         "the third label after its own join"
     );
     assert_eq!(hits[2].1, Tab::Logs);
+    assert_eq!(
+        hits[3].0.x,
+        lead + "[1] dashboard".width() as u16
+            + 3
+            + "[2] monitor: api".width() as u16
+            + 3
+            + "[3] log".width() as u16
+            + 3,
+        "the fourth label after its own join"
+    );
+    assert_eq!(hits[3].1, Tab::Setting);
 }
 
 /// The clamp law at the render: an offset stranded past the last

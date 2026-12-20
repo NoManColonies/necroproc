@@ -128,7 +128,7 @@ fn footer_line(
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
     // the scarcest cells going to the hint), then the goodbye, the
-    // manual stroke, the theme dialog, the category dialog (the
+    // manual stroke, the category dialog (the
     // checks run before the batch rite's, so the row's scarcest
     // cells go to the permanent legs first; the base row is chrome,
     // the legs are claims).
@@ -136,7 +136,6 @@ fn footer_line(
         ("?", "hint"),
         ("s", "shutdown"),
         ("c", "rescan"),
-        ("t", "theme"),
         ("g", "category"),
     ] {
         let mut with_leg = legs.clone();
@@ -201,15 +200,10 @@ fn dashboard_footer_line(
     // it, its own budget check — the hint leg first (its claim runs
     // FIRST: a constrained row drops every other leg ahead of it,
     // the scarcest cells going to the hint), then the goodbye, the
-    // manual stroke, the theme dialog (the checks run BEFORE the
+    // manual stroke (the checks run BEFORE the
     // batch rite's, so the row's scarcest cells go to the permanent
     // legs first).
-    for (key, verb) in [
-        ("?", "hint"),
-        ("s", "shutdown"),
-        ("c", "rescan"),
-        ("t", "theme"),
-    ] {
+    for (key, verb) in [("?", "hint"), ("s", "shutdown"), ("c", "rescan")] {
         let mut with_leg = legs.clone();
         with_leg.push((key, verb));
         if crate::tui::hint::width(&crate::tui::hint::padded(&with_leg, None)) <= width as usize {
@@ -305,8 +299,15 @@ pub(super) fn draw<B: Backend>(
         // rects refill at the log page's own render; on every other
         // page the registry stays empty and the hover reads cleared.
         state.filter_hits.clear();
+        // THE SETTING PAGE'S ROW TARGETS the same law: the rows'
+        // rects refill at the setting page's own render; on every
+        // other page the registry stays empty.
+        state.setting_row_hits.clear();
         if state.active != crate::tui::driver::Tab::Logs {
             state.filter_hover = None;
+        }
+        if state.active != crate::tui::driver::Tab::Setting {
+            state.setting_row_hover = None;
         }
         // THE SEARCH CARET'S CLAIM beside them: the rule slot's own
         // cell cleared whole each frame (the dashboard's renders
@@ -314,23 +315,20 @@ pub(super) fn draw<B: Backend>(
         // behind).
         dashboard.search_caret = None;
 
-        // THE PREVIEW'S BREATH: while the theme dialog stands, the
-        // WHOLE FRAME wears the CARET row's palette — the page
-        // behind the glass, the glass itself, and the field's
-        // recede (the dim reads the same active palette, so the
-        // candidate's own voices do the dimming) — the active
-        // palette pointed elsewhere for the frame's paint, the
-        // guard restoring the session's own at the closure's end.
-        // The breath never touches the session's choice, so Esc's
-        // rollback is the close itself: the frame after the close
-        // paints in the session's palette because nothing else
-        // ever moved. The binding holds the guard to the closure's
+        // THE PREVIEW'S BREATH: the setting page's theme rows wear
+        // it — while the cursor STANDS on a theme row the WHOLE
+        // FRAME paints in the stepped palette (the retired dialog's
+        // whole-frame machinery, inherited: the strip, the footer,
+        // the page's own body — the candidate's own voices do the
+        // dimming), the guard restoring the session's own at the
+        // closure's end. The breath never touches the session's
+        // choice — the walk-away is the restoration, the save the
+        // only landing. The binding holds the guard to the closure's
         // end — the underscore keeps the name quiet, the scope
         // keeps the breath standing.
-        let _breath = state
-            .modal
-            .as_ref()
-            .and_then(|kind| kind.preview_palette())
+        let _breath = (state.active == Tab::Setting)
+            .then(|| state.setting.preview_palette())
+            .flatten()
             .map(crate::tui::theme::Swap::install);
 
         // THE PAGE'S WASH: the whole frame first painted the splash's
@@ -454,6 +452,7 @@ pub(super) fn draw<B: Backend>(
                 // camera blits the clean slices.
                 let mut scratch = Vec::new();
                 let mut scratch_filter = Vec::new();
+                let mut scratch_rows = Vec::new();
                 let mut outgoing = ratatui::buffer::Buffer::empty(content_area);
                 outgoing.set_style(content_area, Style::new().bg(theme::page()));
                 render_page(
@@ -463,11 +462,15 @@ pub(super) fn draw<B: Backend>(
                     monitor,
                     dashboard,
                     &mut state.logs,
+                    &mut state.setting,
+                    state.theme_mode,
                     state.hint_hover,
                     state.filter_hover,
+                    state.setting_row_hover,
                     state.modal.is_some(),
                     &mut scratch,
                     &mut scratch_filter,
+                    &mut scratch_rows,
                 );
                 let mut incoming = ratatui::buffer::Buffer::empty(content_area);
                 incoming.set_style(content_area, Style::new().bg(theme::page()));
@@ -478,11 +481,15 @@ pub(super) fn draw<B: Backend>(
                     monitor,
                     dashboard,
                     &mut state.logs,
+                    &mut state.setting,
+                    state.theme_mode,
                     state.hint_hover,
                     state.filter_hover,
+                    state.setting_row_hover,
                     state.modal.is_some(),
                     &mut scratch,
                     &mut scratch_filter,
+                    &mut scratch_rows,
                 );
                 // THE CAMERA'S CLEAR: the wash's shade back over the
                 // content band before the slices land (the blits tile
@@ -501,11 +508,15 @@ pub(super) fn draw<B: Backend>(
                 monitor,
                 dashboard,
                 &mut state.logs,
+                &mut state.setting,
+                state.theme_mode,
                 state.hint_hover,
                 state.filter_hover,
+                state.setting_row_hover,
                 state.modal.is_some(),
                 &mut state.hint_hits,
                 &mut state.filter_hits,
+                &mut state.setting_row_hits,
             ),
         }
 
@@ -590,6 +601,21 @@ pub(super) fn draw<B: Backend>(
                         Tab::Logs => {
                             let mut sink = crate::tui::hint::HintSink::new(
                                 crate::tui::hint::HintSurface::LogsFooter,
+                                state.hint_hover,
+                                false,
+                                &mut state.hint_hits,
+                            );
+                            crate::tui::logs::LogPage::footer_line(
+                                monitor.failed_count(),
+                                footer_width,
+                                footer_area.x,
+                                footer_area.y,
+                                &mut sink,
+                            )
+                        }
+                        Tab::Setting => {
+                            let mut sink = crate::tui::hint::HintSink::new(
+                                crate::tui::hint::HintSurface::SettingFooter,
                                 state.hint_hover,
                                 false,
                                 &mut state.hint_hits,
@@ -713,11 +739,15 @@ fn render_page(
     monitor: &mut Monitor,
     dashboard: &mut DashboardDriver,
     logs: &mut crate::tui::logs::LogPage,
+    setting: &mut crate::tui::setting::SettingPage,
+    theme_mode: crate::tui::theme::ModeState,
     hint_hover: Option<(crate::tui::hint::HintSurface, usize)>,
     filter_hover: Option<usize>,
+    row_hover: Option<usize>,
     modal_up: bool,
     hits: &mut Vec<(Rect, crate::tui::hint::HintHit)>,
     filter_hits: &mut Vec<(Rect, usize)>,
+    row_hits: &mut Vec<(Rect, usize)>,
 ) {
     match tab {
         Tab::Monitor => {
@@ -874,6 +904,15 @@ fn render_page(
             hits,
             filter_hits,
         ),
+        // THE SETTING PAGE: the draft's centered block — the fields,
+        // the walked row's seat, the rules and the widget legs, the
+        // whole face living in its own module. The theme rows'
+        // breath stood at the frame's head (the caller's guard).
+        Tab::Setting => {
+            setting.render(
+                buf, area, theme_mode, hint_hover, row_hover, modal_up, hits, row_hits,
+            );
+        }
     }
 }
 

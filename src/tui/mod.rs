@@ -84,6 +84,7 @@ mod pager;
 mod progress;
 mod search;
 mod session;
+mod setting;
 mod setting_watch;
 mod shutdown;
 mod splash;
@@ -508,6 +509,7 @@ pub async fn run(
             strip_note_rx,
             migration,
             &setting_path,
+            explicit_config,
             &mut herdr,
         )
         .await;

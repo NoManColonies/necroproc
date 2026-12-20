@@ -152,11 +152,10 @@ fn the_monitor_verbs_hold_still_on_the_dashboard() {
     assert!(state.modal.is_none(), "no modal ever rose");
 }
 
-/// The GLOBAL keys keep working on the dashboard: `t` opens the
-/// theme selector over either screen, and `R`/`a` pause at their confirms —
-/// whose dispatch keeps the old flows: the batch rite's screen
-/// scoping (loud on the monitor, QUIET on the dashboard) and the
-/// config acknowledge's global control call.
+/// The GLOBAL keys keep working on the dashboard: `R`/`a` pause at
+/// their confirms — whose dispatch keeps the old flows: the batch
+/// rite's screen scoping (loud on the monitor, QUIET on the
+/// dashboard) and the config acknowledge's global control call.
 #[test]
 fn the_global_keys_keep_working_on_the_dashboard() {
     let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
@@ -188,18 +187,6 @@ fn the_global_keys_keep_working_on_the_dashboard() {
 
     state.active = Tab::Dashboard;
 
-    handle_key(
-        key(KeyCode::Char('t')),
-        &mut state,
-        &mut monitor,
-        &mut monitor_driver,
-        &mut dashboard_driver,
-    );
-    assert!(
-        state.modal.as_ref().is_some_and(|kind| kind.is_themes()),
-        "the theme selector floats over the dashboard too"
-    );
-    state.modal = None;
     // THE QUIET LAW, through the confirm: on the dashboard the tree
     // half IS the progress view — the same walk, no dialog. The
     // glass asks; the dispatch answers quietly.

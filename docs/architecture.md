@@ -37,7 +37,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   client's own settings file (`config/setting.rs`): the `[ui]`
   section's fields transplanted whole into their own TOML document
   (`necroproc-setting.toml` — the same field names, the same DTO),
-  the future interactive settings page's write target. The setting
+  the setting page's write target — the page the file's front door
+  (the draft edited in place, the save writing the file whole, the
+  ear taking the rest). The setting
   path rides the config path's own resolution — the `--setting`
   flag forces outright, `NECROPROC_SETTING` names the file beneath
   it, the config's sibling the inference (both files live in the
@@ -276,8 +278,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   leaf, `system` asking the operating system's
   appearance once through the `dark-light` crate, dark the chain's
   fallback; the machine's ask lands beside the snapshot, the
-  session's starting mode — two modes,
-  light and dark, each with its own roster of named palettes —
+  session's starting STATE — two pinned modes,
+  light and dark, each with its own roster of named palettes, and
+  the system state, the mode FOLLOWING the operating system's
+  appearance instead of pinning one (its carried answer adopted at
+  the state's entry; its entries a boot whose source leaf reads
+  `system`, the setting page's radio choice, and the live ear's
+  re-resolve of a hot `theme.default: system`; the strip's corner
+  wears the state's own mark `𝐀` while it stands, a manual flip
+  leaving it to the displayed mode's opposite — the state
+  re-entered only through its three doors) —
   the curated cuts data-homed in `theme/palettes.rs` beside the
   laws, the launch pair the dark seat `dracula` and the family's
   light cut `dracular-light` leading and the Ghostty families
@@ -291,13 +301,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   setting file's live ear re-resolves the whole read on a settled
   edit (the file the one mid-session voice from disk; the mode's
   chain re-run, `system` re-asking the machine) — the session's
-  palette movers are the theme
-  dialog (`t`: the current mode's roster, the page behind the
-  glass previewing the caret's row in the hovered palette — one
-  frame's breath, restored at the drop; Enter keeps one for the
-  session, never the config; Esc unhappens it), the mode flip
+  palette movers are the setting
+  page's theme rows (a stepped palette previewing in the WHOLE
+  FRAME while the cursor stands on the row — one breath per frame,
+  restored at the departure; the stepped value landing only through
+  the save), the mode radios (light, dark and `system` — the
+  choice moving LIVE, session-only, the config never moving), the
+  mode flip
   (the strip's corner glyph — the sun while light, the moon while
-  dark — its click and the `0` key the same toggle; the other
+  dark, the state's own mark while following — its click and the
+  `0` key the same toggle; the other
   mode's theme re-resolves from the boot snapshot or its default,
   the session's own picks remembered per mode), and the file's
   stroke (the snapshot swapped whole, the session's picks cleared —
@@ -427,6 +440,24 @@ util · entity → error → config + schema + wire → supervisor → server �
   record stays whole; TRACE riding Debug's box), the monitor's rule
   grammar carrying the title and the
   widget's own hints, the plain chrome footer,
+  `setting.rs` the setting page — the world's fourth landing screen
+  (`Tab::Setting`, the strip's `[4] setting`, `4`/`H`/`L` riding the
+  same ring): the client's settings file on a face — the DRAFT
+  (born from the file's values when the file exists, else the
+  resolved winners; re-born at every arrival) editing the glyph
+  face, the ring capacity (its own edit seat — digits and
+  backspace, the close validated, a bad value keeping the
+  last-good and speaking the footer note), the light and dark
+  palettes, and the intro switch, the whole block centered both
+  axes (the tree body's own law), the walked row's caret in the
+  gutter; the mode radios beside the draft (light, dark, `system` —
+  the choice moving LIVE, session-only); the theme rows breathing
+  the stepped palette whole-frame while the cursor stands on the
+  row; `enter` ALWAYS the save (the confirm glass carrying the
+  draft's whole document, the write the page's only landing, the
+  ear taking the rest), `r` the reset (the built-in defaults, the
+  file and the session untouched); the retired theme dialog's
+  successor — `t` maps nothing, the page speaks both families,
   `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
@@ -636,6 +667,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   where the diary's laws moved, the severity filter's strip and its
   view-only gate, the top rule naming the capacity, the
   bottom rule carrying the widget's hints and the scroll word),
+  `setting.rs` the setting page (the draft's render site — the
+  centered block, the walked row's seat, the theme rows' breath,
+  the mode radios reading the session's state),
   `modal/` the modal kinds (`glass.rs`
   the chooser glasses' shared geometry (the content-fit size and the
   keys' hint;
