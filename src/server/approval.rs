@@ -10,10 +10,14 @@ use tokio::sync::watch;
 use super::ApiState;
 use super::Failure;
 use crate::config::ResolvedConfig;
+use crate::config::ResolvedProcess;
+use crate::entity::DegradedReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::supervisor::RaiseReason;
+use crate::supervisor::spawn::before_init_speaks;
 use crate::wire::ApiError;
 
 #[derive(Default)]
@@ -66,7 +70,78 @@ impl Plan {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Scope<'a> {
+    Pin(&'a [(ProcessName, PresetName)]),
+    Restart,
+    Revive,
+    Apply(&'a ResolvedConfig, &'a [ProcessName]),
+    Overwrite,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Intent {
+    Root,
+    Acquire,
+    Retry,
+}
+
+fn incoming<'a>(
+    node: &'a ResolvedProcess,
+    active: &ProcessInstruction,
+    pinned: bool,
+) -> &'a ProcessInstruction {
+    node.presets.get(&active.preset).unwrap_or_else(|| {
+        let fallback = if pinned {
+            &node.default_pin_preset
+        } else {
+            &node.default_dep_preset
+        };
+        &node.presets[fallback]
+    })
+}
+
+fn consumes(body: &ProcessInstruction, reason: RaiseReason, init: bool) -> bool {
+    !body.secrets.is_empty()
+        || body.pre_spawn.iter().any(|h| !h.secrets.is_empty())
+        || body.on_healthy.iter().any(|h| !h.secrets.is_empty())
+        || (init && body.before_init.iter().any(|h| !h.secrets.is_empty()))
+        || (!matches!(reason, RaiseReason::Spawn | RaiseReason::Respawn)
+            && body.on_restart.iter().any(|h| !h.secrets.is_empty()))
+}
+
 impl ApiState {
+    // An edge-only apply keeps the parent alive but may launch a new
+    // dependency. Include the parent for validation, not as a restart.
+    pub(super) fn apply_scope(
+        &self,
+        fresh: &ResolvedConfig,
+        restarts: &[ProcessName],
+    ) -> Vec<ProcessName> {
+        if !self.guarded() {
+            return restarts.to_vec();
+        }
+        fresh
+            .processes
+            .iter()
+            .filter_map(|(name, node)| {
+                if restarts.contains(name) {
+                    return Some(name.clone());
+                }
+                let meta = self.grimoire.metadata(name)?;
+                if matches!(
+                    *meta.state.borrow(),
+                    State::Idle | State::Banished | State::Dying
+                ) {
+                    return None;
+                }
+                let active = meta.selection.borrow().clone()?;
+                let next = incoming(node, &active, self.grimoire.is_pinned(name));
+                (active.depends_on != next.depends_on).then(|| name.clone())
+            })
+            .collect()
+    }
+
     pub(super) fn commit(
         &self,
         plan: &Plan,
@@ -91,12 +166,134 @@ impl ApiState {
         cfg!(target_os = "macos")
     }
 
+    fn inspect(
+        &self,
+        plan: &mut Plan,
+        names: &[ProcessName],
+        scope: Scope<'_>,
+    ) -> Result<bool, Failure> {
+        let mut prompt = matches!(scope, Scope::Overwrite);
+        // retry_closure also names failed descendants for the wire. Only
+        // the root is commanded; the retry walk decides which deps run.
+        let roots = if matches!(scope, Scope::Restart) {
+            &names[..1]
+        } else {
+            names
+        };
+        let mut pending: Vec<_> = roots.iter().cloned().map(|n| (n, Intent::Root)).collect();
+        let mut seen = BTreeSet::new();
+        while let Some((name, intent)) = pending.pop() {
+            if !seen.insert((name.clone(), intent)) {
+                continue;
+            }
+            let proposed = match scope {
+                Scope::Apply(fresh, _) => Some(fresh.processes.get(&name).ok_or_else(stale)?),
+                _ => None,
+            };
+            let Some(meta) = self.grimoire.metadata(&name) else {
+                // A new dependency exists only in the pending catalog.
+                let node = proposed.ok_or_else(stale)?;
+                let body = &node.presets[&node.default_dep_preset];
+                prompt |= consumes(body, RaiseReason::Spawn, true);
+                pending.extend(
+                    body.depends_on
+                        .iter()
+                        .cloned()
+                        .map(|n| (n, Intent::Acquire)),
+                );
+                continue;
+            };
+            let selection = meta.selection.subscribe();
+            let state = meta.state.subscribe();
+            let prior = state.borrow().clone();
+            let active = selection.borrow().clone();
+            let pin = self.grimoire.armed_preset(&name);
+            plan.targets.push(Target {
+                pin: pin.clone(),
+                name: name.clone(),
+                attempt: meta.attempts.load(Ordering::Relaxed),
+                state,
+                selection,
+            });
+            let resting = matches!(prior, State::Idle | State::Banished | State::Dying);
+            let (body, reason) = if intent != Intent::Root && resting {
+                let body = active
+                    .filter(|_| !matches!(prior, State::Dying))
+                    .unwrap_or_else(|| match proposed {
+                        Some(node) => node.presets[&node.default_dep_preset].clone(),
+                        None => meta.default_dep(),
+                    });
+                (body, RaiseReason::Spawn)
+            } else if intent == Intent::Retry
+                && matches!(prior, State::Crashed(_) | State::DepsFailed)
+            {
+                (
+                    meta.fresh_instruction(active.as_ref().ok_or_else(stale)?),
+                    RaiseReason::DepsRetry,
+                )
+            } else if intent != Intent::Root {
+                // A live dep is a stability guard, not another launch.
+                continue;
+            } else if let Scope::Pin(armed) = scope {
+                let (_, preset) = armed.iter().find(|(n, _)| n == &name).ok_or_else(stale)?;
+                if pin.as_ref() == Some(preset) {
+                    continue;
+                }
+                let body = meta.preset(preset).ok_or_else(stale)?;
+                if resting {
+                    (body, RaiseReason::Spawn)
+                } else if active.as_ref().is_some_and(|a| a.preset != *preset) {
+                    (body, RaiseReason::PresetSwap)
+                } else {
+                    continue;
+                }
+            } else if let Scope::Apply(_, restarts) = scope {
+                let body = incoming(
+                    proposed.ok_or_else(stale)?,
+                    active.as_ref().ok_or_else(stale)?,
+                    pin.is_some(),
+                );
+                if !restarts.contains(&name) {
+                    pending.extend(
+                        body.depends_on
+                            .iter()
+                            .cloned()
+                            .map(|n| (n, Intent::Acquire)),
+                    );
+                    continue;
+                }
+                (body.clone(), RaiseReason::ConfigApply)
+            } else {
+                let Some(active) = active else { continue };
+                let reason = match prior {
+                    State::DepsFailed | State::Degraded(DegradedReason::Dependency) => {
+                        RaiseReason::DepsRetry
+                    }
+                    State::Crashed(_) => RaiseReason::Revive,
+                    State::Alive | State::Degraded(_) => RaiseReason::ManualRestart,
+                    _ => continue,
+                };
+                (meta.fresh_instruction(&active), reason)
+            };
+            let init =
+                before_init_speaks(reason, &body.before_init, &meta.birth_before_init.lock());
+            prompt |= consumes(&body, reason, init);
+            let next = if reason == RaiseReason::DepsRetry {
+                Intent::Retry
+            } else {
+                Intent::Acquire
+            };
+            pending.extend(body.depends_on.into_iter().map(|n| (n, next)));
+        }
+        Ok(prompt)
+    }
+
     pub(super) async fn approve(
         &self,
         current: Arc<ResolvedConfig>,
         action: &str,
         names: &[ProcessName],
-        presets: &[(ProcessName, PresetName)],
+        scope: Scope<'_>,
     ) -> Result<Plan, Failure> {
         let mut plan = Plan {
             current,
@@ -105,29 +302,14 @@ impl ApiState {
         if !self.guarded() || names.is_empty() {
             return Ok(plan);
         }
-        let mut pending = names.to_vec();
-        let mut seen = BTreeSet::new();
-        while let Some(name) = pending.pop() {
-            if !seen.insert(name.clone()) {
-                continue;
-            }
-            let meta = self.grimoire.metadata(&name).ok_or_else(stale)?;
-            let selection = meta.selection.subscribe();
-            let body = presets
-                .iter()
-                .find(|(n, _)| n == &name)
-                .and_then(|(_, preset)| meta.preset(preset))
-                .or_else(|| selection.borrow().clone())
-                .unwrap_or_else(|| meta.default_dep());
-            pending.extend(body.depends_on);
-            plan.targets.push(Target {
-                pin: self.grimoire.armed_preset(&name),
-                name,
-                attempt: meta.attempts.load(Ordering::Relaxed),
-                state: meta.state.subscribe(),
-                selection,
-            });
+        if !self.inspect(&mut plan, names, scope)? {
+            plan.check(self)?;
+            return Ok(plan);
         }
+        let presets = match scope {
+            Scope::Pin(armed) => armed,
+            _ => &[],
+        };
         let labels = names
             .iter()
             .map(|n| match presets.iter().find(|(target, _)| target == n) {

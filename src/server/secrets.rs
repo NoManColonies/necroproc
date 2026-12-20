@@ -64,7 +64,7 @@ pub(super) async fn approve(
             current,
             &format!("Replace secret {name} and restart"),
             &targets,
-            &[],
+            super::approval::Scope::Overwrite,
         )
         .await?;
     let _guard = api.commit(&plan)?;

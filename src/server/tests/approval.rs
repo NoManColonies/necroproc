@@ -3,6 +3,7 @@ use crate::entity::ProcessHandle;
 use crate::server::ApiState;
 use crate::server::Repose;
 use crate::server::approval::Gate;
+use crate::server::approval::Scope;
 
 const CONFIG: &str = r#"
 processes:
@@ -15,6 +16,9 @@ processes:
     secrets: [{name: token, env: TOKEN}]
   - name: idle
     cmd: /bin/true
+  - name: locked
+    cmd: /bin/true
+    secrets: [{name: other, env: OTHER}]
 "#;
 
 struct Fixture {
@@ -31,6 +35,13 @@ impl Drop for Fixture {
 
 impl Fixture {
     async fn serve(prompt: impl Fn(String, &Grimoire) -> bool + Send + Sync + 'static) -> Self {
+        Self::configured(CONFIG, prompt).await
+    }
+
+    async fn configured(
+        config: &str,
+        prompt: impl Fn(String, &Grimoire) -> bool + Send + Sync + 'static,
+    ) -> Self {
         static SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "approval-{}-{}",
@@ -40,7 +51,7 @@ impl Fixture {
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("daemon.sock");
         let path = dir.join("config.yaml");
-        std::fs::write(&path, CONFIG).unwrap();
+        std::fs::write(&path, config).unwrap();
         let loaded = crate::config::load(&path).unwrap();
         let resolved = crate::config::normalize(loaded, &dir).unwrap();
         let server = crate::config::resolve_server(None, &dir, &dir, (None, None)).unwrap();
@@ -113,7 +124,7 @@ async fn socket_denial_precedes_hooks_pins_and_the_entire_apply() {
     f.request("/config/apply", "", "403").await;
     assert!(Arc::ptr_eq(&pending, &config.pending_config().unwrap()));
     assert!(Arc::ptr_eq(&applied, &config.current()));
-    f.request("/pin", r#"{"names":["idle","web","idle"]}"#, "403")
+    f.request("/pin", r#"{"names":["idle","locked","idle"]}"#, "403")
         .await;
     f.request(
         "/processes/api/restart?origin=watches",
@@ -242,4 +253,163 @@ async fn sync_only_apply_and_internal_file_restart_skip_the_prompt() {
         .restart_for_file(&ProcessName::new("api"))
         .unwrap();
     assert_eq!(*f.handles[0].state.borrow(), State::Restarting);
+}
+
+#[tokio::test]
+async fn apply_uses_the_proposed_secrets_and_new_dependencies() {
+    let plain = CONFIG.replace("    secrets: [{name: token, env: TOKEN}]\n", "");
+    let new_dep = plain.replacen("cmd: /bin/true", "cmd: /bin/echo\n    depends_on: [new]", 1)
+        + "  - name: new\n    cmd: /bin/true\n    secrets: [{name: key, env: KEY}]\n";
+    let edges_only = new_dep.replace("/bin/echo", "/bin/true");
+    for (from, to, status) in [
+        (CONFIG, plain.as_str(), "200"),
+        (plain.as_str(), CONFIG, "403"),
+        (plain.as_str(), new_dep.as_str(), "403"),
+        (plain.as_str(), edges_only.as_str(), "403"),
+    ] {
+        let f = Fixture::configured(from, |_, _| false).await;
+        let config = &f.api.config;
+        std::fs::write(config.path(), to).unwrap();
+        config.observe();
+        f.request("/config/apply", "", status).await;
+        assert_eq!(config.pending_config().is_some(), status == "403");
+    }
+}
+
+#[tokio::test]
+async fn apply_checks_before_init_against_birth_and_restart_uses_synced_hooks() {
+    let plain = CONFIG.replace("    secrets: [{name: token, env: TOKEN}]\n", "");
+    let hook = "[{cmd: /bin/true, secrets: [{name: key, env: KEY}]}]";
+    let init = plain.replace(
+        "on_restart: [{cmd: /bin/false}]",
+        &format!("before_init: {hook}"),
+    );
+    for (from, status) in [(plain.as_str(), "403"), (init.as_str(), "200")] {
+        let f = Fixture::configured(from, |_, _| false).await;
+        let meta = f.api.grimoire.metadata(&ProcessName::new("api")).unwrap();
+        *meta.birth_before_init.lock() = meta.default_pin().before_init;
+        let config = &f.api.config;
+        std::fs::write(config.path(), init.replacen("/bin/true", "/bin/echo", 1)).unwrap();
+        config.observe();
+        f.request("/config/apply", "", status).await;
+    }
+    let f = Fixture::configured(&plain, |_, _| false).await;
+    let config = &f.api.config;
+    std::fs::write(config.path(), init.replace("before_init:", "on_restart:")).unwrap();
+    config.observe();
+    f.request("/config/apply", "", "200").await;
+    f.request("/processes/api/restart", "", "403").await;
+}
+
+#[tokio::test]
+async fn hooks_count_only_on_their_execution_paths() {
+    for (phase, pin, restart) in [
+        ("before_init", true, false),
+        ("pre_spawn", true, true),
+        ("on_healthy", true, true),
+        ("on_restart", false, true),
+    ] {
+        let hook = format!("{phase}: [{{cmd: /bin/true, secrets: [{{name: k, env: K}}]}}]");
+        let config = CONFIG
+            .replace("secrets: [{name: token, env: TOKEN}]", &hook)
+            .replace("    on_restart: [{cmd: /bin/false}]\n", "")
+            .replace("secrets: [{name: other, env: OTHER}]", &hook);
+        let f = Fixture::configured(&config, |_, _| false).await;
+        f.request(
+            "/pin",
+            r#"{"names":["locked"]}"#,
+            if pin { "403" } else { "200" },
+        )
+        .await;
+        f.request(
+            "/processes/api/restart",
+            "",
+            if restart { "403" } else { "200" },
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn pin_checks_only_the_destination_preset() {
+    let config = format!(
+        "{CONFIG}  - name: choice
+    presets:
+      - name: plain
+        cmd: /bin/true
+      - name: private
+        cmd: /bin/true
+        secrets: [{{name: k, env: K}}]
+"
+    );
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let seen = calls.clone();
+    let f = Fixture::configured(&config, move |reason, _| {
+        seen.lock().push(reason);
+        false
+    })
+    .await;
+    let name = ProcessName::new("choice");
+    let meta = f.api.grimoire.metadata(&name).unwrap();
+    meta.selection.send_replace(Some(meta.default_pin()));
+    meta.state.send_replace(State::Alive);
+    f.request("/pin", r#"{"names":["choice"],"preset":"private"}"#, "403")
+        .await;
+    assert_eq!(calls.lock().len(), 1);
+    meta.selection.send_replace(Some(
+        meta.preset(&crate::entity::PresetName::new("private"))
+            .unwrap(),
+    ));
+    let armed = [(name.clone(), crate::entity::PresetName::new("plain"))];
+    f.api
+        .approve(f.api.config.current(), "Pin", &[name], Scope::Pin(&armed))
+        .await
+        .unwrap();
+    assert_eq!(calls.lock().len(), 1);
+}
+
+#[tokio::test]
+async fn observed_dependencies_are_silent_but_still_guard_the_plan() {
+    let config = CONFIG.replacen(
+        "secrets: [{name: token, env: TOKEN}]",
+        "depends_on: [web]",
+        1,
+    );
+    let f = Fixture::configured(&config, |_, _| false).await;
+    let names = [ProcessName::new("api")];
+    let plan = f
+        .api
+        .approve(f.api.config.current(), "Restart", &names, Scope::Restart)
+        .await
+        .unwrap();
+    f.handles[1].state.send_replace(State::Banished);
+    assert!(f.api.commit(&plan).is_err());
+    f.request("/processes/api/restart", "", "403").await;
+    assert_eq!(*f.handles[0].state.borrow(), State::Alive);
+}
+
+#[tokio::test]
+async fn plain_batch_is_silent_and_a_selection_change_invalidates_it() {
+    let config = CONFIG.replace("secrets: [{name: token, env: TOKEN}]", "secrets: []");
+    let f = Fixture::configured(&config, |_, _| panic!("secret-free batch")).await;
+    for h in &f.handles {
+        h.state.send_replace(State::DepsFailed);
+    }
+    let names = f.api.grimoire.revive_candidates();
+    let plan = f
+        .api
+        .approve(f.api.config.current(), "Revive", &names, Scope::Revive)
+        .await
+        .unwrap();
+    let meta = f.api.grimoire.metadata(&names[0]).unwrap();
+    let private = f
+        .api
+        .grimoire
+        .metadata(&ProcessName::new("locked"))
+        .unwrap()
+        .default_pin();
+    meta.selection.send_replace(Some(private));
+    assert!(f.api.commit(&plan).is_err());
+    meta.selection.send_replace(Some(meta.default_pin()));
+    f.request("/processes/revive", "", "200").await;
 }

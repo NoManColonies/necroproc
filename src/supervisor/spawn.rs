@@ -445,7 +445,7 @@ fn raise_inner(
 /// init); every other voice — a manual restart, a revive, a
 /// deps-retry, a file-change — NEVER speaks it, whatever the arrays
 /// say.
-fn before_init_speaks(
+pub(crate) fn before_init_speaks(
     reason: RaiseReason,
     incoming: &[crate::entity::LifecycleHook],
     birth: &[crate::entity::LifecycleHook],

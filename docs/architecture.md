@@ -226,8 +226,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   the CURRENT config plus the grimoire's states, the route its thin
   JSON face.
   On macOS the daemon uses a fresh LocalAuthentication context with
-  `deviceOwnerAuthentication` for each pin, preset swap, manual restart,
-  batch revive, restart-producing apply, or secret restart batch. Touch
+  `deviceOwnerAuthentication` once per pin, preset swap, manual restart,
+  batch revive or configuration apply that can consume secrets.
+  It checks references in the incoming instructions and eligible hooks
+  (including conditional `on_healthy`) without opening the vault.
+  Dependencies that may start count; live dependencies merely observed
+  do not. A mixed batch gets one prompt before any target changes.
+  Secret-free plans still undergo the same validation. Touch
   ID and password entry stay with macOS. The daemon snapshots the
   targets and their selections, releases supervisor locks, asks the
   owner, then checks the plan again before any hook or process change.

@@ -441,7 +441,12 @@ pub(super) async fn pin(
     };
     let roots = armed.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
     let guard = match api
-        .approve(current, "Pin processes", &roots, &armed)
+        .approve(
+            current,
+            "Pin processes",
+            &roots,
+            super::approval::Scope::Pin(&armed),
+        )
         .await
         .and_then(|plan| api.commit(&plan))
     {
@@ -595,7 +600,12 @@ pub(super) async fn restart(
     let current = api.config.current();
     let cast = grimoire.retry_closure(&name);
     let _guard = match api
-        .approve(current, "Restart processes", &cast, &[])
+        .approve(
+            current,
+            "Restart processes",
+            &cast,
+            super::approval::Scope::Restart,
+        )
         .await
         .and_then(|plan| api.commit(&plan))
     {
@@ -682,7 +692,12 @@ pub(super) async fn revive(
         return Failure::from(crate::error::forest::NothingCrashedSnafu.build()).into_response();
     }
     let _guard = match api
-        .approve(current, "Revive processes", &candidates, &[])
+        .approve(
+            current,
+            "Revive processes",
+            &candidates,
+            super::approval::Scope::Revive,
+        )
         .await
         .and_then(|plan| api.commit(&plan))
     {

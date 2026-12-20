@@ -17,7 +17,10 @@ not a semver guarantee — the version is its unit.
 ## macOS owner approval
 
 The daemon asks the device owner before a pin or preset swap, a manual
-restart, a batch revive, or an apply that restarts processes. The same
+restart, a batch revive, or a config apply **only if** the
+plan can consume secrets. It checks the destination preset, proposed
+configuration, dependencies that may start and hooks that can run.
+Inactive presets and dependencies merely observed do not count. The same
 rule covers plain and streamed socket requests. The native dialog
 precedes the HTTP success response and covers the named batch. A new
 command asks again. Cancellation, refusal, or unavailable UI returns
@@ -25,9 +28,10 @@ Forbidden; a changed plan returns Conflict. Neither starts hooks, changes
 pins, retires a child, or consumes the pending configuration.
 
 Boot, internal watchdog recovery, settled `watches` and `env_files`
-events, and applies without restarts skip the dialog. A request cannot
-claim an internal origin. A watched configuration edit still requires
-approval when its apply restarts a process.
+events, and sync-only applies skip the dialog. A dependency edit can
+start a secret consumer without restarting its parent. A request cannot
+claim an internal origin. A watched configuration edit follows the
+same apply rule. Silent plans are revalidated too.
 
 For a secret overwrite with restarts, `POST /secrets/{name}/approve`
 takes the sorted, deduplicated list of active readers. The daemon checks

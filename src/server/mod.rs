@@ -389,6 +389,7 @@ impl IntoResponse for ApiError {
 /// supervisor action maps to ([`ForestError::status`]). Kept separate from
 /// `ApiError`'s own `IntoResponse` so the read surface's 404 convention
 /// stays undisturbed.
+#[derive(Debug)]
 pub(super) struct Failure(ApiError, StatusCode);
 
 impl From<ForestError> for Failure {

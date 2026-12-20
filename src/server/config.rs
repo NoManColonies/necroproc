@@ -92,13 +92,19 @@ pub(super) async fn config_apply(
         return Err(Failure(ApiError::new(why), StatusCode::CONFLICT));
     };
     let targets = grimoire.apply_targets(&fresh);
+    let affected = api.apply_scope(&fresh, &targets);
     let plan = api
-        .approve(current, "Apply configuration and restart", &targets, &[])
+        .approve(
+            current,
+            "Apply configuration",
+            &affected,
+            super::approval::Scope::Apply(&fresh, &targets),
+        )
         .await?;
     let _guard = if api.guarded() {
         // An edit during the dialog can still be inside the watcher's
         // debounce window. Reconcile it before claiming the pending slot.
-        if !targets.is_empty()
+        if !affected.is_empty()
             && let Some(change) = config.reconcile()
         {
             config_watch::announce_landed(&grimoire.events, &change);
@@ -110,7 +116,9 @@ pub(super) async fn config_apply(
             .try_write()
             .map_err(|_| super::approval::stale())?;
         plan.check(&api)?;
-        if grimoire.apply_targets(&fresh) != targets {
+        if grimoire.apply_targets(&fresh) != targets
+            || api.apply_scope(&fresh, &targets) != affected
+        {
             return Err(super::approval::stale());
         }
         Some(guard)
