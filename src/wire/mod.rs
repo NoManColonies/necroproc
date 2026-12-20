@@ -155,6 +155,27 @@ pub struct SecretReferencesResponse {
     pub references: Vec<SecretReference>,
 }
 
+impl SecretReference {
+    pub(crate) fn rides_restart(&self) -> bool {
+        !matches!(
+            self.state,
+            State::Idle | State::Banished | State::Crashed(_) | State::DepsFailed
+        )
+    }
+}
+
+impl SecretReferencesResponse {
+    pub(crate) fn live_names(&self) -> Vec<ProcessName> {
+        self.references
+            .iter()
+            .filter(|row| row.rides_restart())
+            .map(|row| row.process.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    }
+}
+
 /// An API error: non-2xx status + this body. `rpc` decodes it;
 /// the server's `IntoResponse` renders it.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]

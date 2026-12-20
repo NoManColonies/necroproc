@@ -168,6 +168,12 @@ sysinfo = { version = "0.39", default-features = false, features = ["system"] }
 # secret's name as the account — the module the crate's own README
 # points command-line tools at.
 apple-native-keyring-store = { version = "1.0.3", default-features = false, features = ["keychain"] }
+# LocalAuthentication owns the device-owner dialog. Foundation supplies
+# its reason and error types; objc2 and block2 bridge the reply callback.
+objc2-local-authentication = { version = "0.3.2", default-features = false, features = ["std", "LAContext", "block2"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2 = "0.6.5"
+block2 = "0.6.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # The freedesktop Secret Service — the rig's keychain (dbus +

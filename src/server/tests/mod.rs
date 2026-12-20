@@ -31,6 +31,7 @@ use crate::wire::ProcessesSnapshot;
 use crate::wire::ScreenGeometry;
 use crate::wire::sse;
 
+mod approval;
 mod lifecycle;
 mod operations;
 mod resize;

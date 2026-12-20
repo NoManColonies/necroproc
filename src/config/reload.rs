@@ -336,7 +336,27 @@ impl ConfigLedger {
     /// nothing pending, or a pending ERROR (nothing appliable — the
     /// server refuses 409 and the error pending stays for the discard).
     pub fn take_appliable(&self) -> Option<Appliable> {
+        self.take_matching(None)
+    }
+
+    pub(crate) fn pending_config(&self) -> Option<Arc<ResolvedConfig>> {
+        match &self.inner.lock().pending.as_ref()?.kind {
+            PendingKind::New { resolved, .. } => Some(resolved.clone()),
+            PendingKind::Error { .. } => None,
+        }
+    }
+
+    pub(crate) fn take_matching(
+        &self,
+        expected: Option<&Arc<ResolvedConfig>>,
+    ) -> Option<Appliable> {
         let mut inner = self.inner.lock();
+        if let Some(expected) = expected
+            && !matches!(inner.pending.as_ref().map(|p| &p.kind),
+                Some(PendingKind::New { resolved, .. }) if Arc::ptr_eq(expected, resolved))
+        {
+            return None;
+        }
         match inner.pending.take() {
             Some(Pending {
                 digest,

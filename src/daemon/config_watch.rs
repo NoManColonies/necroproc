@@ -317,7 +317,7 @@ pub(crate) fn announce(ledger: &ConfigLedger, events: &broadcast::Sender<Lifecyc
 /// lifecycle hub (the watcher's info line and the event share one
 /// truth). The event path and the reconcile beat both land through
 /// here.
-fn announce_landed(
+pub(crate) fn announce_landed(
     events: &broadcast::Sender<LifecycleEvent>,
     announcement: &crate::config::reload::Announcement,
 ) {

@@ -225,6 +225,23 @@ util · entity → error → config + schema + wire → supervisor → server �
   the server's handlers is the describe law again: a pure walk over
   the CURRENT config plus the grimoire's states, the route its thin
   JSON face.
+  On macOS the daemon uses a fresh LocalAuthentication context with
+  `deviceOwnerAuthentication` for each pin, preset swap, manual restart,
+  batch revive, restart-producing apply, or secret restart batch. Touch
+  ID and password entry stay with macOS. The daemon snapshots the
+  targets and their selections, releases supervisor locks, asks the
+  owner, then checks the plan again before any hook or process change.
+  Refusal, unavailable UI, and stale approval stop the operation.
+  Boot, watchdog recovery, sync-only applies and the daemon's own
+  `watches` or `env_files` events skip authentication. File restarts
+  still run `on_restart`.
+
+  The CLI asks locally before overwriting a secret without restarts.
+  With restarts the daemon approves the overwrite and its reader batch
+  together, before the CLI stores the value. A short-lived, single-use
+  ticket ties the subsequent restart to that plan. This policy governs
+  necroproc operations; login Keychain access controls still govern
+  other readers.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the

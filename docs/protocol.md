@@ -14,6 +14,31 @@ the other resolves every `$ref`. A wire change that skips the schema
 regen fails the suite. The promise is a contract stated at the release,
 not a semver guarantee — the version is its unit.
 
+## macOS owner approval
+
+The daemon asks the device owner before a pin or preset swap, a manual
+restart, a batch revive, or an apply that restarts processes. The same
+rule covers plain and streamed socket requests. The native dialog
+precedes the HTTP success response and covers the named batch. A new
+command asks again. Cancellation, refusal, or unavailable UI returns
+Forbidden; a changed plan returns Conflict. Neither starts hooks, changes
+pins, retires a child, or consumes the pending configuration.
+
+Boot, internal watchdog recovery, settled `watches` and `env_files`
+events, and applies without restarts skip the dialog. A request cannot
+claim an internal origin. A watched configuration edit still requires
+approval when its apply restarts a process.
+
+For a secret overwrite with restarts, `POST /secrets/{name}/approve`
+takes the sorted, deduplicated list of active readers. The daemon checks
+the list against its own references and asks for approval before the CLI
+writes to Keychain. The response is an opaque, short-lived byte array.
+The CLI sends that array as the body of `POST /secrets/{name}/restart`
+after the write. The daemon consumes it, rechecks the plan, and streams
+progress with a `revive` batch receipt. An expired, reused, or mismatched
+approval fails. A failure after the write leaves the new value stored.
+The value never crosses the socket.
+
 ## Transport
 
 HTTP/1.1 over a Unix domain socket: default `~/.necroproc/daemon.sock`,

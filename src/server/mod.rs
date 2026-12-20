@@ -15,6 +15,7 @@
 //!   channel and this stream outlive any attempt; the screen itself is
 //!   never reset (spawn separators mark boundaries instead).
 
+mod approval;
 mod config;
 mod lifecycle;
 mod resize;
@@ -113,6 +114,7 @@ pub type GoingDown = watch::Receiver<bool>;
 /// justify the feature.)
 #[derive(Clone)]
 pub struct ApiState {
+    approval: Arc<approval::Gate>,
     grimoire: Shared,
     config: ConfigShared,
     operations: OperationsShared,
@@ -137,6 +139,7 @@ impl ApiState {
         repose: Repose,
     ) -> Self {
         Self {
+            approval: Arc::default(),
             grimoire,
             config,
             operations,
@@ -194,7 +197,13 @@ impl axum::extract::FromRef<ApiState> for ResizeSeat {
 /// pin / unpin / restart and the daemon's own goodbye,
 /// `POST /shutdown`.
 pub fn router(state: ApiState) -> Router {
-    Router::new()
+    let mut router = Router::new();
+    if state.guarded() {
+        router = router
+            .route("/secrets/{name}/approve", post(secrets::approve))
+            .route("/secrets/{name}/restart", post(secrets::restart));
+    }
+    router
         .route("/health", get(health))
         .route("/categories", get(categories))
         .route("/describe", get(describe))

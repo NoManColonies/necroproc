@@ -200,7 +200,13 @@ impl Client {
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header(reqwest::header::ACCEPT, "text/event-stream")
             .body(payload);
-        let response = self.send(route, request, PROBE_TIMEOUT).await?;
+        // macOS can ask the owner before sending the HTTP head.
+        let limit = if cfg!(target_os = "macos") {
+            CALL_TIMEOUT
+        } else {
+            PROBE_TIMEOUT
+        };
+        let response = self.send(route, request, limit).await?;
         let status = response.status();
         if !status.is_success() {
             let body = response.bytes().await.context(RequestSnafu {

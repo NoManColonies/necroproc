@@ -386,6 +386,11 @@ plus the split key:
     default no), a pipe prints the list and skips; nothing listening
     or an old daemon leaves the dim note and the update standing — the
     fresh read at the raise is what turns the rotation).
+    On macOS an overwrite requires device owner approval before the
+    write. When the user chooses restarts the daemon approves the
+    batch and overwrite together; `--force` and `--restart` do not
+    bypass the native dialog. An incompatible restart endpoint
+    refuses the batch before the write.
   - WITH explicit presets: the daemon env loads -> the SERVER LAYER
     folds (the same rung) -> the chain OPENS -> the process
     `env_files` expand and load IN ORDER (122, rule 4 fallen: the

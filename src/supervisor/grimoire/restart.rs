@@ -198,11 +198,16 @@ impl Grimoire {
         self: &Arc<Self>,
         pre_seat: Option<&Emitter>,
     ) -> Result<BatchClaims, ForestError> {
-        // The catalog is boot-frozen, so the sweep reads a stable map;
-        // the STATES are the only moving part and only the claim moves
-        // one — atomically, per process, last thing before the kick.
         let mut names: Vec<ProcessName> = self.metadata.read().keys().cloned().collect();
         names.sort();
+        self.revive_named(names, pre_seat)
+    }
+
+    pub(crate) fn revive_named(
+        self: &Arc<Self>,
+        names: Vec<ProcessName>,
+        pre_seat: Option<&Emitter>,
+    ) -> Result<BatchClaims, ForestError> {
         let mut claims = BatchClaims::default();
         for name in names {
             // A corpse or a hold always carries its handle, selection,
@@ -303,6 +308,27 @@ impl Grimoire {
     /// itself is only ever touched in the brief synchronous stretches —
     /// never across an `.await`.
     pub fn apply_diff(self: &Arc<Self>, fresh: &ResolvedConfig, gate: Duration) -> ConfigDiff {
+        let restarts = self.apply_targets(fresh);
+        self.apply_planned(fresh, gate, &restarts)
+    }
+
+    pub(crate) fn apply_targets(&self, fresh: &ResolvedConfig) -> Vec<ProcessName> {
+        fresh
+            .processes
+            .iter()
+            .filter_map(|(name, node)| {
+                let meta = self.metadata(name)?;
+                restarts_by_diff(&meta, &node.presets).then(|| name.clone())
+            })
+            .collect()
+    }
+
+    pub(crate) fn apply_planned(
+        self: &Arc<Self>,
+        fresh: &ResolvedConfig,
+        gate: Duration,
+        restarts: &[ProcessName],
+    ) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
         let mut marks = crate::config::cyclic_marks(&fresh.processes);
 
@@ -329,7 +355,7 @@ impl Grimoire {
                     // pending and waits in its gate for the dep's real
                     // verdict, never an attempt a sibling walk was
                     // about to replace.
-                    if restarts_by_diff(meta, &node.presets) {
+                    if restarts.contains(name) && restarts_by_diff(meta, &node.presets) {
                         diff.restarted.push(name.clone());
                         self.land_apply_restart(name, meta, &node.presets);
                     } else {

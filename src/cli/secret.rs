@@ -36,7 +36,6 @@ use super::wrong_receipt;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::style::Styles;
 use crate::entity::ProcessName;
-use crate::entity::State;
 use crate::error::cli::Error;
 use crate::error::cli::VerdictSnafu;
 use crate::error::client::ClientError;
@@ -64,7 +63,11 @@ pub async fn create(
 ) -> Result<(), Error> {
     check_name(&name)?;
     secret::install_store()?;
-    let existed = matches!(secret::present(&name), Ok(()));
+    let existed = match secret::present(&name) {
+        Ok(()) => true,
+        Err(SecretError::NotFound { .. }) => false,
+        Err(error) => return Err(error.into()),
+    };
     if existed && !force {
         if stdin().is_terminal() {
             let overwrite = Confirm::new()
@@ -100,11 +103,50 @@ pub async fn create(
     } else {
         piped_value()?
     };
+    let mut approved = None;
+    if cfg!(target_os = "macos") && existed {
+        if let Some((client, walkers)) = offer_batch_restart(&name, restart, config).await? {
+            let ticket: [u8; 32] = client
+                .post_json(&format!("/secrets/{name}/approve"), &walkers)
+                .await?;
+            approved = Some((client, ticket));
+        } else {
+            crate::owner::authenticate(format!("Replace secret {name}"))
+                .await
+                .map_err(|message| VerdictSnafu { message }.build())?;
+        }
+    }
     secret::set(&name, value.as_str())?;
+    drop(value);
     let mut out = anstream::stdout();
     emit(&mut out, format!("secret {name} created\n").as_bytes())?;
-    if existed {
-        offer_batch_restart(&name, restart, config, glyphs).await?;
+    if let Some((client, ticket)) = approved {
+        let route = format!("/secrets/{name}/restart");
+        let mut stream = client.post_sse(&route, &ticket).await?;
+        let receipt = pump_progress(
+            &mut stream,
+            &client,
+            "restart",
+            &route,
+            &mut out,
+            Styles::STYLED,
+            throb::roll(glyphs.spinners),
+        )
+        .await?;
+        let WalkReceipt::Revive(reply) = receipt else {
+            return Err(wrong_receipt(&route));
+        };
+        for process in reply.kicked {
+            emit(
+                &mut out,
+                format!("restarted {}\n", process.as_str()).as_bytes(),
+            )?;
+        }
+    } else if existed
+        && !cfg!(target_os = "macos")
+        && let Some((client, walkers)) = offer_batch_restart(&name, restart, config).await?
+    {
+        restart_readers(client, walkers, glyphs).await?;
     }
     Ok(())
 }
@@ -136,28 +178,29 @@ async fn offer_batch_restart(
     name: &str,
     restart: bool,
     config: Option<&Path>,
-    glyphs: &'static Glyphs,
-) -> Result<(), Error> {
+) -> Result<Option<(crate::rpc::Client, Vec<ProcessName>)>, Error> {
     let Some(client) = probe(config).await? else {
-        return no_daemon("no restarts were asked");
+        no_daemon("no restarts were asked")?;
+        return Ok(None);
     };
     let route = format!("/secrets/{name}/references");
     let reply: SecretReferencesResponse = match client.get_json(&route).await {
         Ok(reply) => reply,
         Err(ClientError::Api { status: 404, .. }) => {
             let mut out = anstream::stdout();
-            return emit(
+            emit(
                 &mut out,
                 Styles::STYLED
                     .note_line("the daemon predates the references route — no restarts were asked")
                     .as_bytes(),
-            );
+            )?;
+            return Ok(None);
         }
         Err(error) => return Err(error.into()),
     };
     let riders = rider_rows(&reply.references);
     if riders.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
     let walkers = walk_names(&riders);
     let mut out = anstream::stdout();
@@ -167,7 +210,7 @@ async fn offer_batch_restart(
     match batch_choice(restart, stdin().is_terminal()) {
         // A pipe cannot answer: the list stands printed, the batch
         // skipped.
-        Choice::Skip => return Ok(()),
+        Choice::Skip => return Ok(None),
         Choice::Ask => {
             let count = walkers.len();
             let go = Confirm::new()
@@ -185,12 +228,21 @@ async fn offer_batch_restart(
                     .build()
                 })?;
             if !go {
-                return Ok(());
+                return Ok(None);
             }
         }
         // `--restart` assumes yes.
         Choice::AssumeYes => {}
     }
+    Ok(Some((client, walkers)))
+}
+
+async fn restart_readers(
+    client: crate::rpc::Client,
+    walkers: Vec<ProcessName>,
+    glyphs: &'static Glyphs,
+) -> Result<(), Error> {
+    let mut out = anstream::stdout();
     let face = throb::roll(glyphs.spinners);
     let styles = Styles::STYLED;
     for process in &walkers {
@@ -243,12 +295,7 @@ fn batch_choice(restart: bool, terminal: bool) -> Choice {
 /// order (preset-major, name-sorted within).
 fn rider_rows(rows: &[SecretReference]) -> Vec<SecretReference> {
     rows.iter()
-        .filter(|row| {
-            !matches!(
-                row.state,
-                State::Idle | State::Banished | State::Crashed(_) | State::DepsFailed
-            )
-        })
+        .filter(|row| row.rides_restart())
         .cloned()
         .collect()
 }
@@ -373,7 +420,6 @@ fn trim_trailing_newline(raw: &str) -> &str {
 mod tests {
     use super::Choice;
     use super::SecretReference;
-    use super::State;
     use super::batch_choice;
     use super::check_name;
     use super::rider_lines;
@@ -382,6 +428,7 @@ mod tests {
     use super::walk_names;
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
+    use crate::entity::State;
 
     /// A query row: the process/preset names free, the state named.
     fn row(process: &str, preset: &str, state: State) -> SecretReference {

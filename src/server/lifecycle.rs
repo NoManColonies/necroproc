@@ -210,7 +210,7 @@ pub(crate) struct SwarmOutcome {
 
 /// The name list's plain cast — the verbs without a preset face
 /// (restart, revive) speak `preset: None` on the validated frame.
-fn plain_targets(names: Vec<ProcessName>) -> Vec<crate::wire::ValidatedTarget> {
+pub(super) fn plain_targets(names: Vec<ProcessName>) -> Vec<crate::wire::ValidatedTarget> {
     names
         .into_iter()
         .map(|name| crate::wire::ValidatedTarget { name, preset: None })
@@ -386,6 +386,7 @@ pub(super) async fn describe(State(config): State<ConfigShared>) -> Json<Describ
 /// own task either way: a client dying mid-walk never interrupts the
 /// daemon.
 pub(super) async fn pin(
+    State(api): State<super::ApiState>,
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
     State(operations): State<OperationsShared>,
@@ -403,8 +404,9 @@ pub(super) async fn pin(
     // (pre-validation, the arming sweep, the registry entry, the
     // swarm, the aggregate reply) runs beneath it — the `validated`
     // frame and the operations registry name the RESOLVED set.
+    let current = config.current();
     let names = if request.names.is_empty() && !request.categories.is_empty() {
-        match resolve_categories(&config.current(), &request.categories) {
+        match resolve_categories(&current, &request.categories) {
             Ok(names) => names,
             Err(err) => return Failure::from(err).into_response(),
         }
@@ -437,6 +439,18 @@ pub(super) async fn pin(
         Ok(armed) => armed,
         Err(err) => return Failure::from(err).into_response(),
     };
+    let roots = armed.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    let guard = match api
+        .approve(current, "Pin processes", &roots, &armed)
+        .await
+        .and_then(|plan| api.commit(&plan))
+    {
+        Ok(guard) => guard,
+        Err(err) => return err.into_response(),
+    };
+    if api.guarded() && grimoire.arm_pin(&names, choice.as_ref()).ok().as_ref() != Some(&armed) {
+        return super::approval::stale().into_response();
+    }
     let targets = armed
         .iter()
         .map(|(name, preset)| crate::wire::ValidatedTarget {
@@ -463,6 +477,7 @@ pub(super) async fn pin(
             // the sweep's resolution, visible before anything walks.
             emitter.validated(targets);
             let outcome = run_pin(&task_grimoire, armed, Some(&emitter)).await;
+            drop(guard);
             if outcome.failed.is_empty() {
                 emitter.success(crate::wire::WalkReceipt::Pin(PinResponse {
                     pinned: outcome.pinned,
@@ -567,6 +582,7 @@ pub(super) async fn unpin(
 /// both faces (nothing streamed yet); every other refusal rides the
 /// face the client chose.
 pub(super) async fn restart(
+    State(api): State<super::ApiState>,
     State(grimoire): State<Shared>,
     State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
@@ -576,6 +592,19 @@ pub(super) async fn restart(
     if grimoire.metadata(&name).is_none() {
         return Failure::from(ForestUnknownSnafu { name: name.clone() }.build()).into_response();
     }
+    let current = api.config.current();
+    let cast = grimoire.retry_closure(&name);
+    let _guard = match api
+        .approve(current, "Restart processes", &cast, &[])
+        .await
+        .and_then(|plan| api.commit(&plan))
+    {
+        Ok(guard) => guard,
+        Err(err) => return err.into_response(),
+    };
+    if api.guarded() && cast != grimoire.retry_closure(&name) {
+        return super::approval::stale().into_response();
+    }
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
@@ -583,7 +612,6 @@ pub(super) async fn restart(
         // THE CAST, at the pre-flip truth: exactly the set the walk
         // will put to work — a crashed rite's cast is one, a hold's
         // names the deps its cascade will flip.
-        let cast = grimoire.retry_closure(&target);
         // THE REGISTRY, entered after validation — the cast is the
         // affected set the entry carries.
         operations.register(
@@ -591,9 +619,10 @@ pub(super) async fn restart(
             plain_targets(cast.clone()),
             emitter.tap(),
         );
+        emitter.validated(plain_targets(cast));
+        let claimed = task_grimoire.restart(&target, Some(&emitter));
         tokio::spawn(async move {
-            emitter.validated(plain_targets(cast));
-            match task_grimoire.restart(&target, Some(&emitter)) {
+            match claimed {
                 Ok(attempt) => {
                     // THE FLIP: the walk runs detached in the process's
                     // own watchdog — the settle watch rides it to the
@@ -637,6 +666,7 @@ pub(super) async fn restart(
 /// rites and hold cascades pass them, and the terminal — the receipt
 /// when every walk lands, the first failure's node otherwise.
 pub(super) async fn revive(
+    State(api): State<super::ApiState>,
     State(grimoire): State<Shared>,
     State(operations): State<OperationsShared>,
     headers: axum::http::HeaderMap,
@@ -646,13 +676,25 @@ pub(super) async fn revive(
     // and the streamed face's `validated` can lead its dialog (the
     // claims flip inside the streamed task, with the hold seats down
     // first: the waking drive consumes the slot on the notify).
-    if grimoire.revive_candidates().is_empty() {
+    let current = api.config.current();
+    let candidates = grimoire.revive_candidates();
+    if candidates.is_empty() {
         return Failure::from(crate::error::forest::NothingCrashedSnafu.build()).into_response();
+    }
+    let _guard = match api
+        .approve(current, "Revive processes", &candidates, &[])
+        .await
+        .and_then(|plan| api.commit(&plan))
+    {
+        Ok(guard) => guard,
+        Err(err) => return err.into_response(),
+    };
+    if api.guarded() && candidates != grimoire.revive_candidates() {
+        return super::approval::stale().into_response();
     }
     if wants_stream(&headers) {
         let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
         let task_grimoire = Arc::clone(&grimoire);
-        let candidates = grimoire.revive_candidates();
         // THE REGISTRY, entered after the dry sweep — the candidates
         // are the affected set the entry carries.
         operations.register(
@@ -660,11 +702,10 @@ pub(super) async fn revive(
             plain_targets(candidates.clone()),
             emitter.tap(),
         );
+        emitter.validated(plain_targets(candidates.clone()));
+        let claimed = task_grimoire.revive_named(candidates, Some(&emitter));
         tokio::spawn(async move {
-            // THE CAST, at the pre-flip truth: the dialog leads with the
-            // affected set — the claims (and their flips) follow.
-            emitter.validated(plain_targets(candidates.clone()));
-            let claims = match task_grimoire.revive_claims(Some(&emitter)) {
+            let claims = match claimed {
                 Ok(claims) => claims,
                 Err(err) => {
                     let node = failure_node(&err).unwrap_or_else(|| ProcessName::new(""));
@@ -678,7 +719,7 @@ pub(super) async fn revive(
     } else {
         // The plain face's law stands: the walks kick detached (their
         // own watchdogs own them), the receipt answers immediately.
-        let claims = match grimoire.revive_claims(None) {
+        let claims = match grimoire.revive_named(candidates, None) {
             Ok(claims) => claims,
             Err(err) => return Failure::from(err).into_response(),
         };
@@ -745,7 +786,7 @@ async fn run_batch_streamed(
     }
 }
 
-async fn settle_restart(
+pub(super) async fn settle_restart(
     grimoire: &Grimoire,
     name: &ProcessName,
     progress: &crate::supervisor::progress::Emitter,

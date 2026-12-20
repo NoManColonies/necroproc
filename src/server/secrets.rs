@@ -19,12 +19,129 @@
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::State;
+use axum::response::Response;
+use std::io::Read;
+use std::time::Duration;
+use std::time::Instant;
+
+use super::ApiState;
+use super::Failure;
+use super::approval::Plan;
+use super::approval::stale;
+use crate::entity::ProcessName;
 
 use crate::config::ResolvedConfig;
 use crate::entity::State as EntityState;
 use crate::supervisor::Grimoire;
 use crate::wire::SecretReference;
 use crate::wire::SecretReferencesResponse;
+
+// The CLI alone holds the new value. Between approval and the write's
+// acknowledgement the daemon retains only the exact, single-use plan.
+pub(super) struct Rotation {
+    name: String,
+    targets: Vec<ProcessName>,
+    plan: Plan,
+    expires: Instant,
+}
+
+fn readers(api: &ApiState, name: &str) -> Vec<ProcessName> {
+    let rows = references_of(name, &api.config.current(), &api.grimoire);
+    rows.live_names()
+}
+
+pub(super) async fn approve(
+    State(api): State<ApiState>,
+    Path(name): Path<String>,
+    Json(targets): Json<Vec<ProcessName>>,
+) -> Result<Json<[u8; 32]>, Failure> {
+    let current = api.config.current();
+    if targets.is_empty() || targets != readers(&api, &name) {
+        return Err(stale());
+    }
+    let plan = api
+        .approve(
+            current,
+            &format!("Replace secret {name} and restart"),
+            &targets,
+            &[],
+        )
+        .await?;
+    let _guard = api.commit(&plan)?;
+    if targets != readers(&api, &name) {
+        return Err(stale());
+    }
+    let mut ticket = [0; 32];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut ticket))
+        .map_err(|_| stale())?;
+    let ttl = Duration::from_secs(60);
+    api.approval.rotations.lock().insert(
+        ticket,
+        Rotation {
+            name,
+            targets,
+            plan,
+            expires: Instant::now() + ttl,
+        },
+    );
+    let gate = std::sync::Arc::downgrade(&api.approval);
+    tokio::spawn(async move {
+        tokio::time::sleep(ttl).await;
+        if let Some(gate) = gate.upgrade() {
+            gate.rotations.lock().remove(&ticket);
+        }
+    });
+    Ok(Json(ticket))
+}
+
+pub(super) async fn restart(
+    State(api): State<ApiState>,
+    Path(name): Path<String>,
+    Json(ticket): Json<[u8; 32]>,
+) -> Result<Response, Failure> {
+    let rotation = api
+        .approval
+        .rotations
+        .lock()
+        .remove(&ticket)
+        .ok_or_else(stale)?;
+    let guard = api.commit(&rotation.plan)?;
+    if rotation.name != name
+        || Instant::now() >= rotation.expires
+        || rotation.targets != readers(&api, &name)
+    {
+        return Err(stale());
+    }
+    let targets = rotation.targets;
+    let (emitter, rx) = crate::supervisor::progress::Emitter::channel();
+    let cast = super::lifecycle::plain_targets(targets.clone());
+    api.operations.register(
+        crate::wire::OperationKind::Restart,
+        cast.clone(),
+        emitter.tap(),
+    );
+    emitter.validated(cast);
+    tokio::spawn(async move {
+        let _guard = guard;
+        for target in &targets {
+            if let Err(error) = api.grimoire.restart(target, Some(&emitter)) {
+                emitter.failure(target.clone(), error.to_string());
+                return;
+            }
+            if let Err(reason) =
+                super::lifecycle::settle_restart(&api.grimoire, target, &emitter).await
+            {
+                emitter.failure(target.clone(), reason);
+                return;
+            }
+        }
+        emitter.success(crate::wire::WalkReceipt::Revive(
+            crate::wire::ReviveResponse { kicked: targets },
+        ));
+    });
+    Ok(super::sse::progress_response(rx))
+}
 
 /// `GET /secrets/{name}/references` — the walker's JSON face.
 pub(super) async fn references(

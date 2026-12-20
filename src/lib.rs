@@ -28,6 +28,7 @@ pub mod config;
 pub mod daemon;
 pub mod entity;
 pub mod error;
+mod owner;
 pub mod rpc;
 pub mod screen;
 pub mod secret;

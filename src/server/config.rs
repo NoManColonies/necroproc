@@ -77,10 +77,12 @@ pub(super) async fn config_rescan(
 /// or a pending ERROR (nothing appliable — the discard is the error's
 /// escape, the next edit supersedes it).
 pub(super) async fn config_apply(
+    State(api): State<super::ApiState>,
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
 ) -> Result<Json<ApplyConfigResponse>, Failure> {
-    let Some(appliable) = config.take_appliable() else {
+    let current = config.current();
+    let Some(fresh) = config.pending_config() else {
         let why = match config.state() {
             PendingState::Error { .. } => {
                 "the pending config change is invalid — nothing to apply;                  discard it or edit the file"
@@ -89,6 +91,35 @@ pub(super) async fn config_apply(
         };
         return Err(Failure(ApiError::new(why), StatusCode::CONFLICT));
     };
+    let targets = grimoire.apply_targets(&fresh);
+    let plan = api
+        .approve(current, "Apply configuration and restart", &targets, &[])
+        .await?;
+    let _guard = if api.guarded() {
+        // An edit during the dialog can still be inside the watcher's
+        // debounce window. Reconcile it before claiming the pending slot.
+        if !targets.is_empty()
+            && let Some(change) = config.reconcile()
+        {
+            config_watch::announce_landed(&grimoire.events, &change);
+            return Err(super::approval::stale());
+        }
+        let guard = api
+            .approval
+            .commits
+            .try_write()
+            .map_err(|_| super::approval::stale())?;
+        plan.check(&api)?;
+        if grimoire.apply_targets(&fresh) != targets {
+            return Err(super::approval::stale());
+        }
+        Some(guard)
+    } else {
+        None
+    };
+    let appliable = config
+        .take_matching(Some(&fresh))
+        .ok_or_else(super::approval::stale)?;
     // THE HONESTY WARN (122's narrowing): `EffectiveServer` carries the
     // socket and the geometry alone — the env keys' change never
     // reaches here (it synced: the cell re-installed in
@@ -98,7 +129,7 @@ pub(super) async fn config_apply(
             "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"
         );
     }
-    let diff = grimoire.apply_diff(&appliable.resolved, GATE_TIMEOUT);
+    let diff = grimoire.apply_planned(&appliable.resolved, GATE_TIMEOUT, &targets);
     config.store_applied(
         appliable.server,
         appliable.digest.clone(),
