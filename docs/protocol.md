@@ -520,7 +520,7 @@ entry's position — the declared `cwd`'s resolution, else the config's
 own directory; an absolute or `~`
 path as written — the expansion inputs are the spawn path's; a config
 apply that moves a resolved path re-watches the new set), and the same for the
-`watchs` lists — process-level ⊕ the SELECTED preset's — at both
+`watches` lists — process-level ⊕ the SELECTED preset's — at both
 config levels (a preset swap re-targets the watcher onto the new
 selection's set; an unselected preset's list watches nothing). The
 restart classification, verbatim: a settled edit to a file feeding the SELECTED preset of a
@@ -555,7 +555,7 @@ class gets its runtime action:
   when the arc moves.
 - **Kept**: the view syncs (the new config's vocabulary), then the
   classification runs — an execution change (`cmd`, `cwd`, `args`,
-  `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `secrets`) in the selected-and-running preset RESTARTS
+  `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`) in the selected-and-running preset RESTARTS
   IN-PLACE (`spawn #N (config-apply)`, no death banner, no
   `LastDeath`; the screen persists, the tail stays, the pin survives);
   a vanished running preset re-derives BY ROLE (the pin default for a
@@ -628,7 +628,7 @@ Bodies, all in the one vocabulary:
   `deps-failed` hold's deps came up and the gate opened; one token
   for every raise the cascade executes, the triggering verb's own and
   the flipped deps' alike. `file-change`: a watched file changed
-  under the running selection — an `env_files` entry or a `watchs` path
+  under the running selection — an `env_files` entry or a `watches` path
   feeding the selected
   preset of a running process was edited; one token for the whole
   watchable family, the separator does not distinguish which file

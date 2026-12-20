@@ -375,7 +375,7 @@ fn a_bare_pattern_and_a_broken_one_refuse_the_parse() {
     let err = yaml_serde::from_str::<EnvFilters>("APP_.*").expect_err("a bare pattern refuses");
     let words = err.to_string();
     assert!(
-        words.contains("a list of `env_filters` patterns"),
+        words.contains("a list of `env_whitelist` patterns"),
         "the expecting voice: {words}"
     );
     // A PATTERN THE ENGINE REFUSES refuses the parse — the
@@ -392,25 +392,25 @@ fn a_bare_pattern_and_a_broken_one_refuse_the_parse() {
 #[test]
 fn the_field_reads_none_empty_and_a_list() {
     // THE FIELD'S THREE FACTS on the real DTO: absent is NO GATE
-    // (None), a bare `env_filters:` is YAML's null — absent too,
+    // (None), a bare `env_whitelist:` is YAML's null — absent too,
     // `[]` is a gate admitting nothing.
     let bare: crate::config::Process =
         yaml_serde::from_str("name: gated\ncmd: /bin/true\n").expect("parses");
-    assert!(bare.env_filters.is_none(), "absent is None");
+    assert!(bare.env_whitelist.is_none(), "absent is None");
     let nulled: crate::config::Process =
-        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_filters:\n")
+        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_whitelist:\n")
             .expect("the bare key parses");
-    assert!(nulled.env_filters.is_none(), "null is absent");
+    assert!(nulled.env_whitelist.is_none(), "null is absent");
     let empty: crate::config::Process =
-        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_filters: []\n").expect("parses");
-    let filters = empty.env_filters.as_ref().expect("`[]` is Some");
+        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_whitelist: []\n").expect("parses");
+    let filters = empty.env_whitelist.as_ref().expect("`[]` is Some");
     assert!(!filters.admits("ANYTHING"), "`[]` is nothing");
     let listed: crate::config::Process =
-        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_filters: [APP_.*]\n")
+        yaml_serde::from_str("name: gated\ncmd: /bin/true\nenv_whitelist: [APP_.*]\n")
             .expect("parses");
     assert!(
         listed
-            .env_filters
+            .env_whitelist
             .as_ref()
             .expect("the list is Some")
             .admits("APP_ONE"),

@@ -469,7 +469,7 @@ fn a_hooks_relative_cwd_anchors_at_the_inherited_pwd() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE HOOK'S OWN GATE (134): the hook's `env_filters` retain the
+/// THE HOOK'S OWN GATE (134): the hook's `env_whitelist` retains the
 /// hook's delivered env at the build's end — the base, the deltas so
 /// far, the hook's own layers, the context vars, the `PWD` last word
 /// — against THIS hook's compiled set alone; absent is everything,
@@ -479,7 +479,7 @@ fn a_hooks_relative_cwd_anchors_at_the_inherited_pwd() {
 #[test]
 fn a_hooks_own_list_retains_its_env_at_the_build_s_end() {
     let mut hook = make_hook("/bin/echo", &[]);
-    hook.env_filters =
+    hook.env_whitelist =
         yaml_serde::from_str("[HOOK_.*, NECROPROC_PROCESS]").expect("the list parses");
     let mut base = daemon(&[("STRAY", "dropped"), ("HOOK_BASE", "kept")]);
     base.insert(String::from("NECROPROC_PROCESS"), String::from("hooked"));
@@ -565,7 +565,7 @@ fn a_hooks_own_list_retains_its_env_at_the_build_s_end() {
 fn the_hook_s_own_env_map_rides_past_its_list() {
     let mut hook = make_hook("/bin/echo", &[]);
     hook.env = crate::config::EnvMap::from([("OWN_GIFT", "hook-map")]);
-    hook.env_filters = yaml_serde::from_str("[HOOK_.*]").expect("the list parses");
+    hook.env_whitelist = yaml_serde::from_str("[HOOK_.*]").expect("the list parses");
     let base = daemon(&[("STRAY", "dropped"), ("HOOK_BASE", "kept")]);
     let mut deltas = BTreeMap::new();
     deltas.insert("DELTA_STRAY".to_string(), "dropped".to_string());
@@ -617,7 +617,7 @@ fn the_hook_s_own_env_map_rides_past_its_list() {
 #[test]
 fn the_gate_never_touches_the_hook_s_own_expansions() {
     let mut hook = make_hook("/bin/echo", &["value=$STRAY"]);
-    hook.env_filters = yaml_serde::from_str("[KEPT]").expect("the list parses");
+    hook.env_whitelist = yaml_serde::from_str("[KEPT]").expect("the list parses");
     let base = daemon(&[("STRAY", "from-base"), ("KEPT", "1")]);
     let built = build_hook(
         &HookFacts {

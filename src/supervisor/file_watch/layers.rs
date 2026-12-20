@@ -1,6 +1,6 @@
 //! The ONE layered walk — the watcher's mirror of the spawn's own
 //! resolution ([`super`]'s classification consumes its yield): the
-//! env_files entries it would read (in order), the watchs entries
+//! env_files entries it would read (in order), the watches entries
 //! resolved at their layer positions, and the EFFECTIVE `cwd` — the
 //! declared one resolved the spawn's way, else where the chain's
 //! `PWD` points (121). The env entry's resolution is the spawn's own
@@ -16,7 +16,7 @@ use crate::supervisor::spawn::expand_env_map;
 
 /// The ONE layered walk — exactly what an attempt's spawn builds and
 /// reads — yielding the env_files entries it would read (in order,
-/// each with its `optional` posture riding), the watchs entries
+/// each with its `optional` posture riding), the watches entries
 /// resolved at their layer positions, and the EFFECTIVE `cwd` (the
 /// DECLARED `cwd` resolved the spawn's own way, else the `PWD` the
 /// chain holds — 121's rule 4, the spawn's fallback verbatim). THE
@@ -30,13 +30,13 @@ use crate::supervisor::spawn::expand_env_map;
 /// layers load (the layers' `$PWD` is the child's). The server layer
 /// is already in the base (122: `daemon_env()` folded it; the second
 /// stroke's `PWD` rewrite sits above it). The process-level
-/// watchs expand against the agg as of the process level (the cwd
+/// watches expand against the agg as of the process level (the cwd
 /// step's agg ⊕ the process layers),
 /// preset-level against the completed agg (the preset's own env feeds
 /// its own fields) — the same agg each saw before, at the same
 /// position. The env_files entries anchor against the `PWD` the chain
 /// holds at their positions (the resolved cwd, else the opening's);
-/// the watchs anchor under the EFFECTIVE cwd — the declared
+/// the watches anchor under the EFFECTIVE cwd — the declared
 /// resolution, else that same `PWD` (the daemon's own directory is no
 /// fallback: a layer without a `cwd` runs where the chain points).
 /// BEST-EFFORT by
@@ -45,7 +45,7 @@ use crate::supervisor::spawn::expand_env_map;
 /// file cannot be read for the NEXT layer's inputs stops the walk;
 /// the spawn itself fails the same way at raise, and the watcher has
 /// nothing to watch — what the walk loaded is yielded, the cwd
-/// unknown, and a relative directory contributes nothing. A watchs
+/// unknown, and a relative directory contributes nothing. A watches
 /// PATH that fails to expand simply contributes nothing. THE ONE
 /// EXCUSE (119): a missing OPTIONAL entry neither stops the walk nor
 /// joins the agg — the path is collected (the path is still the path)
@@ -107,7 +107,7 @@ pub(super) fn resolved_layers(
         return (env_files, Vec::new(), None);
     }
     // THE PROCESS SNAPSHOT: the agg as of the process level — what the
-    // process-level watchs expand against (the preset layers join
+    // process-level watches expand against (the preset layers join
     // after, never beneath them).
     let process_agg = agg.clone();
     if !resolve_file_layer(
@@ -119,14 +119,14 @@ pub(super) fn resolved_layers(
         return (env_files, Vec::new(), None);
     }
     // The preset map joins last — the highest layer, feeding the
-    // preset-level watchs expansion exactly as it feeds the preset's
+    // preset-level watches expansion exactly as it feeds the preset's
     // own launcher fields. (The env_files yield above is complete
     // before this joins, so a failing map value changes nothing for
     // that family.)
     if expand_env_map(&instruction.env.preset_env, &mut agg).is_err() {
         return (env_files, Vec::new(), None);
     }
-    // The watchs' anchor: the EFFECTIVE cwd (121, rule 4) — the
+    // The watches' anchor: the EFFECTIVE cwd (121, rule 4) — the
     // declared resolution, else the `PWD` the chain holds after every
     // layer (the opening's unless a layer's own `PWD` write moved it).
     let effective = declared
@@ -137,31 +137,31 @@ pub(super) fn resolved_layers(
         // walk yields nothing rather than guess a directory.
         return (env_files, Vec::new(), None);
     };
-    let mut watchs = Vec::new();
-    expand_watchs(
-        &instruction.watchs.process,
+    let mut watches = Vec::new();
+    expand_watches(
+        &instruction.watches.process,
         &process_agg,
         &instruction.config_dir,
         &effective,
-        &mut watchs,
+        &mut watches,
     );
-    expand_watchs(
-        &instruction.watchs.preset,
+    expand_watches(
+        &instruction.watches.preset,
         &agg,
         &instruction.config_dir,
         &effective,
-        &mut watchs,
+        &mut watches,
     );
-    (env_files, watchs, Some(effective))
+    (env_files, watches, Some(effective))
 }
 
-/// The watchs entries of one layer position: each expands and anchors
+/// The watches entries of one layer position: each expands and anchors
 /// against the agg as of ITS position — the sequential law — the kind
 /// taken by the cwd probe (a relative DIRECTORY under the process's
 /// effective working directory is a tree). BEST-EFFORT per path: an
 /// unresolvable one contributes nothing (the watcher never watches a
 /// literal `$VAR`).
-fn expand_watchs(
+fn expand_watches(
     raws: &[PathBuf],
     agg: &BTreeMap<String, String>,
     config_dir: &std::path::Path,
@@ -173,7 +173,7 @@ fn expand_watchs(
     }
 }
 
-/// THE ANCHOR — one `watchs` entry, resolved and KINDED: the raw
+/// THE ANCHOR — one `watches` entry, resolved and KINDED: the raw
 /// expands against its layer's agg (an unresolvable `$VAR`
 /// contributes nothing — the watcher never watches a literal `$VAR`).
 /// EVERY RELATIVE entry — file and directory alike — anchors against
@@ -193,7 +193,7 @@ pub(super) fn resolve_watch(
 ) {
     let home = crate::util::paths::home_dir();
     let Ok(expanded) =
-        crate::supervisor::spawn::expand_field("watchs", &raw.to_string_lossy(), agg)
+        crate::supervisor::spawn::expand_field("watches", &raw.to_string_lossy(), agg)
     else {
         return;
     };
@@ -206,7 +206,7 @@ pub(super) fn resolve_watch(
         // under the process's effective working directory: a
         // directory there is a tree rooted at that very path, a file
         // a watched file at that very path. The config dir is not
-        // consulted for a relative watchs path.
+        // consulted for a relative watches path.
         let rooted = crate::config::anchor_path(expanded, cwd, &home);
         into.push(Watched {
             tree: rooted.is_dir(),

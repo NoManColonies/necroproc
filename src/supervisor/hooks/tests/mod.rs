@@ -59,8 +59,8 @@ fn instruction() -> ProcessInstruction {
             process_env: crate::config::EnvMap::default(),
             preset_env_files: Vec::new(),
             preset_env: crate::config::EnvMap::default(),
-            process_env_filters: None,
-            preset_env_filters: None,
+            process_env_whitelist: None,
+            preset_env_whitelist: None,
             process_strip_env_prefixes: Vec::new(),
             preset_strip_env_prefixes: Vec::new(),
         },
@@ -76,7 +76,7 @@ fn instruction() -> ProcessInstruction {
         on_healthy: Vec::new(),
         secrets: Vec::new(),
         check: None,
-        watchs: crate::entity::WatchLayers::default(),
+        watches: crate::entity::WatchLayers::default(),
     }
 }
 

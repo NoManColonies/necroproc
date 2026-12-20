@@ -36,7 +36,7 @@ dialoguer = { version = "0.12", default-features = false, features = ["password"
 # tables below and installs as the default at startup
 # (`secret::install_store`).
 keyring-core = "1.1.0"
-# The `env_filters` delivery gate (134): each pattern compiles AS the
+# The `env_whitelist` delivery gate (134): each pattern compiles AS the
 # config reads, the set riding the DTO it belongs to. A list-only
 # admission law — the whole name must match one pattern. The locked
 # `regex` stays (the age law) — the graph gains no crate.

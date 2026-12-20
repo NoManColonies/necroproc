@@ -20,8 +20,8 @@ fn layers(
         process_env: Default::default(),
         preset_env_files: Vec::new(),
         preset_env: Default::default(),
-        process_env_filters: process,
-        preset_env_filters: preset,
+        process_env_whitelist: process,
+        preset_env_whitelist: preset,
         process_strip_env_prefixes: Vec::new(),
         preset_strip_env_prefixes: Vec::new(),
     }
@@ -180,7 +180,7 @@ fn term_and_pwd_are_names_like_any_other() {
 }
 
 /// THE BIRTH GATE SEES AN EDITED HOOK: a `before_init` entry whose
-/// `env_filters` edited is a different array — the apply's birth
+/// `env_whitelist` edited is a different array — the apply's birth
 /// gate speaks; two compiles of one pattern are one array and stay
 /// silent.
 #[test]
@@ -189,7 +189,7 @@ fn the_birth_gate_sees_an_edited_hook() {
         let cmd = String::from("/bin/true");
         LifecycleHook {
             cmd,
-            env_filters: yaml_serde::from_str(filters).expect("the hook's list parses"),
+            env_whitelist: yaml_serde::from_str(filters).expect("the hook's list parses"),
             ..Default::default()
         }
     };

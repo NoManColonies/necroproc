@@ -161,10 +161,10 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             env: EnvMap::default(),
             // The gate's shorthand: the process-level list stays
             // PROCESS-level (the instruction's
-            // `EnvLayers.process_env_filters` slot alone) — the
+            // `EnvLayers.process_env_whitelist` slot alone) — the
             // implicit preset's own slot is empty (the `env_files`
             // law).
-            env_filters: None,
+            env_whitelist: None,
             // The cut's shorthand rides the gate's law: the
             // process-level list stays PROCESS-level (the
             // instruction's `EnvLayers.process_strip_env_prefixes`
@@ -185,11 +185,11 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             post_cleanup: process.post_cleanup.clone(),
             on_restart: process.on_restart.clone(),
             on_healthy: process.on_healthy.clone(),
-            // The watchs shorthand follows the env layers' law: the
+            // The watches shorthand follows the env layers' law: the
             // process-level list stays PROCESS-level (the instruction's
             // `WatchLayers.process` slot alone) — copying it into the
             // preset slot would re-watch the same paths twice.
-            watchs: Vec::new(),
+            watches: Vec::new(),
             // The secrets shorthand rides the hooks' route: the
             // process-level list IS the implicit default preset's —
             // isolated at the preset's site, never merged beside an
@@ -392,19 +392,19 @@ fn build_instruction(
             process_env: process.env.clone(),
             preset_env_files,
             preset_env: preset.env.clone(),
-            process_env_filters: process.env_filters.clone(),
-            preset_env_filters: preset.env_filters.clone(),
+            process_env_whitelist: process.env_whitelist.clone(),
+            preset_env_whitelist: preset.env_whitelist.clone(),
             process_strip_env_prefixes: process.strip_env_prefixes.clone(),
             preset_strip_env_prefixes: preset.strip_env_prefixes.clone(),
         },
-        // The watchs layers ride AS WRITTEN (the config's vocabulary) —
+        // The watches layers ride AS WRITTEN (the config's vocabulary) —
         // no load-time existence check (watching is robustness, not
         // liveness: a missing path never fails the boot; the watcher's
         // parent-dir watch catches a file created later). The file
         // watcher owns the expansion.
-        watchs: crate::entity::WatchLayers {
-            process: process.watchs.clone(),
-            preset: preset.watchs.clone(),
+        watches: crate::entity::WatchLayers {
+            process: process.watches.clone(),
+            preset: preset.watches.clone(),
         },
         depends_on: preset
             .depends_on

@@ -192,17 +192,21 @@ plus the split key:
   pane or the core terminal it names, enabled or not, a door reports
   nothing.
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
-  `args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `watchs`, `stop_timeout`, `depends_on`, `categories`, `check`,
+  `args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `watches`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, and
-  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_filters`/`strip_env_prefixes`/
-  `watchs`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
+  `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_whitelist`/`strip_env_prefixes`/
+  `watches`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
+  **Compatibility:** `watchs` and `env_filters` are read aliases for
+  `watches` and `env_whitelist`. Each mapping accepts either spelling
+  of a field, never both. Loading leaves the file alone. Serialization
+  and the schema use only the canonical names.
   The top-level `env_files` is EVERY process's (122, rule 4 fallen):
   beside explicit `presets` the list rides each preset's instruction —
   its relative entries anchored at the DECLARING file's directory (the
   process layer has no `cwd` of its own under presets, so the chain's
   `PWD` — that same directory — is the anchor); the other launcher
   shorthand fields still refuse beside explicit `presets`. The
-  top-level `env_filters` rides the same law (the env layers'
+  top-level `env_whitelist` rides the same law (the env layers'
   exemption): legal beside explicit `presets`, every preset's
   instruction carries it — THE UNION with the preset's own list
   governs. The top-level `strip_env_prefixes` rides the same law —
@@ -232,20 +236,20 @@ plus the split key:
   running process restarts it in place (`spawn #N (file-change)`, the
   fresh attempt re-reads the file at raise; rapid edits land one
   restart), while a file feeding only unselected presets does nothing
-  until the next swap or summon reads it naturally. The `watchs` list
+  until the next swap or summon reads it naturally. The `watches` list
   — process-level ⊕ the SELECTED preset's — joins the same watch (the
   dev loop's declaration: watch the app's own config; an edit restarts
-  the app under the same `file-change` voice). A `watchs` path that is
+  the app under the same `file-change` voice). A `watches` path that is
   a DIRECTORY is watched whole: every file under it, at any depth,
   joins the watch, and a change anywhere under it — an edit, a child's
   coming or going — restarts, while a no-op rewrite and an empty
   directory restart nothing; nothing is excluded, so a process writing
-  into its own watched tree restart-loops. Every relative `watchs`
+  into its own watched tree restart-loops. Every relative `watches`
   path — file or directory — anchors against the process's own `cwd`
   (resolved as the spawn resolves it; undeclared, the daemon's own
   directory). A preset swap
-  re-targets the watcher onto the new selection's `watchs`; editing
-  the `watchs` field itself is a config sync — no restart, the
+  re-targets the watcher onto the new selection's `watches`; editing
+  the `watches` field itself is a config sync — no restart, the
   watcher re-targets onto the fresh set. A deleted file
   restarts nothing — the failure surfaces at the next raise, through
   the spawn-failure family (a vanished tree root the same way).
@@ -263,7 +267,7 @@ plus the split key:
   `{cmd, args}` (a hook needing shell context invokes the shell
   itself — the daemon never wraps, never sources), with its own
   optional `cwd` (absent: the process's resolved cwd), `env`,
-  `env_filters` (THIS hook's own delivery gate — the process-level
+  `env_whitelist` (THIS hook's own delivery gate — the process-level
   law verbatim, ITS OWN LIST: the process's never reaches a hook;
   the hook's own `env` map rides past it (the gate sits between the
   files and the map), the process's maps riding its base staying
@@ -347,8 +351,8 @@ plus the split key:
     expands and loads IN ORDER (each entry: path first, then
     contents, one at a time; an entry's `prefix` renaming every name
     its file defines, the prefixed form the only one defined) -> the `env` map expands and loads ->
-    `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE (the declared
-    `env_filters` retain the FINAL env map — the layers, the hooks'
+    `cmd` -> `args` -> `watches` -> THE DELIVERY GATE (the declared
+    `env_whitelist` retains the FINAL env map — the layers, the hooks'
     bequeathed deltas, the `PWD` rewrite, the `TERM` default: a name
     the WHOLE of which matches a pattern delivers, every other
     dropped; ABSENT IS EVERYTHING, `[]` IS NOTHING; the bequeathed
@@ -392,7 +396,7 @@ plus the split key:
     preset's `cwd` expands FIRST of its own layer -> the preset's
     `env_files` expand and load in order (the prefix renaming at
     load, as always) -> the preset's `env` map ->
-    the preset's `cmd` -> `args` -> `watchs` -> THE DELIVERY GATE
+    the preset's `cmd` -> `args` -> `watches` -> THE DELIVERY GATE
     (the union of the process-level list and THIS preset's own, the
     shorthand's law) -> THE CUT (the union of the process-level list
     and THIS preset's own, the shorthand's law — the `env` maps' own
@@ -408,7 +412,7 @@ plus the split key:
     config dir), then the hook's `env_files` in order (the prefix
     renaming at load, as always), then the
     hook's `env` map, then the hook's `cmd` and `args`; at the
-    build's end THIS hook's own `env_filters` retain the hook's
+    build's end THIS hook's own `env_whitelist` retains the hook's
     delivered env (ITS OWN LIST — the process's never reaches a
     hook; absent is everything; the hook's own `env` map rides past
     the list — the process's maps riding its base stay under it; a
@@ -484,10 +488,10 @@ plus the split key:
   later in the same map refuses, and the child receives the resolved
   strings. Status and the TUI show the config's `$VAR` form, not the
   resolved strings.
-  `env_filters` is THE DELIVERY GATE: a list of regular expressions
+  `env_whitelist` is THE DELIVERY GATE: a list of regular expressions
   a delivered name must match — a name the WHOLE of which matches
   any pattern reaches the child's env, every other dropped.
-  ABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null): no
+  ABSENT IS EVERYTHING (a bare `env_whitelist:` is YAML's null): no
   gate, the map byte-for-byte what the layers resolved; `[]` is a
   gate admitting NOTHING. A LIST ONLY — a bare pattern refuses the
   parse, and so does a pattern the regex engine refuses, the
@@ -513,7 +517,7 @@ plus the split key:
   matching one name: the longest; the list's order never matters),
   the remainder never re-tested, a cut leaving nothing leaving the
   name standing. ABSENT AND `[]` ARE ONE FACT — no cut. THE ORDER:
-  the cut rides right behind the `env_filters` gate — the gate reads
+  the cut rides right behind the `env_whitelist` gate — the gate reads
   the ORIGINAL name — and THE CUT SITS BETWEEN THE FILES AND THE
   MAP: the `env` maps' own names (the process-level one and the
   preset's own — a hook's own map at its seat) STAND WHOLE whatever
@@ -553,8 +557,8 @@ plus the split key:
   paths, no env expansion). Each file composes ONCE, so cycles break
   free silently; a missing include refuses the boot naming includer
   and included. The laws the split obeys: a process's relative paths
-  (`cwd`, `watchs`, `snapshot_file`) anchor against its
-  OWN file's dir (the `watchs` paths excepted — they anchor against
+  (`cwd`, `watches`, `snapshot_file`) anchor against its
+  OWN file's dir (the `watches` paths excepted — they anchor against
   the process's effective `cwd`, else the chain's `PWD` (the
   declaring file's own directory); the `env_files` entries
   excepted too — a relative one follows the `cwd`, itself anchored to
@@ -595,7 +599,7 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_files`, `env_filters`, `strip_env_prefixes`, `secrets`) in the running preset restarts it
+`args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace

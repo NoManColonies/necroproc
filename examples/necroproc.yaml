@@ -90,7 +90,7 @@ processes:
       - path: ./examples/common.env       # process-level file
         prefix: REDIS_COMMON_
     env: { REDIS_ARGS: "--save 60 1000" } # process-level hardcoded
-    env_filters:
+    env_whitelist:
       - REDIS_COMMON_.*                   # Regex pattern with beginning ^ and trailing $ implied
     strip_env_prefixes:
       - REDIS_COMMON_
@@ -188,7 +188,7 @@ processes:
           - --stdout-every
           - "2000"
         env: { PORT: "8079" }           # the SAME port — the consumer can't tell
-        watchs:
+        watches:
           - ./examples/common.env
           - ./examples/apps
         depends_on: [nginx]

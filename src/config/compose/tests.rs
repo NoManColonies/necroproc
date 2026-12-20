@@ -839,12 +839,12 @@ fn a_postmortem_stdin_pipe_refuses_the_config() {
 /// path, the pattern, the engine's words after them, the position —
 /// never a normalize pass, never a new variant.
 #[test]
-fn a_broken_env_filters_pattern_refuses_the_load_as_the_parse() {
+fn a_broken_env_whitelist_pattern_refuses_the_load_as_the_parse() {
     let dir = temp_dir("filters-refusal");
     let root = dir.join("root.yaml");
     write(
         &root,
-        "processes:\n  - name: gated\n    cmd: /bin/true\n    env_filters: ['APP_.*', 'foo(']\n",
+        "processes:\n  - name: gated\n    cmd: /bin/true\n    env_whitelist: ['APP_.*', 'foo(']\n",
     );
     let err = load(&root).expect_err("the broken pattern refuses the load");
     match &err {

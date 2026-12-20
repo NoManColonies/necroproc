@@ -88,7 +88,7 @@ pub enum RaiseReason {
     DepsRetry,
     /// A watched file changed under a running attempt:
     /// the per-process file watcher's restart classification landed —
-    /// an `env_files` entry (or a `watchs` entry) feeding the
+    /// an `env_files` entry (or a `watches` entry) feeding the
     /// SELECTED preset of a RUNNING process was edited. ONE token for
     /// the whole watchable family — the separator does not
     /// distinguish which file kind tripped it. The retire ruling

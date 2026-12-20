@@ -234,7 +234,7 @@ pub(super) fn filter_delivered_env(
     layers: &crate::entity::EnvLayers,
     bequeathed: &[String],
 ) {
-    if layers.process_env_filters.is_none() && layers.preset_env_filters.is_none() {
+    if layers.process_env_whitelist.is_none() && layers.preset_env_whitelist.is_none() {
         return;
     }
     // THE DECLARED NAMES: the two `env` maps' keys, raw as the config
@@ -250,11 +250,11 @@ pub(super) fn filter_delivered_env(
         bequeathed.contains(name)
             || declared.contains(&name)
             || layers
-                .process_env_filters
+                .process_env_whitelist
                 .as_ref()
                 .is_some_and(|filters| filters.admits(name))
             || layers
-                .preset_env_filters
+                .preset_env_whitelist
                 .as_ref()
                 .is_some_and(|filters| filters.admits(name))
     });

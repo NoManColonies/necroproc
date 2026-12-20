@@ -1,7 +1,7 @@
 //! Process env resolution: the `env` map (declaration-order pairs —
 //! the sequential expansion's surface), env_file parsing, the
 //! `env_files` entry (a path or a `{path, optional, prefix}` spec),
-//! the `env_filters` delivery gate (the patterns compiled as the
+//! the `env_whitelist` delivery gate (the patterns compiled as the
 //! config reads), and the pure layer merge. The env_files themselves
 //! are re-read fresh at EVERY spawn attempt (the spawn path reads
 //! them, then calls [`resolve_env`]); this module keeps the parsing
@@ -300,13 +300,13 @@ where
     deserializer.deserialize_any(Visitor)
 }
 
-/// The `env_filters` list — THE DELIVERY GATE (134): a name reaches
+/// The `env_whitelist` list — THE DELIVERY GATE (134): a name reaches
 /// the child's env only if the WHOLE of it matches one of the
 /// patterns. Carried on the process, the preset and every hook
 /// entry (a hook's list is its own — the process's never reaches
 /// it); a process/preset edit restarts the running attempt in
 /// place, a hook's syncs only. THE TWO FACTS STAY APART: absent
-/// (`None` at the field — a bare `env_filters:` is YAML's null) is
+/// (`None` at the field — a bare `env_whitelist:` is YAML's null) is
 /// NO GATE — every name delivers, the map byte-for-byte yesterday's;
 /// `[]` is a gate admitting NOTHING. THE COMPILE RIDES THE DTO:
 /// each pattern compiles AS the config reads — wrapped `^(?:…)$` so
@@ -337,7 +337,7 @@ impl EnvFilters {
         let mut compiled = Vec::with_capacity(patterns.len());
         for pattern in &patterns {
             let built = Regex::new(&format!("^(?:{pattern})$"))
-                .map_err(|err| format!("invalid `env_filters` pattern `{pattern}`: {err}"))?;
+                .map_err(|err| format!("invalid `env_whitelist` pattern `{pattern}`: {err}"))?;
             compiled.push(built);
         }
         Ok(EnvFilters { patterns, compiled })
@@ -371,7 +371,7 @@ impl<'de> Deserialize<'de> for EnvFilters {
             type Value = EnvFilters;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a list of `env_filters` patterns")
+                f.write_str("a list of `env_whitelist` patterns")
             }
 
             fn visit_seq<A: serde::de::SeqAccess<'de>>(
@@ -398,10 +398,10 @@ impl Serialize for EnvFilters {
     }
 }
 
-/// The `env_filters` field's schema leaf — a list of strings (the
+/// The `env_whitelist` field's schema leaf — a list of strings (the
 /// compiled set is a parse-time fact, invisible to the config
 /// format). `schema_with` fields keep their doc-comment descriptions.
-pub fn schema_env_filters(_gen: &mut SchemaGenerator) -> Schema {
+pub fn schema_env_whitelist(_gen: &mut SchemaGenerator) -> Schema {
     serde_json::from_value(serde_json::json!({
         "type": "array",
         "items": {"type": "string"},

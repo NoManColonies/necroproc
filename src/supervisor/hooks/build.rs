@@ -38,7 +38,7 @@ use crate::supervisor::spawn::load_env_layer;
 
 /// The launcher fields every hook struct shares — the build law's one
 /// input set (`cmd`, `args`, `cwd`, `env_files`, `env`, `timeout`,
-/// `env_filters`, `strip_env_prefixes`).
+/// `env_whitelist`, `strip_env_prefixes`).
 /// [`HookScript`] speaks it with the stdout voices on top;
 /// [`LifecycleHook`] speaks it bare (the book-end walks — plain
 /// scripts only). The build reads exactly these, so one generic body
@@ -58,7 +58,7 @@ pub(super) trait HookFields {
     /// read; the build retains against it at its end, the process's
     /// never reaching here, the hook's own `env` map riding past it
     /// (the gate sits between the files and the map).
-    fn env_filters(&self) -> Option<&crate::config::EnvFilters>;
+    fn env_whitelist(&self) -> Option<&crate::config::EnvFilters>;
     /// The hook's own cut (135) — the literal prefixes, ITS OWN
     /// LIST; the build cuts at its end right behind the gate, the
     /// deltas so far AND the hook's own `env` map's names standing
@@ -89,8 +89,8 @@ impl HookFields for HookScript {
     fn secrets(&self) -> &[crate::entity::SecretRef] {
         &self.secrets
     }
-    fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
-        self.env_filters.as_ref()
+    fn env_whitelist(&self) -> Option<&crate::config::EnvFilters> {
+        self.env_whitelist.as_ref()
     }
     fn strip_env_prefixes(&self) -> &[String] {
         &self.strip_env_prefixes
@@ -119,8 +119,8 @@ impl HookFields for LifecycleHook {
     fn secrets(&self) -> &[crate::entity::SecretRef] {
         &self.secrets
     }
-    fn env_filters(&self) -> Option<&crate::config::EnvFilters> {
-        self.env_filters.as_ref()
+    fn env_whitelist(&self) -> Option<&crate::config::EnvFilters> {
+        self.env_whitelist.as_ref()
     }
     fn strip_env_prefixes(&self) -> &[String] {
         &self.strip_env_prefixes
@@ -264,7 +264,7 @@ pub(super) fn build_hook<H: HookFields>(
     // never an expansion one). The retain lands BEFORE `BuiltHook`,
     // so the hook is diffed against the env it was SENT: only names
     // this list allowed — or its map declared — can be bequeathed.
-    if let Some(filters) = hook.env_filters() {
+    if let Some(filters) = hook.env_whitelist() {
         let declared: Vec<&String> = hook.env().iter().map(|(key, _)| key).collect();
         env.retain(|name, _| filters.admits(name) || declared.contains(&name));
     }

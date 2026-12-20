@@ -2,7 +2,7 @@
 //! comments on the DTOs become schema descriptions in the emitted JSON
 //! Schema, so they are written for config authors, not for this codebase.
 //! Submodules: `env` (process env resolution — the layers, the
-//! `env_filters` gate, the `strip_env_prefixes` cut), `expand` (the
+//! `env_whitelist` gate, the `strip_env_prefixes` cut), `expand` (the
 //! inline `$VAR` resolver), `normalize` (validation + mapping →
 //! `entity::ProcessInstruction`), and `schema` (the emitted JSON
 //! Schema).
@@ -31,8 +31,8 @@ pub(crate) use env::decode_value;
 pub use env::parse_env_file;
 pub use env::read_env_file;
 pub use env::resolve_env;
-pub use env::schema_env_filters;
 pub use env::schema_env_map;
+pub use env::schema_env_whitelist;
 pub use env::strip_delivered_env;
 pub use expand::MissingVar;
 pub use expand::expand;
@@ -458,7 +458,7 @@ pub struct Process {
     /// explicit presets, the process `env` map; NEVER against this preset's own
     /// `env_files` or `env` (a `cwd` naming a variable only they define refuses the
     /// attempt, the variable named); it is the anchor every relative `env_files` entry
-    /// resolves against. Every relative path in `watchs` — file or directory — resolves
+    /// resolves against. Every relative path in `watches` — file or directory — resolves
     /// against this directory (undeclared, against the chain's `PWD`: the config's own
     /// directory, unless a layer above rewrote it). A `~` here expands
     /// against the home directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's
@@ -510,7 +510,7 @@ pub struct Process {
     /// THE DELIVERY GATE (134): a list of regular expressions a
     /// delivered name must match — a name the WHOLE of which matches
     /// any pattern reaches the child's env, every other dropped.
-    /// ABSENT IS EVERYTHING (a bare `env_filters:` is YAML's null):
+    /// ABSENT IS EVERYTHING (a bare `env_whitelist:` is YAML's null):
     /// no gate, the map byte-for-byte what the layers resolved; `[]`
     /// is a gate admitting nothing. THE GATE SITS BETWEEN THE FILES
     /// AND THE MAPS: the inherited env, the server layer and every
@@ -529,16 +529,20 @@ pub struct Process {
     /// `env_files` entry's `prefix` renames at load; this gate
     /// decides at delivery). Editing it is an execution change: the
     /// running attempt restarts in place.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "crate::config::schema_env_filters")]
-    pub env_filters: Option<EnvFilters>,
+    #[serde(
+        default,
+        alias = "env_filters",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(schema_with = "crate::config::schema_env_whitelist")]
+    pub env_whitelist: Option<EnvFilters>,
     /// THE CUT (135): a list of literal prefixes a delivered name
     /// sheds — a name BEGINNING with a listed prefix is delivered as
     /// the REMAINDER, cut once (several listed prefixes matching one
     /// name: the longest; the list's order never matters), the
     /// remainder never re-tested, a cut leaving nothing leaving the
     /// name standing. THE ORDER: the cut rides right behind the
-    /// `env_filters` gate — the gate reads the ORIGINAL name — and
+    /// `env_whitelist` gate — the gate reads the ORIGINAL name — and
     /// THE CUT SITS BETWEEN THE FILES AND THE MAP (ruled, like the
     /// gate): the `env` maps' own names — the process-level one and
     /// the preset's own — STAND WHOLE whatever the list says (a
@@ -570,7 +574,7 @@ pub struct Process {
     /// process's effective `cwd` (the declared one as the spawn
     /// resolves it; undeclared, the chain's `PWD` — the config's own
     /// directory unless a layer above wrote it). The effective set is
-    /// THIS list ⊕ the SELECTED preset's `watchs`; an unselected
+    /// THIS list ⊕ the SELECTED preset's `watches`; an unselected
     /// preset's list watches nothing. Paths are env-resolvable (inline
     /// `$VAR` / `${VAR}` references expand against the daemon env and
     /// the process's own env layers at watch time). Changes ride the
@@ -582,8 +586,8 @@ pub struct Process {
     /// under it). Editing this field is a CONFIG SYNC:
     /// no restart; the watcher re-targets onto the fresh set.
     /// Part of the implicit `default` preset.
-    #[serde(default)]
-    pub watchs: Vec<PathBuf>,
+    #[serde(default, alias = "watchs")]
+    pub watches: Vec<PathBuf>,
     /// Process names that must be alive before this process spawns. Part of the implicit
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
@@ -749,7 +753,7 @@ pub struct Preset {
     /// chain's opening and that map), NEVER against this preset's own `env_files` or
     /// `env` (a `cwd` naming a variable only they define refuses the attempt, the
     /// variable named); it is the anchor every relative `env_files` entry of the walk
-    /// resolves against. Every relative path in `watchs` — file or directory — resolves
+    /// resolves against. Every relative path in `watches` — file or directory — resolves
     /// against this directory (undeclared, against the chain's `PWD`: the config's own
     /// directory unless a layer above wrote it). A `~` here expands against the home
     /// directory, written QUOTED (`cwd: "~"` — a bare `~` is YAML's null).
@@ -808,9 +812,13 @@ pub struct Preset {
     /// change for the attempt running THIS preset (in place, the
     /// `config-apply` banner); another preset's raise carries its
     /// own.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "crate::config::schema_env_filters")]
-    pub env_filters: Option<EnvFilters>,
+    #[serde(
+        default,
+        alias = "env_filters",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(schema_with = "crate::config::schema_env_whitelist")]
+    pub env_whitelist: Option<EnvFilters>,
     /// THIS preset's own cut — the process-level list's law verbatim
     /// (literal prefixes, the cut riding right behind the gate with
     /// the gate reading the ORIGINAL name, THE CUT SITTING BETWEEN
@@ -828,8 +836,8 @@ pub struct Preset {
     /// carries its own.
     #[serde(default)]
     pub strip_env_prefixes: Vec<String>,
-    /// THIS preset's watchs paths — they join the process-level
-    /// `watchs` while THIS preset holds the selection (a preset swap
+    /// THIS preset's watches paths — they join the process-level
+    /// `watches` while THIS preset holds the selection (a preset swap
     /// re-targets the watcher; an unselected preset's list watches
     /// nothing). Same law as the process-level field: env-resolvable
     /// paths (this preset's own env feeds the expansion — its layers
@@ -838,8 +846,8 @@ pub struct Preset {
     /// whole — every file under it, any depth, a child's coming or
     /// going restarts), the `file-change` voice on a settled change,
     /// and a field edit is a config sync, never a restart.
-    #[serde(default)]
-    pub watchs: Vec<PathBuf>,
+    #[serde(default, alias = "watchs")]
+    pub watches: Vec<PathBuf>,
     /// Process names that must be alive before this preset's spawn; edges change with
     /// preset choice.
     #[serde(default)]

@@ -109,7 +109,7 @@ impl Grimoire {
 
     /// THE FILE-CHANGE RESTART, COMMANDED: the per-process file
     /// watcher's restart classification landed — a watched `env_files`
-    /// entry (or a `watchs` entry) feeding the SELECTED preset of a RUNNING
+    /// entry (or a `watches` entry) feeding the SELECTED preset of a RUNNING
     /// process changed. The same `restarting` flip the restart verb
     /// speaks, under the `file-change` voice: the plan seats the
     /// reason (the fresh raise's separator token), the fresh attempt
@@ -271,7 +271,7 @@ impl Grimoire {
     ///   the standard gated machinery when the arc moves.
     /// - **Kept**: the view syncs WHOLESALE (the new config's
     ///   vocabulary), then the classification runs — execution changes
-    ///   (`cmd`/`cwd`/`args`/`env`/`env_files`/`env_filters`/`strip_env_prefixes`/`secrets`) in the
+    ///   (`cmd`/`cwd`/`args`/`env`/`env_files`/`env_whitelist`/`strip_env_prefixes`/`secrets`) in the
     ///   selected-and-running preset RESTART IN-PLACE under the
     ///   `config-apply` voice (the restart classification); a vanished
     ///   running preset
@@ -744,7 +744,7 @@ fn turn_watch_over(
 /// apply's classification? The role re-derivation (the running preset's
 /// name is gone from the
 /// fresh vocabulary) or a restart-classified execution change (`cmd`, `cwd`,
-/// `args`, `env`, `env_filters`, `strip_env_prefixes`, `secrets`) on a RUNNING attempt. Shared by the diff DTO's
+/// `args`, `env`, `env_whitelist`, `strip_env_prefixes`, `secrets`) on a RUNNING attempt. Shared by the diff DTO's
 /// `restarted` classification and the walk itself, so the fact the
 /// apply SPEAKS and the action the walks TAKE can never disagree.
 fn restarts_by_diff(
@@ -770,7 +770,7 @@ fn restarts_by_diff(
 }
 
 /// Do the two bodies EXECUTE differently — the restart classification's
-/// field set (`cmd`/`cwd`/`args`/`env`/`env_filters`/`strip_env_prefixes`/`secrets`), the same judgement
+/// field set (`cmd`/`cwd`/`args`/`env`/`env_whitelist`/`strip_env_prefixes`/`secrets`), the same judgement
 /// [`restarts_by_diff`] speaks for the apply. The pin's closure
 /// classification uses it: a preset-only re-point with an identical
 /// body moves no attempt.

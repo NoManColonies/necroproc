@@ -155,15 +155,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   its RESOLVED form (a relative path anchored under the `PWD` the
   chain holds at the entry's position — the declared `cwd`'s
   resolution, else the config's own
-  directory; an absolute or `~` path as written) plus its `watchs`
+  directory; an absolute or `~` path as written) plus its `watches`
   lists (process-level ⊕ the
   SELECTED preset's; a preset swap's selection move re-targets the
   watcher) and re-deriving the set whenever the apply
   syncs the view (the metadata's watch generation tick) or the
-  selection moves. A `watchs` path that is a DIRECTORY is watched
+  selection moves. A `watches` path that is a DIRECTORY is watched
   WHOLE — one recursive kernel request, every file under it at any
   depth — its digest the whole subtree's fold; every RELATIVE
-  `watchs` entry — file or directory alike — anchors against the
+  `watches` entry — file or directory alike — anchors against the
   process's effective `cwd` (the declared resolution, else the
   chain's `PWD` — 121's fallback). The kernel's
   overflow word — the Rescan notice that carries no path — is

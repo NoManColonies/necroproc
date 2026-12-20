@@ -814,7 +814,7 @@ fn the_child_s_pwd_names_its_effective_cwd() {
 /// THE DAEMON'S DIRECTORY NEVER REACHES A CHILD (121, end to end):
 /// the daemon launched from a directory that is NOT the config's — a
 /// cwd-less process, a cwd-less `postmortem` hook, a relative env
-/// file and a relative `watchs` entry. The chain opens `PWD` at the
+/// file and a relative `watches` entry. The chain opens `PWD` at the
 /// config dir: the child runs THERE (`cwd` receipt, the delivered
 /// `PWD`), `DAEMON_PWD` names the daemon's other directory, the env
 /// file's `$PWD` value reads the config dir, the watched entry roots
@@ -840,7 +840,7 @@ fn the_daemon_s_directory_never_reaches_a_child() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: drifter121\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - drifting\n      - --stdout-every\n      - \"200\"\n    env_files: [./drifter.env]\n    watchs: [./drifter-watch]\n    postmortem:\n      - cmd: {poltergeist}\n        args: [--print-cwd, --stdout-text, hook-cwd-proved, --exit-after, \"1\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 120\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: drifter121\n    cmd: {poltergeist}\n    args:\n      - --print-cwd\n      - --print-env\n      - --stdout-text\n      - drifting\n      - --stdout-every\n      - \"200\"\n    env_files: [./drifter.env]\n    watches: [./drifter-watch]\n    postmortem:\n      - cmd: {poltergeist}\n        args: [--print-cwd, --stdout-text, hook-cwd-proved, --exit-after, \"1\"]\n",
             socket.display()
         ),
     )

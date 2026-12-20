@@ -23,8 +23,8 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
                 process_env: Default::default(),
                 preset_env_files: Vec::new(),
                 preset_env: Default::default(),
-                process_env_filters: None,
-                preset_env_filters: None,
+                process_env_whitelist: None,
+                preset_env_whitelist: None,
                 process_strip_env_prefixes: Vec::new(),
                 preset_strip_env_prefixes: Vec::new(),
             },
@@ -40,7 +40,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
             on_healthy: Vec::new(),
             secrets: Vec::new(),
             check: None,
-            watchs: crate::entity::WatchLayers::default(),
+            watches: crate::entity::WatchLayers::default(),
         },
     );
     let meta = Arc::new(ProcessMetadata::new(

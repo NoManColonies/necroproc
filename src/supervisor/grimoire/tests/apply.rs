@@ -670,7 +670,7 @@ processes:
     );
 }
 
-/// THE APPLY'S GATE LAW (134): an `env_filters` edit is an execution
+/// THE APPLY'S GATE LAW (134): an `env_whitelist` edit is an execution
 /// change — the running preset's own (or the process-level list,
 /// riding every preset's instruction) restarts the attempt in place;
 /// ANOTHER preset's edit is silent (its raise carries it); a
@@ -693,10 +693,10 @@ processes:
     presets:
       - name: dev
         cmd: /usr/bin/true
-        env_filters: [{pattern}]
+        env_whitelist: [{pattern}]
       - name: prod
         cmd: /usr/bin/true
-        env_filters: [OTHER_.*]
+        env_whitelist: [OTHER_.*]
 "
         )
     };
@@ -710,10 +710,10 @@ processes:
     presets:
       - name: dev
         cmd: /usr/bin/true
-        env_filters: [{pattern}]
+        env_whitelist: [{pattern}]
       - name: prod
         cmd: /usr/bin/true
-        env_filters: [RENAMED_.*]
+        env_whitelist: [RENAMED_.*]
 "
         )
     };
@@ -771,7 +771,7 @@ processes:
 }
 
 /// THE PROCESS-LEVEL GATE RIDES EVERY PRESET: editing the
-/// process-level `env_filters` (legal beside explicit presets — the
+/// process-level `env_whitelist` (legal beside explicit presets — the
 /// env layers' exemption) is an execution change for the running
 /// preset, whatever it is.
 #[test]
@@ -789,7 +789,7 @@ fn a_process_level_filters_edit_restarts_the_running_preset() {
             "
 processes:
   - name: app
-    env_filters: [{pattern}]
+    env_whitelist: [{pattern}]
     presets:
       - name: dev
         cmd: /usr/bin/true

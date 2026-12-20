@@ -1,6 +1,6 @@
 //! The per-process file watcher: the
 //! process's `env_files` entries — process-level and across its
-//! presets — join the watched set, and so do its `watchs` paths
+//! presets — join the watched set, and so do its `watches` paths
 //! (process-level ⊕ the SELECTED preset's). The layered walk itself
 //! (the resolution the spawn builds) lives in the child [`layers`]
 //! topic (the file law). One watcher task per HANDLE (the supervision
@@ -9,7 +9,7 @@
 //!
 //! The rules the watch obeys:
 //!
-//! - RESOLVED PATHS, RE-RESOLVED: env_file and watchs paths are
+//! - RESOLVED PATHS, RE-RESOLVED: env_file and watches paths are
 //!   env-resolvable, so the watcher watches the EXPANDED
 //!   paths — never a literal `$VAR` (an unresolvable one simply
 //!   contributes nothing). The env_file's resolution is the spawn's
@@ -30,17 +30,17 @@
 //!   (bumped by every `sync_config` — and by the config watcher's
 //!   server-file hot-reload stroke) tells this watcher to re-derive
 //!   the watch list onto the newly resolved set — for the
-//!   watchs family a field edit is config sync only, the attempt
+//!   watches family a field edit is config sync only, the attempt
 //!   untouched.
 //! - TWO FAMILIES, TWO SCOPING LAWS: env_files entries sit watched
 //!   across ALL presets (env resolution is at-spawn, so the
 //!   classification decides at event time which preset a change
 //!   feeds — and a later swap makes an unselected feeder live);
-//!   watchs paths follow the SELECTION — the effective set is
+//!   watches paths follow the SELECTION — the effective set is
 //!   process-level ⊕ the selected preset's, an unselected preset's
 //!   list watches nothing, and a preset swap (the selection's move)
 //!   re-targets the watcher onto the new selection's set.
-//! - A DIRECTORY IS A TREE: a `watchs` entry whose resolved path IS a
+//! - A DIRECTORY IS A TREE: a `watches` entry whose resolved path IS a
 //!   directory is watched WHOLE — one recursive kernel request, every
 //!   file under it at any depth, no further syntax — and a change
 //!   ANYWHERE under it is a change to the watched thing: one settled
@@ -70,7 +70,7 @@
 //! - THE CLASSIFICATION, VERBATIM, per family: an env_files
 //!   change restarts when the file feeds the running attempt's own
 //!   BIRTH instruction (the files it actually read at raise); a
-//!   watchs change restarts when the path is in the SELECTED preset's
+//!   watches change restarts when the path is in the SELECTED preset's
 //!   CURRENT declaration — the view's vocabulary, not the birth
 //!   snapshot's, because a field edit re-targets without a restart
 //!   and the fresh declaration watches from now on. Either way the
@@ -80,7 +80,7 @@
 //!   is its root — no new arm).
 //! - THE TEMPO: the fresh attempt re-reads its env files at
 //!   raise (env resolution is spawn-time) and re-execs fresh code for
-//!   the watchs family, so new state flows with no further machinery;
+//!   the watches family, so new state flows with no further machinery;
 //!   the retiring attempt dies under the grace it was born under,
 //!   writes no death banner, and records nothing in `LastDeath` — the
 //!   `(file-change)` raise banner IS the boundary.
@@ -119,7 +119,7 @@
 //!   an event the watcher acts on — the digest gate reads `None` for
 //!   it, so the failure surfaces only when it matters, at the
 //!   next raise, through the existing spawn-failure family (an
-//!   `env_files` entry's case) or never (a `watchs` path is no input at
+//!   `env_files` entry's case) or never (a `watches` path is no input at
 //!   spawn — its absence is just nothing watched). A vanished tree
 //!   root reads `None` the same way; a missing directory at attach
 //!   warns and watches nothing. The watcher never crashes the daemon
@@ -244,7 +244,7 @@ pub(super) async fn run(
 
     let mut generation = meta.watch_generation.subscribe();
     // The selection watchable — the PRESET-SWAP arm: the effective
-    // watchs set follows the selection, so the selection's move (a
+    // watches set follows the selection, so the selection's move (a
     // swap's announce, or any raise walk's birth capture) re-derives
     // the watch list onto the new selection's set.
     let mut selection = meta.selection.subscribe();
@@ -267,7 +267,7 @@ pub(super) async fn run(
             },
             _ = generation.changed() => Flow::Tick(Tick::Rescan),
             // THE SELECTION ARM: a preset swap moved the selection —
-            // the new selection's watchs take over (the set-moved
+            // the new selection's watches take over (the set-moved
             // guard below keeps an unchanged set's digests).
             _ = selection.changed() => Flow::Tick(Tick::Rescan),
             // THE RETIREMENT ARM (the probes' law): the handle's
@@ -304,7 +304,7 @@ pub(super) async fn run(
             Tick::Rescan => {
                 // The apply synced the view or the selection moved:
                 // the resolved set may have moved (an env change
-                // re-expands the paths; a swap or a `watchs` field
+                // re-expands the paths; a swap or a `watches` field
                 // edit re-targets the selected set). Wholesale
                 // re-attach — unwatch everything, watch the fresh
                 // set. An unchanged set costs one resolution and
@@ -627,7 +627,7 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
             // directory. Nothing is watched, and the warn says so.
             tracing::warn!(
                 file = %entry.path.display(),
-                "a file-kind watchs entry names a directory on disk — \
+                "a file-kind watches entry names a directory on disk — \
                  watching nothing; the daemon runs on"
             );
             continue;
@@ -640,7 +640,7 @@ fn attach<W: notify_debouncer_full::notify::Watcher, C: notify_debouncer_full::F
                 // its anchor at the walk).
                 tracing::warn!(
                     dir = %entry.path.display(),
-                    "the declared watchs directory is missing — nothing \
+                    "the declared watches directory is missing — nothing \
                      is watched; the daemon runs on"
                 );
                 continue;
@@ -752,10 +752,10 @@ fn names(path: &std::path::Path, entry: &Watched) -> bool {
 /// resolved, deduped, sorted. TWO FAMILIES, TWO SCOPING LAWS: the
 /// env_file paths of EVERY preset in the view (the classification
 /// decides at event time which preset a change feeds — a later swap
-/// makes an unselected feeder live), plus the SELECTED watchs set
+/// makes an unselected feeder live), plus the SELECTED watches set
 /// (process-level ⊕ the selected preset's — an unselected preset's
 /// list watches nothing, and a swap re-targets). The env files ride
-/// file-kind by construction; the watchs carry their own kinds.
+/// file-kind by construction; the watches carry their own kinds.
 fn watch_set(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
@@ -777,15 +777,15 @@ fn watch_set(
         })
         .collect();
     drop(view);
-    set.extend(selected_watchs(meta, daemon_env, daemon_cwd));
+    set.extend(selected_watches(meta, daemon_env, daemon_cwd));
     set.sort();
     set.dedup();
     set
 }
 
-/// The SELECTED watchs set — process-level ⊕ the selected preset's
+/// The SELECTED watches set — process-level ⊕ the selected preset's
 /// entries, resolved from the CURRENT view. The birth law holds the
-/// attempt, but the DECLARATION is the view's: a `watchs` field edit
+/// attempt, but the DECLARATION is the view's: a `watches` field edit
 /// is a config sync (no restart), so the watcher reads the
 /// fresh vocabulary, never the birth snapshot's. The preset name
 /// comes from the selection (the watcher only exists beside a raised
@@ -793,7 +793,7 @@ fn watch_set(
 /// view no longer holds contributes nothing (the apply's own
 /// classification
 /// owns the attempt).
-fn selected_watchs(
+fn selected_watches(
     meta: &ProcessMetadata,
     daemon_env: &BTreeMap<String, String>,
     daemon_cwd: Option<&std::path::Path>,
@@ -819,7 +819,7 @@ fn selected_watchs(
 /// it actually read at raise (env_file is an execution field — a
 /// post-apply selection and view can only disagree while a classified
 /// walk is in flight, and an in-flight walk completes on its own
-/// birth). THE WATCHS FAMILY: the SELECTED preset's CURRENT
+/// birth). THE WATCHES FAMILY: the SELECTED preset's CURRENT
 /// declaration — the view's vocabulary, because a field edit
 /// re-targets without a restart and the fresh declaration watches
 /// from now on (the new path's edit restarts; the old path's no
@@ -849,8 +849,8 @@ fn restart_warranted(
     if env_files.iter().any(|(file, _)| file == path) {
         return true;
     }
-    // The watchs family: the selected preset's current declaration.
-    selected_watchs(meta, daemon_env, daemon_cwd)
+    // The watches family: the selected preset's current declaration.
+    selected_watches(meta, daemon_env, daemon_cwd)
         .iter()
         .any(|entry| entry.path == path)
 }

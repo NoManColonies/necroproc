@@ -4,6 +4,84 @@
 
 use super::*;
 
+#[test]
+fn field_aliases_read_either_spelling_write_only_the_canonical_key_and_reject_both() {
+    fn check<T: serde::de::DeserializeOwned + serde::Serialize + std::fmt::Debug>(
+        base: &str,
+        old: &str,
+        new: &str,
+    ) {
+        let read = |fields: &str| yaml_serde::from_str::<T>(&format!("{base}\n{fields}"));
+        let write = |fields: &str| serde_json::to_value(read(fields).unwrap()).unwrap();
+        let legacy = format!("{old}: [APP_.*]");
+        let current = format!("{new}: [APP_.*]");
+        let result = write(&legacy);
+        assert_eq!(result, write(&current));
+        assert_eq!(result[new], serde_json::json!(["APP_.*"]));
+        assert!(result.get(old).is_none());
+        for fields in [
+            format!("{legacy}\n{current}"),
+            format!("{current}\n{legacy}"),
+        ] {
+            let error = read(&fields).unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("duplicate field `{new}`")),
+                "{error}"
+            );
+        }
+        if new == "env_whitelist" {
+            assert!(write("").get(new).is_none());
+            for key in [old, new] {
+                assert_eq!(write(&format!("{key}: null")), write(""));
+                assert_eq!(write(&format!("{key}: []"))[new], serde_json::json!([]));
+                let error = read(&format!("{key}: ['foo(']")).unwrap_err().to_string();
+                assert!(
+                    error.contains("invalid `env_whitelist` pattern `foo(`"),
+                    "{error}"
+                );
+            }
+        }
+    }
+
+    let named = "name: app\ncmd: /bin/true";
+    check::<Process>(named, "watchs", "watches");
+    check::<Preset>(named, "watchs", "watches");
+    check::<Process>(named, "env_filters", "env_whitelist");
+    check::<Preset>(named, "env_filters", "env_whitelist");
+    check::<crate::entity::HookScript>("cmd: /bin/true", "env_filters", "env_whitelist");
+    check::<crate::entity::LifecycleHook>("cmd: /bin/true", "env_filters", "env_whitelist");
+}
+
+#[test]
+fn field_aliases_are_local_to_their_mapping() {
+    let process: Process = yaml_serde::from_str(
+        r#"
+name: app
+watchs: [shared.conf]
+env_whitelist: [SHARED]
+env: {watchs: literal, env_filters: untouched}
+presets:
+  - name: dev
+    cmd: /bin/true
+    watches: [dev.conf]
+    env_filters: [DEV]
+    pre_spawn: [{cmd: /bin/true, env_whitelist: [BEFORE]}]
+    on_restart: [{cmd: /bin/true, env_filters: [RESTART]}]
+"#,
+    )
+    .unwrap();
+    let written = serde_json::to_value(process).unwrap();
+    assert_eq!(written["env"]["watchs"], "literal");
+    assert_eq!(written["env"]["env_filters"], "untouched");
+    assert_eq!(written["watches"][0], "shared.conf");
+    assert_eq!(written["env_whitelist"][0], "SHARED");
+    let dev = &written["presets"][0];
+    assert_eq!(dev["watches"][0], "dev.conf");
+    assert_eq!(dev["env_whitelist"][0], "DEV");
+    assert_eq!(dev["pre_spawn"][0]["env_whitelist"][0], "BEFORE");
+    assert_eq!(dev["on_restart"][0]["env_whitelist"][0], "RESTART");
+}
+
 /// THE PRECEDENCE PIN — the search order is the layer law flag >
 /// env > file: an explicit `--config` beats `NECROPROC_CONFIG`,
 /// the env beats the file search, and the empty string reads as

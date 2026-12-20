@@ -832,7 +832,7 @@ fn the_tree_rows_throb_while_a_daemon_side_walk_holds_the_stage() {
              \x20   pre_spawn:\n\
              \x20     - cmd: /bin/sh\n\
              \x20       args: [-c, \"sleep 2\"]\n\
-             \x20   watchs: [./app.conf]\n",
+             \x20   watches: [./app.conf]\n",
             socket.display()
         ),
     )

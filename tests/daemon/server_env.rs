@@ -98,7 +98,7 @@ fn a_server_env_change_syncs_without_restarting_a_live_process() {
 
 /// A SERVER ENV FILE'S SETTLED EDIT HOT-RELOADS WITHOUT A RESTART
 /// (122, ruled — "watched, but don't restart any process"): the
-/// `watchs` entry fed by a server value MOVES with the file's bytes —
+/// `watches` entry fed by a server value MOVES with the file's bytes —
 /// no restart, `/config/pending` reads `none`; the OLD path's edit
 /// restarts nothing, the NEW path's does; the restart verb's walk
 /// reads the new value.
@@ -112,7 +112,7 @@ fn a_server_env_file_edit_hot_reloads_without_a_restart() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: reaimed\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$WATCH_DIR\", --stdout-every, \"200\"]\n    watchs: [$WATCH_DIR]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n  env_files: [./daemon.env]\n\nprocesses:\n  - name: reaimed\n    cmd: {poltergeist}\n    args: [--stdout-text, \"$WATCH_DIR\", --stdout-every, \"200\"]\n    watches: [$WATCH_DIR]\n",
             socket.display()
         ),
     )
@@ -134,7 +134,7 @@ fn a_server_env_file_edit_hot_reloads_without_a_restart() {
     let before = processes(&socket);
     let pid_before = summary(&before, "reaimed")["pid"].clone();
 
-    // THE SERVER FILE REWRITTEN: the watchs entry's feed moves to
+    // THE SERVER FILE REWRITTEN: the watches entry's feed moves to
     // watch-two. THE STROKE: hot-reload — no restart, no pending.
     std::fs::create_dir_all(dir.join("watch-two")).expect("create the second watch");
     std::fs::write(dir.join("daemon.env"), "WATCH_DIR=$PWD/watch-two\n")

@@ -108,7 +108,7 @@ fn the_gate_reads_the_name_before_the_cut() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated\n    cmd: {}\n    cwd: .\n    env:\n      MAP_KEPT: map-kept\n    env_files:\n      - ./gate.env\n    env_filters: [APP_.*]\n    strip_env_prefixes: [APP_]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated\n    cmd: {}\n    cwd: .\n    env:\n      MAP_KEPT: map-kept\n    env_files:\n      - ./gate.env\n    env_whitelist: [APP_.*]\n    strip_env_prefixes: [APP_]\n",
             socket.display(),
             body
         ),

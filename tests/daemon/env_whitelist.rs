@@ -43,7 +43,7 @@ fn the_maps_ride_past_the_list_and_the_files_do_not() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: filtered\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n      MAP_STRAY: map-kept\n    env_files:\n      - ./gate.env\n    env_filters: [KEEP_.*]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: filtered\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n      MAP_STRAY: map-kept\n    env_files:\n      - ./gate.env\n    env_whitelist: [KEEP_.*]\n",
             socket.display(),
             body
         ),
@@ -104,7 +104,7 @@ fn an_empty_list_strips_everything_but_the_maps() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bare\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_files:\n      - ./gate.env\n    env_filters: []\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bare\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_files:\n      - ./gate.env\n    env_whitelist: []\n",
             socket.display(),
             body
         ),
@@ -135,7 +135,7 @@ fn an_empty_list_strips_everything_but_the_maps() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// A HOOK'S LIST IS ITS OWN: the hook's gate retains the hook's env
+/// A hook's legacy `env_filters` key still gates the hook's env
 /// alone — the hook reads its named name and not the stray, the
 /// process (no gate of its own) reads both.
 #[test]
@@ -197,7 +197,7 @@ fn a_bequeathed_name_the_list_excludes_arrives() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bequeathed\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_filters: [KEEP_.*]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo GIFT=bequeathed\"]\n        cwd: .\n        stdout_piped_to: env_bequest\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: bequeathed\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_whitelist: [KEEP_.*]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo GIFT=bequeathed\"]\n        cwd: .\n        stdout_piped_to: env_bequest\n",
             socket.display()
         ),
     )
@@ -274,7 +274,7 @@ fn a_secret_the_list_excludes_arrives() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated-secret\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_filters: [KEEP_.*]\n    secrets:\n      - name: e2e-gate-pass\n        env: SECRET_VAR\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gated-secret\n    cmd: {}\n    cwd: .\n    env:\n      KEEP_ONE: first\n    env_whitelist: [KEEP_.*]\n    secrets:\n      - name: e2e-gate-pass\n        env: SECRET_VAR\n",
             socket.display(),
             body
         ),
@@ -305,6 +305,75 @@ fn a_secret_the_list_excludes_arrives() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
+#[test]
+fn spelling_only_apply_keeps_the_pid_and_the_next_file_restart_keeps_the_gate() {
+    let dir = temp_e2e_dir("necro-aliases-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let watched = dir.join("app.conf");
+    std::fs::write(&watched, "first").unwrap();
+    std::fs::write(dir.join("app.env"), "KEEP_ONE=yes\nDROP_ONE=no\n").unwrap();
+    // Include the PID so the first attempt's retained output cannot satisfy the second wait.
+    std::fs::write(
+        dir.join("show.sh"),
+        r#"
+echo "kept=$KEEP_ONE dropped=${DROP_ONE-absent} pid=$$"
+exec /bin/sleep 60
+"#,
+    )
+    .unwrap();
+    let legacy = format!(
+        r#"server:
+  socket: {}
+processes:
+  - name: app
+    cwd: .
+    cmd: /bin/sh
+    args: [show.sh]
+    env_files: [./app.env]
+    env_filters: [KEEP_.*]
+    watchs: [./app.conf]
+"#,
+        socket.display()
+    );
+    std::fs::write(&config, &legacy).unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let _ = post_json(&socket, "/pin", r#"{"names":["app"]}"#);
+    let check_attempt = |restarts: u64| {
+        wait_for_process(&socket, "app", |p| {
+            p["state"] == "alive" && p["restarts"] == restarts
+        });
+        let pid = summary(&processes(&socket), "app")["pid"].as_u64().unwrap();
+        wait_for_dump(
+            &socket,
+            "app",
+            &format!("kept=yes dropped=absent pid={pid}"),
+        );
+        pid
+    };
+    let pid = check_attempt(0);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), legacy);
+    let canonical = legacy
+        .replace("env_filters:", "env_whitelist:")
+        .replace("watchs:", "watches:");
+    std::fs::write(&config, canonical).unwrap();
+    wait_for_pending(&socket);
+    let (status, body) = post_json(&socket, "/config/apply", "");
+    assert!(
+        status.contains("200") && body.contains(r#""restarted":[]"#),
+        "{status} {body}"
+    );
+    assert_eq!(check_attempt(0), pid);
+    std::fs::write(&watched, "second").unwrap();
+    assert_ne!(check_attempt(1), pid);
+    wait_for_dump(&socket, "app", "spawn #2 (file-change)");
+    let _ = post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// THE APPLY'S GATE LAW, end to end: editing the running body's list
 /// restarts IN PLACE under the `config-apply` banner — the fresh
 /// attempt delivers under the RE-COMPILED set over the FILES while
@@ -320,7 +389,7 @@ fn an_apply_editing_the_filters_restarts_in_place() {
         std::fs::write(
             &config_path,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: restarter\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      ALWAYS: map-held\n    env_files:\n      - ./gate.env\n    env_filters: [{pattern}]\n",
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: restarter\n    cmd: {poltergeist}\n    args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n    cwd: .\n    env:\n      ALWAYS: map-held\n    env_files:\n      - ./gate.env\n    env_whitelist: [{pattern}]\n",
                 socket.display()
             ),
         )
@@ -391,7 +460,7 @@ fn an_apply_editing_another_preset_s_or_a_hook_s_list_is_silent() {
         std::fs::write(
             &config_path,
             format!(
-                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: keeper\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n        cwd: .\n        env:\n          DEV_ONE: kept\n        env_filters: [DEV_.*]\n        pre_spawn:\n          - cmd: /bin/true\n            cwd: .\n            env_filters: [{hook}]\n      - name: prod\n        cmd: /bin/true\n        env_filters: [{other}]\n",
+                "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: keeper\n    presets:\n      - name: dev\n        cmd: {poltergeist}\n        args: [--print-env, --stdout-text, heartbeating, --stdout-every, \"200\"]\n        cwd: .\n        env:\n          DEV_ONE: kept\n        env_whitelist: [DEV_.*]\n        pre_spawn:\n          - cmd: /bin/true\n            cwd: .\n            env_whitelist: [{hook}]\n      - name: prod\n        cmd: /bin/true\n        env_whitelist: [{other}]\n",
                 socket.display()
             ),
         )
@@ -452,7 +521,7 @@ fn a_broken_pattern_refuses_the_boot_with_the_parse_s_words() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hasty\n    cmd: /bin/true\n    env_filters: ['foo(']\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: hasty\n    cmd: /bin/true\n    env_whitelist: ['foo(']\n",
             socket.display()
         ),
     )

@@ -1,4 +1,4 @@
-//! The instruction's body: the RAW env and watchs layers, the hook
+//! The instruction's body: the RAW env and watches layers, the hook
 //! script (the liturgies' unit), and the fully-resolved spawn
 //! instruction itself — structures only, the config's vocabulary
 //! carried AS WRITTEN.
@@ -120,7 +120,7 @@ pub struct EnvLayers {
     /// SEQUENTIALLY in declaration order as the layer joins.
     pub preset_env: EnvMap,
     /// THE DELIVERY GATE (134) at process level — the config's
-    /// `env_filters` list, its patterns ALREADY COMPILED (the compile
+    /// `env_whitelist` list, its patterns ALREADY COMPILED (the compile
     /// rides the DTO: done as the config read; nothing compiles at a
     /// delivery). Rides BOTH shapes: every preset's instruction
     /// carries the process-level list. THE GATE SITS BETWEEN THE
@@ -131,13 +131,13 @@ pub struct EnvLayers {
     /// delivery-gate fact only — the plan, every field's expansion
     /// and the watcher read the whole env.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub process_env_filters: Option<crate::config::EnvFilters>,
+    pub process_env_whitelist: Option<crate::config::EnvFilters>,
     /// The gate at preset level — THIS preset's own list; the union
     /// with the process-level list governs (a name matching either
     /// arrives). The implicit `default`'s slot is empty (the
     /// `env_files` law).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub preset_env_filters: Option<crate::config::EnvFilters>,
+    pub preset_env_whitelist: Option<crate::config::EnvFilters>,
     /// THE CUT (135) at process level — the config's
     /// `strip_env_prefixes` list, literal prefixes, nothing compiled.
     /// Rides BOTH shapes: every preset's instruction carries the
@@ -317,8 +317,8 @@ pub struct HookScript {
     /// against them — the gate is a delivery fact, never an expansion
     /// one). A hook's list edit is a config SYNC, never a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "crate::config::schema_env_filters")]
-    pub env_filters: Option<crate::config::EnvFilters>,
+    #[schemars(schema_with = "crate::config::schema_env_whitelist")]
+    pub env_whitelist: Option<crate::config::EnvFilters>,
     /// THIS hook's own cut (135) — the process-level list's law
     /// verbatim (literal prefixes, the longest of several matches,
     /// the remainder never re-tested, a cut leaving nothing leaving
@@ -368,8 +368,8 @@ struct HookScriptRaw {
     failure_mode: HookFailureMode,
     #[serde(default)]
     secrets: Vec<SecretRef>,
-    #[serde(default)]
-    env_filters: Option<crate::config::EnvFilters>,
+    #[serde(default, alias = "env_filters")]
+    env_whitelist: Option<crate::config::EnvFilters>,
     #[serde(default)]
     strip_env_prefixes: Vec<String>,
 }
@@ -417,7 +417,7 @@ impl<'de> Deserialize<'de> for HookScript {
             stdout_piped_to,
             failure_mode: raw.failure_mode,
             secrets: raw.secrets,
-            env_filters: raw.env_filters,
+            env_whitelist: raw.env_whitelist,
             strip_env_prefixes: raw.strip_env_prefixes,
         })
     }
@@ -517,9 +517,13 @@ pub struct LifecycleHook {
     /// the files and the map); the gate rides at the hook's build
     /// end, so the walk sees the
     /// env this list allowed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(schema_with = "crate::config::schema_env_filters")]
-    pub env_filters: Option<crate::config::EnvFilters>,
+    #[serde(
+        default,
+        alias = "env_filters",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(schema_with = "crate::config::schema_env_whitelist")]
+    pub env_whitelist: Option<crate::config::EnvFilters>,
     /// THIS hook's own cut — the [`HookScript`] list's law verbatim,
     /// ITS OWN LIST (the process's never reaches a hook); the cut
     /// sits between the files and the map (ruled) — this hook's own
@@ -530,10 +534,10 @@ pub struct LifecycleHook {
     pub strip_env_prefixes: Vec<String>,
 }
 
-/// The RAW watchs layers an instruction carries — file paths AS
+/// The RAW watches layers an instruction carries — file paths AS
 /// WRITTEN in the config (relative and `$VAR` forms intact), resolved
 /// by the file watcher (`crate::supervisor::file_watch`), never by the
-/// spawn path: a watchs path is not an env input. The resolution law
+/// spawn path: a watches path is not an env input. The resolution law
 /// is the spawn walk's OWN (one resolution law, two consumers): the
 /// walk opens with the chain's variables and the `cwd` step (the
 /// law's first step of its layer),
@@ -547,10 +551,10 @@ pub struct LifecycleHook {
 /// depth).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct WatchLayers {
-    /// Process-level watchs paths — AS WRITTEN (the config's
+    /// Process-level watches paths — AS WRITTEN (the config's
     /// vocabulary).
     pub process: Vec<PathBuf>,
-    /// Preset-level watchs paths — AS WRITTEN; they join only while
+    /// Preset-level watches paths — AS WRITTEN; they join only while
     /// THIS preset holds the selection (a preset swap re-targets the
     /// watcher).
     pub preset: Vec<PathBuf>,
@@ -622,12 +626,12 @@ pub struct ProcessInstruction {
     pub config_dir: PathBuf,
     /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,
-    /// RAW watchs layers — the files whose settled changes restart the
+    /// RAW watches layers — the files whose settled changes restart the
     /// running attempt. AS WRITTEN; the file watcher
     /// resolves them against the same layered walk the spawn builds.
     /// NOT an execution field: a field edit is a config sync,
     /// never a restart.
-    pub watchs: WatchLayers,
+    pub watches: WatchLayers,
     /// Preset-specific dependency graph edges; the gate requires each of
     /// these `Alive` before the spawn attempt (deferred deps are skipped
     /// in the parent's gate and wait on the parent instead).
