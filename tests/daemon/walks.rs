@@ -432,16 +432,16 @@ fn the_unpin_latch_and_cascade_over_the_wire() {
 
     // Unpin api: the last ref chain releases — the cascade takes the
     // auto-raised... this postgres is now held ONLY by api (its own pin
-    // is gone) — both die, and the SIGTERM trail lands in the dumps.
+    // is gone) — both die, and the SIGINT trail lands in the dumps.
     let (head, _) = post_json(&socket, "/unpin", r#"{"names":["api"]}"#);
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     wait_for_process(&socket, "api", |p| p["state"] == "banished");
     wait_for_process(&socket, "postgres", |p| p["state"] == "banished");
 
-    // The forensic trail: poltergeist reported SIGTERM before dying.
-    let dump = wait_for_dump(&socket, "postgres", "received SIGTERM (15)");
+    // The forensic trail: poltergeist reported SIGINT before dying.
+    let dump = wait_for_dump(&socket, "postgres", "received SIGINT (2)");
     assert!(dump.contains("wal-flush"), "its own stream: {dump}");
-    let dump = wait_for_dump(&socket, "api", "received SIGTERM (15)");
+    let dump = wait_for_dump(&socket, "api", "received SIGINT (2)");
     assert!(dump.contains("server-up"), "its own stream: {dump}");
 
     // Every kill-owned ending speaks — api's own unpin AND
@@ -559,7 +559,7 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
 
 /// THE BANISHED-DEP LAW, raced — the swap-back shape: A depends on B &
 /// C; swapping A to a DEP-LESS preset prunes both (B's kill ladder
-/// hangs on the ignored TERM — the `dying` window is real), and
+/// hangs on the ignored INT — the `dying` window is real), and
 /// swapping A BACK lands while that ladder is still in flight. The
 /// parent's initialization WAITS THE LADDER OUT and RE-RAISES the deps
 /// fresh: the swap-back completes, all alive, no `deps-failed`
@@ -576,7 +576,7 @@ fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo b-verse; sleep 60\"]\n    stop_timeout: \"1s\"\n  - name: dep-c\n    cmd: {poltergeist}\n    args: [--stdout-text, c-verse, --stdout-every, 200]\n  - name: svc\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [dep-b, dep-c]\n      - name: bare\n        cmd: {poltergeist}\n        args: [--stdout-text, bare-verse, --stdout-every, 200]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep-b\n    cmd: /bin/sh\n    args: [-c, \"trap '' INT; echo b-verse; sleep 60\"]\n    stop_timeout: \"1s\"\n  - name: dep-c\n    cmd: {poltergeist}\n    args: [--stdout-text, c-verse, --stdout-every, 200]\n  - name: svc\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, server-up, --stdout-every, 200]\n        depends_on: [dep-b, dep-c]\n      - name: bare\n        cmd: {poltergeist}\n        args: [--stdout-text, bare-verse, --stdout-every, 200]\n",
             socket.display()
         ),
     )
@@ -596,7 +596,7 @@ fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
         .expect("attempts");
 
     // THE SWAP AWAY, onto the DEP-LESS preset: both deps prune (dep-b's
-    // ladder hangs on the ignored TERM for its full 1s grace). The
+    // ladder hangs on the ignored INT for its full 1s grace). The
     // reply lands when the walk does — the deps are `dying` or freshly
     // `banished` here.
     let (head, _) = post_json(&socket, "/pin", r#"{"names":["svc"],"preset":"bare"}"#);

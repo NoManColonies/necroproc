@@ -1238,10 +1238,15 @@ claim).
 ## Graceful shutdown
 
 `necroproc shutdown` (or `POST /shutdown`): every pin is released, children
-exit through the stop ladder (`SIGTERM`, the process's `stop_timeout`, then
-`SIGKILL`), and the daemon exits. The kill ladder is also the teardown path
-for every death the daemon performs: the watcher thread owns the blocking
-signals, the state machine only ever enqueues. The cascade's TAIL is the
+exit through the stop ladder, and the daemon exits. The watcher writes
+Ctrl-C to the retiring attempt's PTY master, just as a terminal does.
+With normal terminal settings the foreground group receives `SIGINT`;
+in raw mode the application reads the byte itself. A failed write logs
+a warning without sending a substitute signal. Even a blocked write
+cannot extend `stop_timeout`: if the child still lives when grace ends,
+the watcher sends `SIGKILL` to its process group. Restarts use the same
+ladder. Hooks run on pipes and keep their own signal ladder.
+The cascade's TAIL is the
 snapshot dump: each process with a configured `snapshot_file` that was
 summoned at least once writes its screen to the file — atomically
 (hidden tmp sibling + rename, so a crash mid-write leaves the previous
@@ -1267,6 +1272,6 @@ into the boot's re-run instead of the goodbye.
 The controllable test spirit — `--stdout-text/--stderr-text` streams on
 timers, `--crash-after`/`--exit-after` deaths with `--exit-code`,
 `--panic`, `--read-stdin` (proves the daemon's `/dev/null` wiring),
-`--ignore-term` (SIGTERM receipts printed, death only by SIGKILL),
+`--ignore-int` and `--ignore-term` (report the corresponding signal but ignore it),
 `--winsize-at-boot` (prints the tty's geometry at birth). Its receipts are
 how E2Es watch the resize machinery from the child's side.

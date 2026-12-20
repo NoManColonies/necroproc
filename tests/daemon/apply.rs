@@ -789,7 +789,7 @@ fn a_stop_timeout_change_is_sync_only_and_the_tempo_holds() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' INT; echo tempo-verse-old; sleep 60\"]\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )

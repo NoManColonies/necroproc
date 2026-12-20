@@ -106,7 +106,7 @@ async fn the_healthcheck_verdict_walks_the_postmortem_liturgy() {
     meta.health.send_replace(crate::entity::Health::Pending);
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     let (_keep, tx) = watcher(&grimoire, &meta).await;
-    let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
+    let (event, _) = adoptable(&meta, "trap '' INT; while :; do :; done");
     tx.send(event).expect("watchdog alive");
     meta.state.send_replace(State::Rising);
 

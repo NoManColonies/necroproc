@@ -26,7 +26,7 @@ use serde::Serialize;
 #[cfg(test)]
 mod tests;
 
-/// The grace window between SIGTERM and SIGKILL when a preset leaves
+/// The grace window between PTY Ctrl-C and SIGKILL when a preset leaves
 /// `stop_timeout` unset. 5s matches the config example
 /// example's explicit value. Tune here, one place.
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(5);

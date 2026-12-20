@@ -639,7 +639,7 @@ pub struct ProcessInstruction {
     /// already-running process.
     #[serde(default)]
     pub deferred: bool,
-    /// Grace window between SIGTERM and SIGKILL.
+    /// Grace window between PTY Ctrl-C and SIGKILL.
     pub stop_timeout: Duration,
     /// The screen-snapshot destination, ABSOLUTE (resolved vs the
     /// config dir at load). A PROCESS-level fact — every preset of the

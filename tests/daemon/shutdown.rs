@@ -166,7 +166,7 @@ fn ctrl_c_walks_the_shutdown_verbs_path() {
     assert!(exited, "the daemon process itself must exit");
 }
 
-/// The rip test's config: postgres ignores SIGTERM (`--ignore-term`),
+/// The rip test's config: postgres ignores SIGINT (`--ignore-int`),
 /// so the kill ladder walks its full stop_timeout grace — a seconds-wide
 /// settle window the rip lands inside, deterministic without sleeps.
 fn write_ignore_term_config(dir: &Path, socket: &Path) -> PathBuf {
@@ -175,7 +175,7 @@ fn write_ignore_term_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200, --ignore-term]\n    stop_timeout: \"3s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200, --ignore-int]\n    stop_timeout: \"3s\"\n",
             socket.display()
         ),
     )
@@ -218,9 +218,9 @@ fn a_client_ripped_mid_shutdown_never_strands_the_daemon() {
     // THE MID-SETTLE GATE, over the wire: the `dying` state means the
     // marks landed and the kill ladder is running — the reply is still
     // unsent, the settle provably mid-flight. The rip lands HERE,
-    // inside the settle, not after it. (`--ignore-term` +
+    // inside the settle, not after it. (`--ignore-int` +
     // `stop_timeout` widen the window when the grace holds; whether the
-    // fresh child's signal handler beat the SIGTERM or not, the dying
+    // fresh child's signal handler beat the SIGINT or not, the dying
     // state is the gate's truth, never a sleep.)
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

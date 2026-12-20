@@ -386,7 +386,6 @@ impl Grimoire {
             pid: AtomicU32::new(0),
             spawned_at_ms: AtomicU64::new(0),
             master: parking_lot::Mutex::new(None),
-            writer: parking_lot::Mutex::new(None),
             kill_tx,
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),
@@ -748,11 +747,8 @@ pub(crate) fn raise_attempt(
             }
             // The fresh pty replaces the old one in place — the old
             // master's drop (SIGHUP to a session that is already gone
-            // after the retire ladder) is part of the assignment; the
-            // old writer's drop (the synthetic `\n` + VEOF) lands in
-            // the same already-gone session.
+            // after the retire ladder) is part of the assignment.
             *handle.master.lock() = Some(raised.master);
-            *handle.writer.lock() = raised.writer;
             handle.pid.store(raised.pid, Ordering::Release);
             handle.spawned_at_ms.store(
                 crate::util::time::epoch_ms(jiff::Timestamp::now()).unwrap_or(0),

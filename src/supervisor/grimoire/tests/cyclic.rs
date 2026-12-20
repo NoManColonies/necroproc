@@ -30,7 +30,6 @@ fn seat_handle(grimoire: &Grimoire, name: &str, state: State) -> Arc<ProcessHand
         pid: AtomicU32::new(0),
         spawned_at_ms: AtomicU64::new(0),
         master: Mutex::new(None),
-        writer: Mutex::new(None),
         kill_tx,
         state_lock: Mutex::new(()),
         probe: Mutex::new(None),

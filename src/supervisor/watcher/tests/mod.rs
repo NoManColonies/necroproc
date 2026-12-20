@@ -181,7 +181,9 @@ fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> (WatchEvent, u32) {
     let child = pair.slave.spawn_command(cmd).expect("spawn the child");
     let pid = child.process_id().expect("a spawned child has a pid");
     let reader = pair.master.try_clone_reader().expect("clone the reader");
-    let pump = crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta));
+    let mut pump =
+        crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta));
+    pump.interrupt = Some(crate::supervisor::spawn::master_input(&*pair.master).unwrap());
     (WatchEvent::Adopt { child, pump }, pid)
 }
 

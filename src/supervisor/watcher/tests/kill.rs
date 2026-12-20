@@ -21,6 +21,46 @@ async fn kill_runs_the_ladder_and_banishes() {
 }
 
 #[tokio::test]
+async fn raw_mode_receives_the_literal_ctrl_c_byte() {
+    let meta = metadata();
+    let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+    let (_keep, tx) = watcher(&grimoire, &meta).await;
+    let (event, _) = adoptable(
+        &meta,
+        "stty raw -echo; echo raw-ready; set -- $(od -An -tx1 -N1); echo input-$1",
+    );
+    tx.send(event).expect("watchdog alive");
+    wait_for_async(|| screen_text(&meta).contains("raw-ready")).await;
+    meta.state.send_replace(State::Alive);
+    meta.state.send_replace(State::Dying);
+    wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+    let text = screen_text(&meta);
+    assert!(text.contains("input-03"), "{text:?}");
+}
+
+#[tokio::test]
+async fn failed_ctrl_c_write_waits_for_grace_without_a_signal_fallback() {
+    let meta = metadata();
+    meta.selection.send_replace(Some(instruction("/bin/true")));
+    let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+    let (_keep, tx) = watcher(&grimoire, &meta).await;
+    let (mut event, _) = adoptable(&meta, "echo ready-for-stop; exec sleep 30");
+    let WatchEvent::Adopt { pump, .. } = &mut event else {
+        unreachable!()
+    };
+    // A read-only descriptor makes the write fail. A signal fallback
+    // would end sleep immediately rather than exhausting the grace.
+    pump.interrupt = Some(std::fs::File::open("/dev/null").unwrap());
+    tx.send(event).expect("watchdog alive");
+    wait_for_async(|| screen_text(&meta).contains("ready-for-stop")).await;
+    meta.state.send_replace(State::Alive);
+    let started = Instant::now();
+    meta.state.send_replace(State::Dying);
+    wait_for_async(|| matches!(*meta.state.borrow(), State::Banished)).await;
+    assert!(started.elapsed() >= Duration::from_millis(300));
+}
+
+#[tokio::test]
 async fn a_kill_of_a_corpse_takes_the_quiet_pass() {
     let meta = metadata();
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
@@ -68,7 +108,7 @@ async fn an_intentional_death_clears_the_selection() {
 
 #[tokio::test]
 async fn the_grace_ladder_escalates_to_sigkill() {
-    // The group leader ignores SIGTERM and has no children that would
+    // The group leader ignores SIGINT and has no children that would
     // die on its behalf — only the SIGKILL escalation ends it.
     let meta = metadata();
     // The ladder reads the grace from the CURRENT selection (as the
@@ -76,7 +116,7 @@ async fn the_grace_ladder_escalates_to_sigkill() {
     meta.selection.send_replace(Some(instruction("/bin/true")));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
     let (_keep, tx) = watcher(&grimoire, &meta).await;
-    let (event, _) = adoptable(&meta, "trap '' TERM; while :; do :; done");
+    let (event, _) = adoptable(&meta, "trap '' INT; while :; do :; done");
     tx.send(event).expect("watchdog alive");
     tokio::time::sleep(Duration::from_millis(200)).await;
 
@@ -127,7 +167,6 @@ async fn a_pruned_sole_held_dep_is_attributed_on_the_hub() {
             pid: std::sync::atomic::AtomicU32::new(0),
             spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
             master: parking_lot::Mutex::new(None),
-            writer: parking_lot::Mutex::new(None),
             kill_tx: tokio::sync::mpsc::unbounded_channel().0,
             state_lock: parking_lot::Mutex::new(()),
             probe: parking_lot::Mutex::new(None),

@@ -9,7 +9,7 @@ use crate::common::*;
 use crate::helpers::*;
 
 /// `restarting` IS A WIRE WORD, VISIBLE MID-WALK: a live bounce whose
-/// stop ladder takes the grace window (the child traps TERM, the
+/// stop ladder takes the grace window (the child traps INT, the
 /// stop_timeout holds the kill stage) leaves the walk's command state
 /// ON the snapshot between the verb's receipt and the fresh attempt's
 /// verdict — then the walk lands alive and the receipt's attempt
@@ -23,7 +23,7 @@ fn restarting_is_visible_mid_walk_on_the_wire() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: stubborn\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: stubborn\n    cmd: {poltergeist}\n    args: [--ignore-int]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )
@@ -36,7 +36,7 @@ fn restarting_is_visible_mid_walk_on_the_wire() {
     post_json(&socket, "/pin", r#"{"names":["stubborn"]}"#);
     wait_for_process(&socket, "stubborn", |p| p["state"] == "alive");
     // THE CHILD SETTLES: the signal handlers register within the
-    // process's first milliseconds — the verb's TERM must hit a child
+    // process's first milliseconds — the verb's INT must hit a child
     // whose ignore is installed, never a startup race.
     std::thread::sleep(Duration::from_millis(300));
 
@@ -47,7 +47,7 @@ fn restarting_is_visible_mid_walk_on_the_wire() {
     assert!(body.contains("\"attempt\":2"), "{body}");
 
     // THE WORD ON THE WIRE: the snapshot speaks `restarting` while the
-    // kill ladder holds the walk (the trapped TERM burns the grace).
+    // kill ladder holds the walk (the trapped INT burns the grace).
     let mut saw_restarting = false;
     let deadline = Instant::now() + Duration::from_secs(6);
     while Instant::now() < deadline {

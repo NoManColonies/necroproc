@@ -44,11 +44,18 @@ impl From<OutputChunk> for Vec<u8> {
 pub struct AttemptPump {
     pub handle: JoinHandle<()>,
     done: Arc<AtomicBool>,
+    /// The watchdog outlives the last process handle. Keep the stop
+    /// byte tied to this attempt's PTY even across a handle drop.
+    pub(crate) interrupt: Option<std::fs::File>,
 }
 
 impl AttemptPump {
     pub fn new(handle: JoinHandle<()>, done: Arc<AtomicBool>) -> Self {
-        Self { handle, done }
+        Self {
+            handle,
+            done,
+            interrupt: None,
+        }
     }
 
     /// Whether the feed has ended (the thread may not be fully reaped yet).

@@ -78,11 +78,8 @@ pub enum SpawnError {
         backtrace: snafu::Backtrace,
     },
 
-    /// Taking the pty master writer failed — the stdin bequest's
-    /// injection could not arm (portable-pty allows exactly one
-    /// writer per master, and the tty refused the take or the feed's
-    /// fd duplicate).
-    #[snafu(display("could not arm the stdin injection: {source}"))]
+    /// Duplicating the PTY master for Ctrl-C or the stdin feed failed.
+    #[snafu(display("could not prepare PTY input: {source}"))]
     Writer {
         source: anyhow::Error,
         backtrace: snafu::Backtrace,

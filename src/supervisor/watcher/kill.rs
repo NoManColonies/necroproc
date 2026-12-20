@@ -1,3 +1,4 @@
+use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
@@ -119,7 +120,8 @@ pub(super) async fn teardown_with_grace(
     grace: Option<Duration>,
 ) {
     if let (Teardown::Signals, Some(slot)) = (mode, child.as_mut()) {
-        signal_ladder(meta, &mut **slot, grace).await;
+        let interrupt = pump.as_mut().and_then(|ticket| ticket.interrupt.take());
+        stop_ladder(meta, &mut **slot, interrupt, grace).await;
     }
     // Reap whatever remains (no-op when the death poll got there first).
     if let Some(child) = child.as_mut() {
@@ -132,15 +134,31 @@ pub(super) async fn teardown_with_grace(
     }
 }
 
-/// SIGTERM → grace (`stop_timeout` from the CURRENT selection — or the
-/// caller's captured birth grace, `override`) → SIGKILL,
-/// each aimed at the process group and only while our child is still
-/// unreaped (the signal guard — a kill racing a self-exit resolves safely:
-/// the
-/// group is already gone, and the reap confirms nothing is left to signal).
-async fn signal_ladder(
+/// A full tty input queue can block even a single byte. Keep the write
+/// off the runtime and let the grace deadline run independently.
+fn interrupt_child(pid: u32, master: Option<std::fs::File>) {
+    let Some(mut master) = master else {
+        tracing::warn!(pid, "no PTY master for Ctrl-C; waiting for stop timeout");
+        return;
+    };
+    if let Err(error) = std::thread::Builder::new()
+        .name(format!("ctrl-c-{pid}"))
+        .spawn(move || {
+            if let Err(error) = master.write_all(&[0x03]) {
+                tracing::warn!(pid, %error, "PTY Ctrl-C write failed; waiting for stop timeout");
+            }
+        })
+    {
+        tracing::warn!(pid, %error, "cannot start Ctrl-C writer; waiting for stop timeout");
+    }
+}
+
+/// Ctrl-C through the retiring PTY → captured or selected grace →
+/// group SIGKILL only while the child remains unreaped.
+async fn stop_ladder(
     meta: &Arc<ProcessMetadata>,
     child: &mut (dyn Child + Send),
+    interrupt: Option<std::fs::File>,
     grace_override: Option<Duration>,
 ) {
     let Some(pid) = child.process_id() else {
@@ -159,7 +177,7 @@ async fn signal_ladder(
     if reaped(child) {
         return;
     }
-    signal_group(pid, libc::SIGTERM);
+    interrupt_child(pid, interrupt);
     let deadline = Instant::now() + grace;
     while Instant::now() < deadline {
         if reaped(child) {

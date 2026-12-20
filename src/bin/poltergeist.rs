@@ -2,7 +2,7 @@
 //!
 //! Spawned only through test-config processes (everything goes through pin);
 //! its flags let integration tests exercise PTY color preservation, env
-//! layering, stdin wiring, the SIGTERM → grace → SIGKILL ladder, and clean or
+//! layering, stdin wiring, the Ctrl-C → grace → SIGKILL ladder, and clean or
 //! sudden deaths. Its health flags make it a check target too: an HTTP
 //! endpoint answering `200 OK` on its route (`--http-healthcheck-port` +
 //! `--http-healthcheck-route`), and served TCP (`--tcp-bind-port`) or Unix
@@ -119,12 +119,15 @@ struct Args {
     /// Panic! immediately — the worst-case death path
     #[arg(long)]
     panic: bool,
-    /// Read stdin to EOF (must be instant under the daemon's /dev/null wiring)
+    /// Read stdin to EOF (blocks on the daemon's PTY)
     #[arg(long)]
     read_stdin: bool,
     /// Report SIGTERM receipts but ignore them — only SIGKILL completes the kill
     #[arg(long)]
     ignore_term: bool,
+    /// Report SIGINT but ignore it to exercise the stop timeout
+    #[arg(long)]
+    ignore_int: bool,
     /// Print the full environment at start as sorted KEY=VALUE lines
     #[arg(long)]
     print_env: bool,
@@ -307,10 +310,8 @@ fn main() {
 
     if args.read_stdin {
         // stdin is the pty slave (the daemon never wires /dev/null —
-        // portable-pty has no stdin override). With the
-        // master writer never taken, NO input can ever arrive: the read
-        // here must BLOCK forever, never EOF, never error. A supervisor
-        // kill is the only way out.
+        // portable-pty has no stdin override). In the no-feed fixture
+        // the read blocks until Ctrl-C interrupts the child.
         let mut buf = Vec::new();
         let outcome = io::stdin().lock().read_to_end(&mut buf);
         println!(
@@ -396,9 +397,10 @@ fn main() {
                 let _ = io::stdout().flush();
             }
             // Reported above; the reaction itself is skipped — only SIGKILL
-            // completes the kill, making the SIGTERM → grace → SIGKILL ladder
+            // completes the kill, making the Ctrl-C → grace → SIGKILL ladder
             // visible end-to-end.
             SIGTERM if args.ignore_term => {}
+            SIGINT if args.ignore_int => {}
             // Fatal: die from the signal itself, the way an un-handling
             // process would, keeping the supervisor's forensic trail
             // authentic (Signaled, not Exited).

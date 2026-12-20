@@ -670,8 +670,8 @@ fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
 
 /// THE STDIN INJECTION: a pre-spawn hook that pipes — when it is the
 /// walk's last, its stdout rides the MAIN COMMAND's pty as if typed:
-/// raise takes the master writer for the attempt's whole life and a
-/// detached thread feeds the bytes through the tty line discipline.
+/// a detached thread feeds the bytes through a duplicate master
+/// descriptor and the tty line discipline.
 /// The discipline's own ECHO makes the bytes screen-visible — the
 /// hazard IS the pin. The token is assembled at runtime, so the
 /// needle can only be the injection's echo, never the separator's

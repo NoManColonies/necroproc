@@ -607,7 +607,7 @@ pub struct Process {
     /// nothing here changes a spawn, a watch, or a restart.
     #[serde(default)]
     pub categories: Vec<String>,
-    /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
+    /// Grace window between PTY Ctrl-C and SIGKILL — bare seconds (`5`)
     /// or humanized (`"2m"`, `"500ms"`). Part of the implicit
     /// `default` preset.
     #[serde(
@@ -852,7 +852,7 @@ pub struct Preset {
     /// declaring `deferred: true` cannot participate in a dependency cycle.
     #[serde(default)]
     pub deferred: bool,
-    /// Grace window between SIGTERM and SIGKILL — bare seconds (`5`)
+    /// Grace window between PTY Ctrl-C and SIGKILL — bare seconds (`5`)
     /// or humanized (`"2m"`, `"500ms"`).
     #[serde(
         default,

@@ -24,7 +24,7 @@ use portable_pty::MasterPty;
 use portable_pty::PtySize;
 use snafu::ResultExt;
 use std::io::Write as _;
-use std::os::fd::FromRawFd as _;
+use std::os::fd::BorrowedFd;
 
 use crate::entity::AttemptPump;
 use crate::entity::DeathReason;
@@ -117,23 +117,26 @@ impl RaiseReason {
 }
 
 /// One completed raise: everything the summon path wires together — the
-/// child the watcher adopts, the master the handle owns, the master
-/// WRITER when the pre-spawn walk bequeathed stdin bytes (held for the
-/// attempt's whole life — its drop, at teardown, is the synthetic
-/// `\n` + VEOF into the dying child: accepted), the pump ticket
+/// child the watcher adopts, the master the handle owns, the pump ticket
 /// already feeding the screen, and the pid for the summary.
 pub struct Raised {
     pub child: Box<dyn portable_pty::Child + Send>,
     pub master: Box<dyn MasterPty + Send>,
-    /// The taken master writer — `Some` only when the attempt's
-    /// pre-spawn walk ended piping (`stdout_piped_to: stdin` past the
-    /// last hook). Held, never written from here on (the feed thread
-    /// rides its own duplicated fd); dropped when the handle's slot is
-    /// replaced or the handle dies.
-    pub writer: Option<Box<dyn std::io::Write + Send>>,
     pub pump: AttemptPump,
     pub pid: u32,
     pub(super) on_healthy: Option<super::hooks::HealthyHooks>,
+}
+
+/// A plain close-on-exec duplicate. Unlike portable-pty's taken writer,
+/// dropping it never injects a newline and VEOF ahead of Ctrl-C.
+pub(super) fn master_input(master: &dyn MasterPty) -> anyhow::Result<std::fs::File> {
+    let raw = master
+        .as_raw_fd()
+        .ok_or_else(|| std::io::Error::other("missing PTY master fd"))?;
+    // SAFETY: the master owns this descriptor throughout the clone.
+    #[allow(unsafe_code)]
+    let fd = unsafe { BorrowedFd::borrow_raw(raw) };
+    Ok(std::fs::File::from(fd.try_clone_to_owned()?))
 }
 
 /// Raise one attempt of `instruction` into `meta`'s screen. The separator
@@ -141,10 +144,8 @@ pub struct Raised {
 /// before the pump exists), so ordering on the screen is exact.
 ///
 /// stdin is the pty slave — portable-pty wires it and offers no override
-/// (the crate has no stdin knob). The daemon takes the master writer
-/// only when a pre-spawn hook bequeathed stdin bytes (the injection,
-/// below); otherwise no input can ever reach a child — a child that
-/// reads stdin blocks forever instead of seeing EOF.
+/// (the crate has no stdin knob). Only a pre-spawn stdin feed and
+/// the watcher's stop byte write through the master.
 pub fn raise(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -392,6 +393,13 @@ fn raise_inner(
     })
     .context(PtyOpenSnafu)?;
 
+    // Allocate input descriptors before exec: a failed clone cannot
+    // strand a live child. The feed may block independently of Ctrl-C.
+    let interrupt = master_input(&*pair.master).context(WriterSnafu)?;
+    let feed = stdin_bytes
+        .map(|bytes| master_input(&*pair.master).map(|file| (file, bytes)))
+        .transpose()
+        .context(WriterSnafu)?;
     write_separator(meta, attempt, reason);
 
     let mut child =
@@ -423,62 +431,21 @@ fn raise_inner(
         }
     };
 
-    // THE INPUT LAW: no input path, ever — EXCEPT the bequest's own
-    // injection. When and only when the pre-spawn walk ended piping,
-    // the master writer is taken FOR THE FIRST TIME and held in
-    // `Raised` for the attempt's whole life; a detached feed thread
-    // writes the bytes through a DUPLICATE of the master fd, at the
-    // tty's own backpressure (a child that never reads leaves the
-    // bytes queued; the child's death — the slave side closing — is
-    // what unblocks the feed, with an error the thread eats). Without
-    // bytes the writer is never taken, and that stays load-bearing:
-    // portable-pty's `UnixMasterWriter::drop` injects `\n` + VEOF
-    // (Ctrl-D) into the tty, so a taken-and-dropped writer hands the
-    // child a synthetic blank line + EOF. With bytes, that same drop
-    // is the DESIGN: it fires at teardown, into a dying child —
-    // accepted, recorded.
-    let writer = match stdin_bytes {
-        None => None,
-        Some(bytes) => {
-            let writer = pair.master.take_writer().context(WriterSnafu)?;
-            // The feed's own handle: a duplicate of the master fd —
-            // the real writer above keeps the injection duty (its
-            // drop speaks `\n` + VEOF at teardown), the duplicate's
-            // own close (the feed thread's end) speaks nothing.
-            // SAFETY: `dup` on the live master fd (the trait names
-            // it); failure is EMFILE-scale exhaustion and refuses the
-            // attempt. The duplicated descriptor is owned by the
-            // `File`, closed on drop — no leaks, no double-close.
-            #[allow(unsafe_code)]
-            let raw = pair
-                .master
-                .as_raw_fd()
-                .expect("a pty master always names its fd");
-            #[allow(unsafe_code)]
-            let duped = unsafe { libc::dup(raw) };
-            if duped < 0 {
-                return Err(anyhow::Error::new(std::io::Error::last_os_error()))
-                    .context(WriterSnafu);
-            }
-            #[allow(unsafe_code)]
-            let feed = unsafe { std::fs::File::from(std::os::fd::OwnedFd::from_raw_fd(duped)) };
-            std::thread::Builder::new()
-                .name(format!("stdin-feed-{name}"))
-                .spawn(move || {
-                    let mut feed = feed;
-                    let _ = feed.write_all(&bytes);
-                })
-                .expect("the stdin feed thread spawns");
-            Some(writer)
-        }
-    };
+    if let Some((mut feed, bytes)) = feed {
+        std::thread::Builder::new()
+            .name(format!("stdin-feed-{name}"))
+            .spawn(move || {
+                let _ = feed.write_all(&bytes);
+            })
+            .expect("the stdin feed thread spawns");
+    }
 
-    let pump = super::pump::start(name, reader, Arc::clone(meta));
+    let mut pump = super::pump::start(name, reader, Arc::clone(meta));
+    pump.interrupt = Some(interrupt);
 
     Ok(Raised {
         child,
         master: pair.master,
-        writer,
         pump,
         pid,
         on_healthy: super::hooks::HealthyHooks::capture(instruction, attempt, &plan, &base_env),

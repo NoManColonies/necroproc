@@ -91,7 +91,7 @@ fn s_confirms_then_shuts_the_daemon_down_and_the_window_follows() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The slow-settle config: postgres ignores SIGTERM (`--ignore-term`),
+/// The slow-settle config: postgres ignores SIGINT (`--ignore-int`),
 /// the kill ladder walks its three-second grace — a seconds-wide
 /// settle window the goodbye page lives inside, deterministic without
 /// sleeps (the daemon suite's rip fixture's shape).
@@ -101,7 +101,7 @@ fn write_slow_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, \"200\", --ignore-term]\n    stop_timeout: \"3s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, \"200\", --ignore-int]\n    stop_timeout: \"3s\"\n",
             socket.display()
         ),
     )
@@ -125,7 +125,7 @@ fn summon_postgres_and_wait_alive(socket: &Path) {
     }
 }
 
-/// THE GOODBYE PAGE THROUGH A SLOW SETTLE: postgres ignores SIGTERM,
+/// THE GOODBYE PAGE THROUGH A SLOW SETTLE: postgres ignores SIGINT,
 /// so the kill ladder walks its three-second grace — the page lives
 /// inside it. Risen by the keyboard's Enter, the page locks the
 /// window down (`q` swallowed, the window standing), the tree drains

@@ -734,7 +734,7 @@ fn a_pin_preset_swap_kills_under_the_birth_grace() {
     let config = dir.join("necroproc.yaml");
     std::fs::write(
         &config,
-        "server:\n  socket: {socket}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    default_pin_preset: old\n    presets:\n      - name: old\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-old; sleep 60\"]\n        stop_timeout: \"1s\"\n      - name: new\n        cmd: /bin/sh\n        args: [-c, \"trap '' TERM; echo tempo-verse-new; sleep 60\"]\n        stop_timeout: \"8s\"\n"
+        "server:\n  socket: {socket}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    default_pin_preset: old\n    presets:\n      - name: old\n        cmd: /bin/sh\n        args: [-c, \"trap '' INT; echo tempo-verse-old; sleep 60\"]\n        stop_timeout: \"1s\"\n      - name: new\n        cmd: /bin/sh\n        args: [-c, \"trap '' INT; echo tempo-verse-new; sleep 60\"]\n        stop_timeout: \"8s\"\n"
             .replace("{socket}", &socket.display().to_string()),
     )
     .expect("write the temp config");

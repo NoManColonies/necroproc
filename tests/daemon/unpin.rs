@@ -213,7 +213,7 @@ fn the_mid_swap_release_of_a_coholder_spares_the_swapping_root() {
              \x20   presets:\n\
              \x20     - name: lone\n\
              \x20       cmd: /bin/sh\n\
-             \x20       args: [-c, \"trap '' TERM; echo lone-verse; sleep 60\"]\n\
+             \x20       args: [-c, \"trap '' INT; echo lone-verse; sleep 60\"]\n\
              \x20       stop_timeout: \"3s\"\n\
              \x20     - name: clustered\n\
              \x20       cmd: /bin/sh\n\

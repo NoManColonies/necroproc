@@ -52,7 +52,6 @@ fn a_dying_claim_is_idempotent_the_second_drop_bumps_nothing() {
         pid: AtomicU32::new(0),
         spawned_at_ms: AtomicU64::new(0),
         master: Mutex::new(Some(test_master())),
-        writer: Mutex::new(None),
         kill_tx: tokio::sync::mpsc::unbounded_channel().0,
         state_lock: Mutex::new(()),
         probe: Mutex::new(None),

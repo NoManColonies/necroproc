@@ -108,25 +108,12 @@ pub struct ProcessHandle {
     /// Epoch millis of the current attempt's spawn instant (the summary's
     /// `uptime_ms`); `0` = none. Same lifecycle as [`ProcessHandle::pid`].
     pub spawned_at_ms: AtomicU64,
-    /// Resize (API) + master close at teardown; restart swaps in a fresh
-    /// PTY per attempt via `std::mem::replace`. The writer is taken only
-    /// when a pre-spawn hook bequeathed stdin bytes (see [`Self::writer`])
-    /// — otherwise never: portable-pty's `UnixMasterWriter::drop` injects
-    /// `\n` + VEOF into the tty, so an unconditional take would hand every
-    /// child a synthetic blank line + EOF on stdin. `None` for an
+    /// Resize (API); restart swaps in a fresh PTY per attempt. The
+    /// watchdog holds its own master descriptor for Ctrl-C. `None` for an
     /// attempt that failed before the pty was allocated (`SpawnFailed`
     /// corpse — there is nothing to resize). NOT `RefCell` — `!Sync` in a
     /// multithreaded daemon. Never held across `.await`.
     pub master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    /// The current attempt's TAKEN master writer — `Some` only when its
-    /// pre-spawn walk ended piping (`stdout_piped_to: stdin` past the
-    /// last hook; the feed thread rides a duplicated fd, never this
-    /// handle). Held for the attempt's whole life: the drop — at
-    /// teardown, or when the next raise replaces the slot — injects the
-    /// synthetic `\n` + VEOF into the (by then dying or dead) child:
-    /// accepted, recorded. Same replace-per-attempt lifecycle as
-    /// [`Self::master`].
-    pub writer: Mutex<Option<Box<dyn std::io::Write + Send>>>,
     /// Commands → the watchdog task (tokio unbounded — `send` is sync,
     /// so even a Drop path could use it; today's Drop speaks the state
     /// mark instead).

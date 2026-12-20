@@ -88,7 +88,7 @@ fn tail_history_replay_appends_live_bytes_below_the_history() {
 
 /// The tree cast: web depends on postgres (a plain poltergeist that
 /// lives forever); web itself holds the kill ladder open
-/// (`--ignore-term` + the grace) so a restart's `waiting-kill` stage
+/// (`--ignore-int` + the grace) so a restart's `waiting-kill` stage
 /// is a real second-and-a-half on the terminal.
 fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -96,7 +96,7 @@ fn write_tree_config(dir: &Path, socket: &Path) -> PathBuf {
     std::fs::write(
         &path,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, 500]\n  - name: web\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [postgres]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, 500]\n  - name: web\n    cmd: {poltergeist}\n    args: [--ignore-int]\n    depends_on: [postgres]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )

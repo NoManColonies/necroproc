@@ -18,7 +18,7 @@ fn write_ops_config(dir: &std::path::Path, socket: &std::path::Path) -> std::pat
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; sleep 0.5; echo up; sleep 30\"]\n    stop_timeout: \"700ms\"\n    check:\n      log:\n        pattern: up\n        timeout: 5s\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: api\n    cmd: /bin/sh\n    args: [-c, \"trap '' INT; sleep 0.5; echo up; sleep 30\"]\n    stop_timeout: \"700ms\"\n    check:\n      log:\n        pattern: up\n        timeout: 5s\n",
             socket.display()
         ),
     )

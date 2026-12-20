@@ -442,7 +442,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' TERM; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_files: [./tempo.env]\n    stop_timeout: \"1s\"\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: immortal\n    cmd: /bin/sh\n    args: [-c, \"trap '' INT; echo verse-$EDITION; sleep 60\"]\n    cwd: .\n    env_files: [./tempo.env]\n    stop_timeout: \"1s\"\n",
             socket.display()
         ),
     )
@@ -472,7 +472,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
     );
 
     // THE FIRST FILE-CHANGE RESTART: the kill walks the OLD 1s grace
-    // (the child ignores TERM, so the ladder must escalate after it) —
+    // (the child ignores INT, so the ladder must escalate after it) —
     // had the new 8s bound the kill, the restart would have hung ~8s.
     let started = Instant::now();
     std::fs::write(&env_file, "EDITION=two\n").expect("rewrite the env file");
@@ -488,7 +488,7 @@ fn a_file_change_restart_kills_under_the_birth_grace() {
 
     // THE NEW GRACE BINDS FROM THE NEXT KILL: the fresh attempt was
     // born under 8s — the second file-change kill walks it (the child
-    // still ignores TERM; the ladder waits the full window).
+    // still ignores INT; the ladder waits the full window).
     let started = Instant::now();
     std::fs::write(&env_file, "EDITION=three\n").expect("rewrite the env file");
     let deadline = Instant::now() + Duration::from_secs(20);

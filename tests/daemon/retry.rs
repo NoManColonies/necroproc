@@ -23,7 +23,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-term]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-int]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
             socket.display()
         ),
     )
@@ -36,7 +36,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
     post_json(&socket, "/pin", r#"{"names":["root"]}"#);
     wait_for_process(&socket, "dep", |p| p["state"] == "alive");
     wait_for_process(&socket, "root", |p| p["state"] == "alive");
-    // THE CHILD SETTLES (see the stubborn test — the verb's TERM must
+    // THE CHILD SETTLES (see the stubborn test — the verb's INT must
     // hit an installed ignore, never a startup race).
     std::thread::sleep(Duration::from_millis(300));
     let snapshot = processes(&socket);

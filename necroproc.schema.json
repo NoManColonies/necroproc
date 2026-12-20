@@ -1999,7 +1999,7 @@
           }
         },
         "stop_timeout": {
-          "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`).",
+          "description": "Grace window between PTY Ctrl-C and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`).",
           "anyOf": [
             {
               "type": "null"
@@ -2289,7 +2289,7 @@
           ]
         },
         "stop_timeout": {
-          "description": "Grace window between SIGTERM and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`). Part of the implicit\n`default` preset.",
+          "description": "Grace window between PTY Ctrl-C and SIGKILL — bare seconds (`5`)\nor humanized (`\"2m\"`, `\"500ms\"`). Part of the implicit\n`default` preset.",
           "anyOf": [
             {
               "type": "null"
