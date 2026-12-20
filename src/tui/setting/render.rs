@@ -35,14 +35,8 @@ const BODY_LEGS: [(&str, &str); 4] = [
 ];
 
 /// The selector pane's own legs — the footer's word while the pane
-/// stands (the chooser's shape: the walk, the focus, the pick, the
-/// close).
-const SELECTOR_LEGS: [(&str, &str); 4] = [
-    ("↑/↓", "select"),
-    ("←/→", "focus"),
-    ("space", "pick"),
-    ("esc", "close"),
-];
+/// stands (the chooser's shape: the walk, the pick, the close).
+const SELECTOR_LEGS: [(&str, &str); 3] = [("↑/↓", "select"), ("space", "pick"), ("←/esc", "close")];
 
 /// The page's title — the top rule's word.
 const TITLE: &str = " setting ";

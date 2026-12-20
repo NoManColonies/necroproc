@@ -454,55 +454,82 @@ fn the_click_seats_and_interacts() {
     assert!(page.focus_right(), "the focus followed the pane");
 }
 
-/// THE PANES' FOCUS: the four keys switch it both ways while the
-/// pane stands and swallow while none does; `esc` closes unlanded;
-/// the walk's departure closes the pane behind it.
+/// THE PAIR: `←`/`h` close the standing pane unlanded (`esc`'s own
+/// law) and swallow while none stands; `→`/`l` open the walked radio
+/// field's pane — the other rows swallow (the edit and the intro
+/// keep their space arms).
 #[test]
-fn the_focus_keys_switch_the_panes_and_the_departures_close_them() {
+fn the_left_keys_close_the_pane_and_the_right_keys_open_it() {
     let mut p = page();
-    // No pane stands: the four keys swallow — nothing borns, no seat
-    // moves.
+    // No pane stands: the close swallows; on the capacity's row the
+    // open swallows too — no pane, no edit, the focus left.
+    tap(&mut p, KeyCode::Left);
+    tap(&mut p, KeyCode::Char('h'));
+    tap(&mut p, KeyCode::Down); // the ring row
     tap(&mut p, KeyCode::Right);
     tap(&mut p, KeyCode::Char('l'));
-    assert!(p.selector_seat().is_none(), "no pane borns bare");
+    assert!(p.selector_seat().is_none(), "no pane borns off a radio row");
+    assert!(
+        p.edit_text().is_none(),
+        "the right key never borns the edit"
+    );
     assert!(!p.focus_right(), "the focus stayed left");
 
-    // The pane stands (the light row's space): the four keys toggle
-    // the focus — either direction reaches the one other pane.
-    tap(&mut p, KeyCode::Down);
-    tap(&mut p, KeyCode::Down);
-    tap(&mut p, KeyCode::Char(' '));
-    assert!(p.focus_right(), "the open seated the focus right");
+    // The intro's row likewise — the right key never plays the
+    // toggle.
+    for _ in 0..4 {
+        tap(&mut p, KeyCode::Down);
+    }
     tap(&mut p, KeyCode::Right);
-    assert!(!p.focus_right(), "right switched back");
-    tap(&mut p, KeyCode::Char('h'));
-    assert!(p.focus_right(), "h switched right");
     tap(&mut p, KeyCode::Char('l'));
-    assert!(!p.focus_right(), "l switched back");
-    tap(&mut p, KeyCode::Left);
-    assert!(p.focus_right(), "left switched right");
+    assert!(!p.draft().skip_intro, "the intro keeps its space arm");
 
-    // The walk with the focus left is a departure — the pane folds
-    // (and the focus stays left). One more toggle returns left
-    // first.
+    // On a radio field's row: `→` opens — the pane seated on the
+    // field's current choice, the focus right; `l` the same twin.
+    for _ in 0..3 {
+        tap(&mut p, KeyCode::Up);
+    }
     tap(&mut p, KeyCode::Right);
-    assert!(!p.focus_right(), "the focus back left");
-    tap(&mut p, KeyCode::Down);
-    assert_eq!(p.selector_seat(), None, "the walk closed the pane");
-    assert!(!p.focus_right());
-    assert_eq!(p.cursor(), super::DARK_ROW, "the walk's own step");
+    assert_eq!(
+        p.selector_seat().map(|(field, _)| field),
+        Some(super::LIGHT_ROW),
+        "the right key opened the pane"
+    );
+    assert!(p.focus_right(), "the open seated the focus right");
 
-    // The pane's cursor never touches the draft: the walk, `esc`
-    // closes unlanded — the draft's word keeps.
+    // While the pane stands: `→`/`l` swallow — the seat and the
+    // focus keep.
+    tap(&mut p, KeyCode::Right);
+    tap(&mut p, KeyCode::Char('l'));
+    assert_eq!(
+        p.selector_seat().map(|(field, _)| field),
+        Some(super::LIGHT_ROW),
+        "the standing pane kept its seat"
+    );
+    assert!(p.focus_right(), "the focus stayed right");
+
+    // `←`/`h` close unlanded — the draft's word keeps, the focus
+    // left.
     let before = p.draft().light;
-    tap(&mut p, KeyCode::Up);
-    tap(&mut p, KeyCode::Char(' ')); // the light pane again
-    tap(&mut p, KeyCode::Down);
-    tap(&mut p, KeyCode::Down);
+    tap(&mut p, KeyCode::Down); // the walked option — never a land
+    tap(&mut p, KeyCode::Left);
+    assert_eq!(p.selector_seat(), None, "left closed the pane");
+    assert!(!p.focus_right(), "left returned the focus");
+    assert_eq!(p.draft().light, before, "the close never lands");
+
+    tap(&mut p, KeyCode::Char('l')); // the twin opens again
+    assert!(p.selector_seat().is_some(), "l opened the pane");
+    tap(&mut p, KeyCode::Char('h'));
+    assert_eq!(p.selector_seat(), None, "h closed the pane");
+    assert!(!p.focus_right(), "h returned the focus");
+
+    // The older opens and closes keep their laws: space the open,
+    // `esc` the close.
+    tap(&mut p, KeyCode::Char(' '));
+    assert!(p.selector_seat().is_some(), "space opened the pane");
     tap(&mut p, KeyCode::Esc);
     assert_eq!(p.selector_seat(), None, "esc closed the pane");
     assert!(!p.focus_right(), "esc returned the focus");
-    assert_eq!(p.draft().light, before, "the close never lands");
 }
 
 /// THE RETIREMENT'S LAW, pinned here where the dialog died: no `t`

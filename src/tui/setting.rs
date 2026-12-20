@@ -416,6 +416,23 @@ impl SettingPage {
         self.focus = Focus::Left;
     }
 
+    /// The selector's open on the walked row — a radio field only
+    /// (the glyph face, both palettes, the mode), the options seated
+    /// on the field's current choice, the focus moving right. Any
+    /// other row the open swallows (the capacity's edit and the
+    /// intro's toggle keep their space arms).
+    fn open_selector(&mut self, theme_mode: theme::ModeState) {
+        if matches!(self.cursor, GLYPH_ROW | LIGHT_ROW | DARK_ROW | MODE_ROW) {
+            let names = options(self.cursor);
+            let seated = self.current_index(self.cursor, theme_mode, &names);
+            self.selector = Some(Selector {
+                field: self.cursor,
+                cursor: seated,
+            });
+            self.focus = Focus::Right;
+        }
+    }
+
     /// The capacity edit's close, validated: a good parse lands in
     /// the draft (the range the resolution speaks), a bad one keeps
     /// the last-good and returns the footer note's prose.
@@ -444,13 +461,7 @@ impl SettingPage {
     fn interact(&mut self, theme_mode: theme::ModeState) -> Option<String> {
         match self.cursor {
             GLYPH_ROW | LIGHT_ROW | DARK_ROW | MODE_ROW => {
-                let names = options(self.cursor);
-                let seated = self.current_index(self.cursor, theme_mode, &names);
-                self.selector = Some(Selector {
-                    field: self.cursor,
-                    cursor: seated,
-                });
-                self.focus = Focus::Right;
+                self.open_selector(theme_mode);
                 None
             }
             RING_ROW => {
@@ -532,12 +543,13 @@ impl SettingPage {
     /// The page's keys — the arm's whole law in one method. The
     /// focus left: the walk (the arrows, their un-advertised twins —
     /// a standing selector and a standing edit close on the
-    /// departure), space's interact, `r` the reset glass, enter the
-    /// save glass (ALWAYS the save — a standing edit closes validated
-    /// first: the save names the draft whole). The focus right (a
-    /// selector stands): the arrows walk the options, space PICKS,
-    /// `←/→`/`h`/`l` switch the focus back, `esc` closes unlanded —
-    /// enter STILL the save. The glass, when one rises, the note
+    /// departure), space's interact, `→`/`l` the walked radio
+    /// field's pane (the other rows swallow), `r` the reset glass,
+    /// enter the save glass (ALWAYS the save — a standing edit closes
+    /// validated first: the save names the draft whole). The focus
+    /// right (a selector stands): the arrows walk the options, space
+    /// PICKS, `←`/`h` close unlanded — `esc` the same close, enter
+    /// STILL the save. The glass, when one rises, the note
     /// prose, when one speaks, and the pick's move, when one lands —
     /// the caller's three lands.
     pub(super) fn key(
@@ -564,19 +576,20 @@ impl SettingPage {
                     Focus::Left => (None, self.walk(1), None),
                 }
             }
-            // THE PANES' FOCUS: any of the four switches — from the
-            // config block to the standing pane or back (the wrap's
-            // own idiom: one other pane, either direction reaches
-            // it). No pane stands, the keys swallow.
-            crossterm::event::KeyCode::Left
-            | crossterm::event::KeyCode::Char('h')
-            | crossterm::event::KeyCode::Right
-            | crossterm::event::KeyCode::Char('l') => {
+            // THE PAIR: `←`/`h` close the standing pane — unlanded,
+            // `esc`'s own law — swallowing while none stands;
+            // `→`/`l` open the walked radio field's pane (the
+            // interact's open, the focus moving right), swallowing on
+            // the other rows and while the pane stands.
+            crossterm::event::KeyCode::Left | crossterm::event::KeyCode::Char('h') => {
                 if self.selector.is_some() {
-                    self.focus = match self.focus {
-                        Focus::Left => Focus::Right,
-                        Focus::Right => Focus::Left,
-                    };
+                    self.close_selector();
+                }
+                (None, None, None)
+            }
+            crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Char('l') => {
+                if self.selector.is_none() {
+                    self.open_selector(theme_mode);
                 }
                 (None, None, None)
             }
@@ -673,6 +686,11 @@ impl SettingPage {
     #[cfg(test)]
     pub(super) fn focus_right(&self) -> bool {
         self.focus == Focus::Right
+    }
+
+    #[cfg(test)]
+    pub(super) fn edit_text(&self) -> Option<&str> {
+        self.edit.as_deref()
     }
 
     #[cfg(test)]

@@ -313,9 +313,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   the walked option's yellow gutter and the current choice's filled
   disk, the first option anchored to the field's own row; the pick
   stamps the draft, the mode's pick the live move through the
-  session's doors with the leaf stamped behind it; `←/→` and their
-  `h`/`l` twins switch the focus between the two panes, `esc`
-  closes unlanded), the
+  session's doors with the leaf stamped behind it; `←`/`h` close the
+  standing pane unlanded, `→`/`l` on a radio field's row open it
+  (the focus moving right on the open), `esc` closes unlanded), the
   mode flip
   (the strip's corner glyph — the sun while light, the moon while
   dark, the state's own mark while following — its click and the
@@ -471,7 +471,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   glyph face, both palettes, the mode — the `│` bar in the dim face
   between, the options the selectable list anchored to the field's
   own row, the pick stamping the draft, the mode's pick the live
-  move, `←/→` and `h`/`l` the panes' focus, `esc` the close); the
+  move, `→`/`l` the radio rows' open, `←`/`h` and `esc` the close);
+  the
   theme fields breathing
   the stepped palette whole-frame while the cursor stands on the
   row, the walked option speaking while a theme field's pane

@@ -413,8 +413,8 @@ which a per-chunk cost reads as a per-byte one.
   glyph face, both palettes, the mode) open their selector pane on
   space — a section right of config behind the dim `│` bar, the
   options the selectable list anchored to the field's own row,
-  `←/→` and `h`/`l` switching the focus between the two panes,
-  `esc` closing unlanded, space picking: the draft stamps, and the
+  `→`/`l` opening the walked radio field's pane, `←`/`h` and `esc`
+  closing unlanded, space picking: the draft stamps, and the
   mode's pick moves the session LIVE (light, dark, and `system` —
   the following state, the corner icon wearing `𝐀` while it
   stands) with its leaf stamped — the save carries the choice into
