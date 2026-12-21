@@ -168,7 +168,8 @@ processes:
         env:                            # preset-level hardcoded — wins over all below
           PORT: "8079"
           LOG_TEMPLATE: "GET ${CONF_HTTP_ROUTE}"
-        depends_on: [postgres, redis, nginx]
+        depends_on: [postgres, redis]
+        conflict_with: [nginx]
         stop_timeout: "5s"
         check:
           http:
@@ -263,7 +264,7 @@ processes:
       - "api3 → 127.0.0.1:8080 → 200 ok"
       - --stdout-every
       - "3000"
-    depends_on: [api, redis, nginx]
+    depends_on: [redis, nginx]
     categories: [gateway]
 
   # Deferred dependency process that wait until dependee is healthy

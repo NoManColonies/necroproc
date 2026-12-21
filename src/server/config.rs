@@ -80,6 +80,7 @@ pub(super) async fn config_apply(
     State(api): State<super::ApiState>,
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
+    axum::extract::Query(query): axum::extract::Query<super::conflicts::StartQuery>,
 ) -> Result<Json<ApplyConfigResponse>, Failure> {
     let current = config.current();
     let Some(fresh) = config.pending_config() else {
@@ -93,15 +94,12 @@ pub(super) async fn config_apply(
     };
     let targets = grimoire.apply_targets(&fresh);
     let affected = api.apply_scope(&fresh, &targets);
+    let scope = super::approval::Scope::Apply(&fresh, &targets);
+    api.starts(scope, &affected, query.force, false)?;
     let plan = api
-        .approve(
-            current,
-            "Apply configuration",
-            &affected,
-            super::approval::Scope::Apply(&fresh, &targets),
-        )
+        .approve(current, "Apply configuration", &affected, scope)
         .await?;
-    let _guard = if api.guarded() {
+    if api.guarded() {
         // An edit during the dialog can still be inside the watcher's
         // debounce window. Reconcile it before claiming the pending slot.
         if !affected.is_empty()
@@ -110,21 +108,17 @@ pub(super) async fn config_apply(
             config_watch::announce_landed(&grimoire.events, &change);
             return Err(super::approval::stale());
         }
-        let guard = api
-            .approval
-            .commits
-            .try_write()
-            .map_err(|_| super::approval::stale())?;
-        plan.check(&api)?;
-        if grimoire.apply_targets(&fresh) != targets
-            || api.apply_scope(&fresh, &targets) != affected
-        {
-            return Err(super::approval::stale());
-        }
-        Some(guard)
-    } else {
-        None
-    };
+    }
+    let _guard = api
+        .approval
+        .commits
+        .try_write()
+        .map_err(|_| super::approval::stale())?;
+    plan.check(&api)?;
+    if grimoire.apply_targets(&fresh) != targets || api.apply_scope(&fresh, &targets) != affected {
+        return Err(super::approval::stale());
+    }
+    let reservation = api.starts(scope, &affected, query.force, true)?;
     let appliable = config
         .take_matching(Some(&fresh))
         .ok_or_else(super::approval::stale)?;
@@ -137,7 +131,7 @@ pub(super) async fn config_apply(
             "[server] changed in the applied config — server settings do not              hot-reload (the socket cannot move mid-flight); the change takes              effect at the next daemon restart"
         );
     }
-    let diff = grimoire.apply_planned(&appliable.resolved, GATE_TIMEOUT, &targets);
+    let diff = grimoire.apply_planned(&appliable.resolved, GATE_TIMEOUT, &targets, reservation);
     config.store_applied(
         appliable.server,
         appliable.digest.clone(),

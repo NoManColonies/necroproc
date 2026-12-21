@@ -280,6 +280,7 @@ mod tests {
                 .collect(),
             deferred: false,
             stop_timeout: Duration::from_secs(5),
+            conflict_with: Vec::new(),
             clear_on_start: false,
             snapshot_file: None,
             pre_spawn: Vec::new(),

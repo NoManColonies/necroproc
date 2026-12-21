@@ -17,6 +17,7 @@
 
 mod approval;
 mod config;
+mod conflicts;
 mod lifecycle;
 mod resize;
 mod secrets;

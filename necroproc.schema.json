@@ -1891,6 +1891,14 @@
           "description": "Program to execute (no shell involved). Inline `$VAR` /\n`${VAR}` references expand at spawn time against the layered\nenv — the daemon's env, then each env layer (files, then\nhardcoded maps, process level before preset level) joining as\nit loads, so THIS preset's own `env` and `env_file` feed its\nown fields; `$$` escapes a literal `$`; an undefined variable\nfails the attempt with the variable named.",
           "type": "string"
         },
+        "conflict_with": {
+          "description": "Names that block starting or switching to this preset unless Idle or Banished.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "cwd": {
           "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the\npreset's `cwd` expands AFTER the process `env` map (against the daemon env, the\nchain's opening and that map), NEVER against this preset's own `env_files` or\n`env` (a `cwd` naming a variable only they define refuses the attempt, the\nvariable named); it is the anchor every relative `env_files` entry of the walk\nresolves against. Every relative path in `watches` — file or directory — resolves\nagainst this directory (undeclared, against the chain's `PWD`: the config's own\ndirectory unless a layer above wrote it). A `~` here expands against the home\ndirectory, written QUOTED (`cwd: \"~\"` — a bare `~` is YAML's null).",
           "type": [
@@ -2154,6 +2162,14 @@
             "string",
             "null"
           ]
+        },
+        "conflict_with": {
+          "description": "Names that block starting the implicit default unless Idle or Banished.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
         },
         "cwd": {
           "description": "Working directory for the spawn; relative paths resolve against the config file's\ndirectory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered\nenv) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the\n`cwd` expands FIRST in its layer — against the daemon env, the chain's opening\n(`PWD` at this config's directory, `DAEMON_PWD` at the daemon's) and, under\nexplicit presets, the process `env` map; NEVER against this preset's own\n`env_files` or `env` (a `cwd` naming a variable only they define refuses the\nattempt, the variable named); it is the anchor every relative `env_files` entry\nresolves against. Every relative path in `watches` — file or directory — resolves\nagainst this directory (undeclared, against the chain's `PWD`: the config's own\ndirectory, unless a layer above rewrote it). A `~` here expands\nagainst the home directory, written QUOTED (`cwd: \"~\"` — a bare `~` is YAML's\nnull). Part of the implicit `default` preset.",

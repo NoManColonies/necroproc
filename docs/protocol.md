@@ -101,6 +101,20 @@ judging the local config file alone with the boot pipeline (a broken
 file's verdict verbatim, exit non-zero). The 409 refusals render as the
 daemon's own words.
 
+### Start conflicts
+
+`POST /pin` and `POST /config/apply` check new starts and destination
+presets, including new dependencies, before any mutation or SSE header.
+An active or concurrently starting peer returns HTTP 409 with an
+`ApiError` such as `conflict_with: api (prod) blocked by local, proxy`.
+The `conflict_with:` prefix distinguishes this from stale approval.
+The CLI and TUI display the refusal without retrying.
+
+`?force=true` skips this check for the entire request. Omitting `force`
+or setting it to `false` enforces the check. Force does not stop peers,
+change future requests, override invalid configuration, waive owner
+approval or skip dependency gates.
+
 ## The verb progress streams
 
 The streamed control verbs — `POST /pin`, `POST /processes/{name}/restart`,

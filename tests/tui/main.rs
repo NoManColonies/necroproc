@@ -19,6 +19,7 @@ mod bare;
 mod categories;
 mod config;
 mod configs;
+mod conflicts;
 mod dashboard;
 mod dialog;
 mod guards;

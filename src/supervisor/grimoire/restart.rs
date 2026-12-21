@@ -309,7 +309,7 @@ impl Grimoire {
     /// never across an `.await`.
     pub fn apply_diff(self: &Arc<Self>, fresh: &ResolvedConfig, gate: Duration) -> ConfigDiff {
         let restarts = self.apply_targets(fresh);
-        self.apply_planned(fresh, gate, &restarts)
+        self.apply_planned(fresh, gate, &restarts, None)
     }
 
     pub(crate) fn apply_targets(&self, fresh: &ResolvedConfig) -> Vec<ProcessName> {
@@ -328,6 +328,7 @@ impl Grimoire {
         fresh: &ResolvedConfig,
         gate: Duration,
         restarts: &[ProcessName],
+        reservation: Option<Arc<crate::supervisor::admission::Reservation>>,
     ) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
         let mut marks = crate::config::cyclic_marks(&fresh.processes);
@@ -358,6 +359,13 @@ impl Grimoire {
                     if restarts.contains(name) && restarts_by_diff(meta, &node.presets) {
                         diff.restarted.push(name.clone());
                         self.land_apply_restart(name, meta, &node.presets);
+                        if let Some(claim) = reservation.clone() {
+                            let mut state = meta.state.subscribe();
+                            tokio::spawn(async move {
+                                let _ = state.wait_for(|s| !s.is_in_flight()).await;
+                                drop(claim);
+                            });
+                        }
                     } else {
                         quiet.push((name.clone(), Arc::clone(meta)));
                     }
@@ -426,7 +434,9 @@ impl Grimoire {
         // the sync-only silence) keeps a callside task.
         for (name, meta) in quiet {
             let grimoire = Arc::clone(self);
+            let claim = reservation.clone();
             tokio::spawn(async move {
+                let _claim = claim;
                 if let Err(err) = grimoire.walk_quiet(&name, &meta, gate).await {
                     tracing::warn!(name = %name.as_str(), error = %err, "an apply walk failed");
                 }

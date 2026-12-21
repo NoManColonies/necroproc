@@ -1122,6 +1122,52 @@ where it came back — the grammar's one mid-attempt voice.
 
 ## Pins, dependencies, and the forest
 
+### Start conflicts
+
+`conflict_with` lists processes that block a new start or a switch
+to the preset declaring the list. It defaults to `[]`. Put it on a
+process for the implicit default, or on individual named presets.
+
+```yaml
+processes:
+  - name: local
+    cmd: local-server
+    conflict_with: [proxy]
+  - name: proxy
+    cmd: proxy-server
+  - name: tunnel
+    presets:
+      - name: shared
+        cmd: shared-tunnel
+      - name: exclusive
+        cmd: private-tunnel
+        conflict_with: [proxy]
+```
+
+Starting `local` while `proxy` runs fails. Starting `proxy` while
+`local` runs succeeds. Add `conflict_with: [local]` to `proxy` to
+block both directions. Only `idle` and `banished` permit a start;
+every other state blocks, including `crashed`, `deps-failed` and
+`dying`. The daemon checks state, not PID or readiness.
+
+Each name must be visible in the declaring file or through its
+`includes`. A conflict neither starts a peer nor creates a dependency
+edge. Each possible root preset and its transitive dependency presets
+must be able to run together: a conflict anywhere within that plan
+is a configuration error, even between siblings. Alternative presets
+are checked separately.
+
+The daemon checks the whole batch, including newly starting dependencies
+and starts already admitted by concurrent requests. A reused dependency
+can block another start, but its own list is not checked again. Neither
+an idempotent pin nor a restart, revive, retry or file-triggered restart
+rechecks the existing selection. Editing just the list is a config sync:
+running processes keep their PIDs and the next start or swap uses the new
+rules. A refused start returns HTTP 409. `POST /pin?force=true` allows
+coexistence for that request only and leaves peers running.
+
+### Dependency planning
+
 Pinning is the raise verb: selecting a preset for a process and starting its
 whole dependency closure. The closure rises BREADTH-PARALLEL — each node
 the moment its own direct deps are `Alive` — and `Alive` means READY,

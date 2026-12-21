@@ -126,6 +126,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     check_visibility(&processes, &composition)?;
     check_categories(&config.processes, &composition)?;
     check_deferred_cycles(&processes)?;
+    conflicts::validate(&processes)?;
 
     Ok(ResolvedConfig {
         server: config.server,
@@ -133,3 +134,5 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         processes,
     })
 }
+
+mod conflicts;

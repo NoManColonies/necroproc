@@ -108,6 +108,73 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn conflict_checks_all_states_and_rechecks_after_owner_approval() {
+    use crate::entity::CrashReason;
+    use crate::entity::DegradedReason;
+    let yaml = CONFIG.replace("name: locked", "name: locked\n    conflict_with: [idle]");
+    let f = Fixture::configured(&yaml, |_, g| {
+        g.metadata(&ProcessName::new("idle"))
+            .unwrap()
+            .state
+            .send_replace(State::Alive);
+        true
+    })
+    .await;
+    let g = &f.api.grimoire;
+    let peer = g.metadata(&ProcessName::new("idle")).unwrap();
+    for state in [
+        State::Summoning,
+        State::Rising,
+        State::Alive,
+        State::Degraded(DegradedReason::Check),
+        State::Crashed(CrashReason::SpawnFailed),
+        State::DepsFailed,
+        State::RetryingDeps,
+        State::Restarting,
+        State::SwappingPreset(PresetName::new("other")),
+        State::Dying,
+    ] {
+        peer.state.send_replace(state.clone());
+        let err = f.request("/pin", r#"{"names":["locked"]}"#, "409").await;
+        assert!(
+            err.contains("conflict_with") && err.contains("idle"),
+            "{err}"
+        );
+        assert_eq!(*peer.state.borrow(), state, "no prompt before refusal");
+    }
+    for state in [State::Idle, State::Banished] {
+        peer.state.send_replace(state);
+        let err = f.request("/pin", r#"{"names":["locked"]}"#, "409").await;
+        assert!(err.contains("conflict_with"), "{err}");
+        assert_eq!(*peer.state.borrow(), State::Alive);
+        assert!(!g.is_pinned(&ProcessName::new("locked")));
+    }
+}
+
+#[tokio::test]
+async fn conflict_reservations_cover_the_gap_before_the_stream_worker_claims() {
+    let yaml = CONFIG.replace("name: locked", "name: locked\n    conflict_with: [idle]");
+    let f = Fixture::configured(&yaml, |_, _| false).await;
+    let arm = |name| {
+        f.api
+            .grimoire
+            .arm_pin(&[ProcessName::new(name)], None)
+            .unwrap()
+    };
+    let idle = arm("idle");
+    let locked = arm("locked");
+    let claim = || f.api.starts(Scope::Pin(&idle), &[], false, true).unwrap();
+    let first = claim();
+    let second = claim();
+    drop(first);
+    assert!(f.api.starts(Scope::Pin(&locked), &[], false, true).is_err());
+    f.request("/pin?force=true", r#"{"names":["locked"]}"#, "403")
+        .await;
+    drop(second);
+    assert!(f.api.starts(Scope::Pin(&locked), &[], false, true).is_ok());
+}
+
+#[tokio::test]
 async fn socket_denial_precedes_hooks_pins_and_the_entire_apply() {
     let reasons = Arc::new(Mutex::new(Vec::new()));
     let captured = reasons.clone();

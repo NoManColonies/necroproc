@@ -208,6 +208,12 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
+    #[snafu(display("invalid conflict_with: {message}"))]
+    Conflict {
+        message: String,
+        backtrace: snafu::Backtrace,
+    },
+
     /// A `depends_on` edge names a process that is not declared.
     #[snafu(display("process `{process}` depends on `{dep}`, which is not declared"))]
     UnknownDependency {

@@ -32,6 +32,7 @@ mod categories;
 mod checks;
 mod cli;
 mod config;
+mod conflicts;
 mod cyclic;
 mod deferred;
 mod degraded;

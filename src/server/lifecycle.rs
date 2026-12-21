@@ -390,6 +390,7 @@ pub(super) async fn pin(
     State(grimoire): State<Shared>,
     State(config): State<ConfigShared>,
     State(operations): State<OperationsShared>,
+    axum::extract::Query(query): axum::extract::Query<super::conflicts::StartQuery>,
     headers: axum::http::HeaderMap,
     Json(request): Json<PinRequest>,
 ) -> Response {
@@ -440,22 +441,25 @@ pub(super) async fn pin(
         Err(err) => return Failure::from(err).into_response(),
     };
     let roots = armed.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+    let scope = super::approval::Scope::Pin(&armed);
+    if let Err(err) = api.starts(scope, &roots, query.force, false) {
+        return err.into_response();
+    }
     let guard = match api
-        .approve(
-            current,
-            "Pin processes",
-            &roots,
-            super::approval::Scope::Pin(&armed),
-        )
+        .approve(current, "Pin processes", &roots, scope)
         .await
-        .and_then(|plan| api.commit(&plan))
+        .and_then(|plan| api.commit_selection(&plan))
     {
         Ok(guard) => guard,
         Err(err) => return err.into_response(),
     };
-    if api.guarded() && grimoire.arm_pin(&names, choice.as_ref()).ok().as_ref() != Some(&armed) {
+    if grimoire.arm_pin(&names, choice.as_ref()).ok().as_ref() != Some(&armed) {
         return super::approval::stale().into_response();
     }
+    let reservation = match api.starts(scope, &roots, query.force, true) {
+        Ok(claim) => claim,
+        Err(err) => return err.into_response(),
+    };
     let targets = armed
         .iter()
         .map(|(name, preset)| crate::wire::ValidatedTarget {
@@ -482,7 +486,7 @@ pub(super) async fn pin(
             // the sweep's resolution, visible before anything walks.
             emitter.validated(targets);
             let outcome = run_pin(&task_grimoire, armed, Some(&emitter)).await;
-            drop(guard);
+            drop((guard, reservation));
             if outcome.failed.is_empty() {
                 emitter.success(crate::wire::WalkReceipt::Pin(PinResponse {
                     pinned: outcome.pinned,
@@ -498,7 +502,12 @@ pub(super) async fn pin(
         });
         progress_response(rx)
     } else {
-        let outcome = run_pin(&grimoire, armed, None).await;
+        let outcome = tokio::spawn(async move {
+            let _claim = (guard, reservation);
+            run_pin(&grimoire, armed, None).await
+        })
+        .await
+        .expect("pin task");
         if outcome.failed.is_empty() {
             Json(PinResponse {
                 pinned: outcome.pinned,

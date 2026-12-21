@@ -10,6 +10,7 @@
 //! per-process watchable-files watcher), `stats.rs` (the daemon-wide
 //! telemetry sampler feeding `/sse/stats`).
 
+pub(crate) mod admission;
 pub mod file_watch;
 pub mod forest;
 pub mod grimoire;

@@ -22,6 +22,7 @@ use crate::wire::ApiError;
 
 #[derive(Default)]
 pub(super) struct Gate {
+    pub starts: crate::supervisor::admission::Pending,
     pub rotations:
         parking_lot::Mutex<std::collections::HashMap<[u8; 32], super::secrets::Rotation>>,
     // Only the commit phase takes this lock. Keep the config stable
@@ -86,7 +87,7 @@ enum Intent {
     Retry,
 }
 
-fn incoming<'a>(
+pub(super) fn incoming<'a>(
     node: &'a ResolvedProcess,
     active: &ProcessInstruction,
     pinned: bool,
@@ -118,9 +119,6 @@ impl ApiState {
         fresh: &ResolvedConfig,
         restarts: &[ProcessName],
     ) -> Vec<ProcessName> {
-        if !self.guarded() {
-            return restarts.to_vec();
-        }
         fresh
             .processes
             .iter()
@@ -149,6 +147,15 @@ impl ApiState {
         if !self.guarded() {
             return Ok(None);
         }
+        self.commit_selection(plan).map(Some)
+    }
+
+    /// Pin admission must keep its checked catalog stable through
+    /// the worker's selection phase, including on non-macOS hosts.
+    pub(super) fn commit_selection(
+        &self,
+        plan: &Plan,
+    ) -> Result<tokio::sync::OwnedRwLockReadGuard<()>, Failure> {
         let guard = self
             .approval
             .commits
@@ -156,7 +163,7 @@ impl ApiState {
             .try_read_owned()
             .map_err(|_| stale())?;
         plan.check(self)?;
-        Ok(Some(guard))
+        Ok(guard)
     }
 
     pub(super) fn guarded(&self) -> bool {

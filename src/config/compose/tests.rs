@@ -209,6 +209,35 @@ fn per_process_paths_anchor_to_the_declaring_file() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+#[test]
+fn conflicts_follow_the_declaring_files_includes() {
+    let dir = temp_dir("conflicts");
+    let root = dir.join("root.yaml");
+    let front = dir.join("front.yaml");
+    write(&root, "includes: [front.yaml, peer.yaml]\n");
+    write(
+        &dir.join("peer.yaml"),
+        "processes: [{name: peer, cmd: x}]\n",
+    );
+    let body = "processes: [{name: app, presets: [{name: dev, cmd: x, conflict_with: [peer]}]}]\n";
+    write(&front, body);
+    let err = normalize(load(&root).unwrap(), &dir)
+        .unwrap_err()
+        .to_string();
+    for word in [
+        "conflict_with",
+        "app (dev)",
+        "peer",
+        "front.yaml",
+        "peer.yaml",
+    ] {
+        assert!(err.contains(word), "{err}");
+    }
+    write(&front, &format!("includes: [peer.yaml]\n{body}"));
+    normalize(load(&root).unwrap(), &dir).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// THE VISIBILITY LAW'S ARMS over one composed world:
 /// - root → anything composed: fine (the root's closure is everything).
 /// - include → include THROUGH nesting: fine.

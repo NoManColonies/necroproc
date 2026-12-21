@@ -65,6 +65,7 @@ pub(super) fn normalize_process(
             ("args", !process.args.is_empty()),
             ("cwd", process.cwd.is_some()),
             ("depends_on", !process.depends_on.is_empty()),
+            ("conflict_with", !process.conflict_with.is_empty()),
             ("deferred", process.deferred.is_some()),
             ("stop_timeout", process.stop_timeout.is_some()),
             ("check", process.check.is_some()),
@@ -172,6 +173,7 @@ fn expand_presets(process: &Process) -> Vec<Preset> {
             // (the `env_files` law).
             strip_env_prefixes: Vec::new(),
             depends_on: process.depends_on.clone(),
+            conflict_with: process.conflict_with.clone(),
             deferred: process.deferred.unwrap_or(false),
             stop_timeout: process.stop_timeout,
             screen: Default::default(),
@@ -411,6 +413,12 @@ fn build_instruction(
             .depends_on
             .iter()
             .map(|dep| ProcessName::new(dep.clone()))
+            .collect(),
+        conflict_with: preset
+            .conflict_with
+            .iter()
+            .cloned()
+            .map(ProcessName::new)
             .collect(),
         deferred: preset.deferred,
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
@@ -674,6 +682,17 @@ pub(super) fn check_dependencies(
 ) -> Result<(), ConfigError> {
     for (name, node) in processes {
         for instruction in node.presets.values() {
+            for peer in &instruction.conflict_with {
+                if !processes.contains_key(peer) {
+                    return crate::error::config::ConflictSnafu {
+                        message: format!(
+                            "{name} ({}) lists undeclared process `{peer}`",
+                            instruction.preset
+                        ),
+                    }
+                    .fail();
+                }
+            }
             for dep in &instruction.depends_on {
                 if !processes.contains_key(dep) {
                     return UnknownDependencySnafu {
@@ -704,7 +723,11 @@ pub(super) fn check_visibility(
 ) -> Result<(), ConfigError> {
     for (name, node) in processes {
         for instruction in node.presets.values() {
-            for dep in &instruction.depends_on {
+            for dep in instruction
+                .depends_on
+                .iter()
+                .chain(&instruction.conflict_with)
+            {
                 let (Some(file), Some(dep_file)) =
                     (composition.files.get(name), composition.files.get(dep))
                 else {
@@ -713,6 +736,17 @@ pub(super) fn check_visibility(
                 };
                 if file == dep_file || composition.visible_from(file).contains(dep_file) {
                     continue;
+                }
+                if instruction.conflict_with.contains(dep) {
+                    return crate::error::config::ConflictSnafu {
+                        message: format!(
+                            "{name} ({}) in {} cannot see `{dep}` in {}",
+                            instruction.preset,
+                            file.display(),
+                            dep_file.display()
+                        ),
+                    }
+                    .fail();
                 }
                 return HiddenDependencySnafu {
                     edge: Box::new(crate::error::config::HiddenEdge {

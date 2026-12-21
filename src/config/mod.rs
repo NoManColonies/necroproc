@@ -615,6 +615,9 @@ pub struct Process {
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Names that block starting the implicit default unless Idle or Banished.
+    #[serde(default)]
+    pub conflict_with: Vec<String>,
     /// Whether this process is a DEFERRED dependency: when another process
     /// lists it in `depends_on`, the parent does not wait for this process
     /// before starting; instead, this process starts only AFTER every
@@ -878,6 +881,9 @@ pub struct Preset {
     /// preset choice.
     #[serde(default)]
     pub depends_on: Vec<String>,
+    /// Names that block starting or switching to this preset unless Idle or Banished.
+    #[serde(default)]
+    pub conflict_with: Vec<String>,
     /// Whether this preset is a DEFERRED dependency: when another process
     /// lists this process in `depends_on`, the parent does not wait for it
     /// before starting; instead, this preset starts only AFTER every

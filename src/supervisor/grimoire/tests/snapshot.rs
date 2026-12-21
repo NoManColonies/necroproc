@@ -31,6 +31,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
             depends_on: Vec::new(),
             deferred: false,
             stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+            conflict_with: Vec::new(),
             clear_on_start: false,
             snapshot_file: snapshot,
             pre_spawn: Vec::new(),

@@ -61,6 +61,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         depends_on: Vec::new(),
         deferred: false,
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
+        conflict_with: Vec::new(),
         clear_on_start: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
