@@ -324,7 +324,7 @@ impl Grimoire {
     /// `Some(Acquired { constructed: false })` as soon as the handle
     /// appears, or `None` if the state leaves `Summoning`/`Rising` or
     /// the short settle window expires.
-    async fn wait_in_flight_handle(
+    pub(super) async fn wait_in_flight_handle(
         &self,
         name: &ProcessName,
         meta: &ProcessMetadata,

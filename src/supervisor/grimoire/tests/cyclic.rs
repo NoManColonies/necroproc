@@ -153,6 +153,61 @@ fn register_edge_implements_the_corrected_wiring_rule() {
 }
 
 #[test]
+fn projected_prune_follows_cuts_but_respects_pins_coholders_and_weak_promotions() {
+    let g = grimoire_from_yaml(THREE_CYCLE_YAML);
+    let a = seat_handle(&g, "a", State::Alive);
+    let b = seat_handle(&g, "b", State::Alive);
+    let c = seat_handle(&g, "c", State::Alive);
+    pin_with_handle(&g, "a", a.clone());
+    let catalog = g.metadata.read();
+    let dropped = [(a.name.clone(), vec![])].into();
+    let none = BTreeSet::new();
+    let writers = [a.name.clone()].into();
+    let retiring = || g.retiring(&catalog, &dropped, &writers, &none, &none);
+    catalog[&a.name]
+        .deps
+        .lock()
+        .push(DependencyEdge::direct(b.clone(), true));
+    assert_eq!(retiring(), [b.name.clone()].into());
+    assert!(
+        g.retiring(&catalog, &dropped, &none, &none, &none)
+            .is_empty()
+    );
+    catalog[&b.name]
+        .deps
+        .lock()
+        .push(DependencyEdge::direct(c.clone(), true));
+    assert_eq!(retiring(), [b.name.clone(), c.name.clone()].into());
+    pin_with_handle(&g, "b", b.clone());
+    assert!(retiring().is_empty());
+    g.pins.write().pop();
+    pin_with_handle(&g, "c", c.clone());
+    assert_eq!(retiring(), [b.name.clone()].into());
+    catalog[&c.name]
+        .deps
+        .lock()
+        .push(DependencyEdge::direct(b.clone(), false));
+    assert!(retiring().is_empty());
+    *catalog[&c.name].deps.lock() = vec![DependencyEdge::cyclic(&b)];
+    assert!(retiring().is_empty(), "restore promotes c's edge");
+    let removed = [c.name.clone()].into();
+    assert_eq!(
+        g.retiring(&catalog, &dropped, &writers, &removed, &none),
+        [b.name.clone(), c.name.clone()].into()
+    );
+    assert_eq!(
+        g.retiring(
+            &catalog,
+            &dropped,
+            &writers,
+            &removed,
+            &[b.name.clone()].into()
+        ),
+        removed
+    );
+}
+
+#[test]
 fn solely_held_counts_only_direct_edges() {
     let grimoire = grimoire_from_yaml(THREE_CYCLE_YAML);
     let ha = seat_handle(&grimoire, "a", State::Alive);

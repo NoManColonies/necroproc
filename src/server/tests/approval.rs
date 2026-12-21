@@ -135,6 +135,89 @@ async fn mid_walk_pin_refuses_the_batch_before_approval_or_stream_registration()
 }
 
 #[tokio::test]
+async fn both_admission_passes_excuse_only_this_requests_prune_cascade() {
+    use crate::entity::DependencyEdge;
+    use crate::supervisor::grimoire::PinnedRoot;
+    let yaml = r#"
+processes:
+  - name: api
+    presets:
+      - {name: two, cmd: x, depends_on: [web]}
+      - {name: one, cmd: x, conflict_with: [web]}
+      - {name: reverse, cmd: x, depends_on: [incoming]}
+  - {name: web, cmd: x, conflict_with: [incoming]}
+  - {name: incoming, cmd: x}
+  - {name: other, cmd: x}
+"#;
+    let f = Fixture::configured(yaml, |_, _| panic!("no prompt")).await;
+    let g = &f.api.grimoire;
+    let api = ProcessName::new("api");
+    let web = ProcessName::new("web");
+    let other = ProcessName::new("other");
+    let parent = g.metadata(&api).unwrap();
+    let peer = g.metadata(&web).unwrap();
+    let coholder = g.metadata(&other).unwrap();
+    coholder.state.send_replace(State::Alive);
+    g.ensure_watchdog(&other, coholder.clone());
+    let bridge = g.ensure_handle(&other, &coholder);
+    let held = || DependencyEdge::direct(f.handles[1].clone(), false);
+    parent.deps.lock().push(held());
+    let pin = |name: &ProcessName| PinnedRoot {
+        name: name.clone(),
+        preset: g.metadata(name).unwrap().default_pin_name(),
+        handle: g.handle(name),
+    };
+    g.pins.write().push(pin(&api));
+    let check = |preset: &str, force, reserve| {
+        let armed = [(api.clone(), PresetName::new(preset))];
+        f.api.starts(Scope::Pin(&armed), &[], force, reserve)
+    };
+    for reserve in [false, true] {
+        for state in [
+            State::Alive,
+            State::Crashed(crate::entity::CrashReason::SpawnFailed),
+            State::DepsFailed,
+        ] {
+            peer.state.send_replace(state);
+            assert!(check("one", false, reserve).is_ok());
+            assert!(check("reverse", false, reserve).is_ok());
+        }
+        peer.state.send_replace(State::Alive);
+        coholder.deps.lock().push(held());
+        g.pins.write().push(pin(&other));
+        assert!(check("one", false, reserve).is_err());
+        assert!(check("reverse", false, reserve).is_err());
+        assert!(check("one", true, reserve).is_ok());
+        let body = f
+            .request("/pin", r#"{"names":["api"],"preset":"one"}"#, "409")
+            .await;
+        assert!(
+            body.contains("conflict_with: api (one) blocked by web"),
+            "{body}"
+        );
+        g.pins.write().pop();
+        coholder.deps.lock().clear();
+        // The peer is now behind an intermediate owner.
+        coholder.deps.lock().push(held());
+        *parent.deps.lock() = vec![DependencyEdge::direct(bridge.clone(), false)];
+        assert!(check("one", false, reserve).is_ok());
+        parent.deps.lock().clear();
+        coholder.deps.lock().clear();
+        peer.state.send_replace(State::Dying);
+        assert!(check("one", false, reserve).is_err());
+        peer.state.send_replace(State::Idle);
+        let armed = [(web.clone(), PresetName::new("default"))];
+        let reservation = f.api.starts(Scope::Pin(&armed), &[], false, true).unwrap();
+        parent.deps.lock().push(held());
+        peer.state.send_replace(State::Alive);
+        assert!(check("one", false, reserve).is_err());
+        assert!(check("reverse", false, reserve).is_err());
+        drop(reservation);
+        assert!(check("one", false, reserve).is_ok());
+    }
+}
+
+#[tokio::test]
 async fn conflict_checks_all_states_and_rechecks_after_owner_approval() {
     use crate::entity::CrashReason;
     use crate::entity::DegradedReason;

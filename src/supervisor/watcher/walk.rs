@@ -13,6 +13,7 @@ use crate::entity::State;
 use crate::supervisor::forest::GATE_TIMEOUT;
 use crate::supervisor::grimoire::Acquired;
 use crate::supervisor::grimoire::Grimoire;
+use crate::supervisor::grimoire::LANDING_LIMIT;
 use crate::supervisor::grimoire::raise_attempt;
 use crate::supervisor::grimoire::register_edge;
 use crate::supervisor::hooks::Watch;
@@ -242,9 +243,9 @@ pub(super) fn dispatch_walk_raise(
 /// 2. THE DEPS SECURE: the fresh body's edges acquired ALL AT ONCE
 ///    (the JoinSet — kept edges re-take the same handles, a
 ///    never-raised edge gets its construct kick) and installed as the
-///    fresh keep-alive; the REMOVED edges' refs stay held in the
-///    frame, pruned only after the landing (their verdicts must not
-///    strike mid-walk). THE SWAP EXTRAS ride at this consumption: the
+///    fresh keep-alive. A named retirement splits this install: wire
+///    reuse now, prune after cleanup, then wait before any fresh kick.
+///    Otherwise removed refs stay held through the gate. THE SWAP EXTRAS:
 ///    SAME-PRESET REJECT — the mark's preset against the frame's
 ///    birth-preset capture; equal, nothing would change, the prior
 ///    restores and NO walk runs — and the fresh body RE-DERIVES FOR
@@ -417,7 +418,7 @@ pub(super) async fn drive_restart(
         meta.announce_selection(&fresh);
     }
     let fresh_set: std::collections::HashSet<_> = fresh.depends_on.iter().cloned().collect();
-    let retired: Vec<Arc<ProcessHandle>> = meta
+    let mut retired: Vec<Arc<ProcessHandle>> = meta
         .deps
         .lock()
         .iter()
@@ -435,10 +436,9 @@ pub(super) async fn drive_restart(
     // registry invariant: every strong ref lives in exactly one of
     // {the pins, a live deps vec}). The removed edges' Arcs survive in
     // `retired` until the controlled prune below.
-    let cyclic_set = meta.cyclic();
-    let wired: Vec<DependencyEdge> = if fresh.depends_on.is_empty() {
-        Vec::new()
-    } else {
+    let holding = !plan.hold.peers.is_empty();
+    let acquire = async || {
+        let cyclic_set = meta.cyclic();
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &fresh.depends_on {
             let grimoire = Arc::clone(grimoire);
@@ -480,7 +480,14 @@ pub(super) async fn drive_restart(
                         )
                     })
             })
-            .collect()
+            .collect::<Vec<DependencyEdge>>()
+    };
+    let wired = if holding {
+        grimoire
+            .reused_edges(meta, &fresh.depends_on, &plan.hold)
+            .await
+    } else {
+        acquire().await
     };
     *meta.deps.lock() = wired;
     grimoire.restore_ownership();
@@ -568,8 +575,29 @@ pub(super) async fn drive_restart(
     // after the kill (the previously-pinned shape: the old attempt is
     // down, the new closure proves itself before the fresh body
     // raises). The restart voice's stream stays as it was.
-    if let (InFlight::Swap, Some(emitter), false) = (mark, &progress, fresh.depends_on.is_empty()) {
+    if (holding || (is_swap && !fresh.depends_on.is_empty()))
+        && let Some(emitter) = &progress
+    {
         emitter.waiting_new_deps();
+    }
+    let _bridges;
+    if holding {
+        prune_retired(grimoire, name, std::mem::take(&mut retired));
+        if !grimoire
+            .await_retired(
+                &plan.hold,
+                || mark.holds(&meta.state.borrow()),
+                LANDING_LIMIT,
+            )
+            .await
+        {
+            return;
+        }
+        let wired = acquire().await;
+        // The named peers are gone. Keep the temporary refs while the
+        // newly claimed intermediates install their own edges.
+        _bridges = std::mem::replace(&mut *meta.deps.lock(), wired);
+        grimoire.restore_ownership();
     }
 
     // 3.5. THE DEFERRED GATE — if the fresh body is `deferred: true`,

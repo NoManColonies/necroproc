@@ -931,10 +931,9 @@ never claims a state (the raise's child handoff, the healthcheck
 verdict, the resize fact) and its own death poll. ONE walk serves the
 whole restart family: the `restarting` mark and the
 `swapping-preset(name)` mark — the payload IS the target preset —
-consume the SAME stage shape (secure the fresh body's closure,
-kill-if-live under the birth grace, gate, raise), the health gate and
-the raise being the walk's shared legs; every landing is a stable
-state, and nothing reverts.
+share the restart hook, closure installation, kill under the birth
+grace, health gate and raise. A named retirement splits closure
+installation around the kill and cleanup.
 
 The state vocabulary, one table:
 
@@ -1015,7 +1014,20 @@ target; an unpin stays released. The request reports the failure and
 another pin retries the swap. The walk captures the birth grace before
 the flip, so every kill walks what the attempt was born under. A swap
 whose gate refuses still keeps the new preset, kills the previous
-attempt under the captured grace, and lands the hold. THE RETRY CASCADE: the `retrying-deps` mark drives it — flip ONLY the
+attempt under the captured grace, and lands the hold.
+
+When the incoming closure names a retiring peer in `conflict_with`, the
+walk wires live and in-flight dependencies first. The old attempt stops
+and runs its retiring cleanup while the old dependencies are still
+available. The walk then releases the dropped edges and waits for the
+named peers to reach `banished` before starting **any** missing dependency
+or the new root. Other dropped peers exit independently. A kill preempts
+the wait; the single 60-second limit logs a warning and lets the walk
+continue. A quiet `depends_on` edit follows the same order without
+stopping the parent. Without a named retirement, dependency startup
+can still overlap shutdown.
+
+THE RETRY CASCADE: the `retrying-deps` mark drives it — flip ONLY the
 unsatisfied direct deps (`crashed`/`deps-failed`; healthy ones are
 never touched) and RE-ACQUIRE the closure before the gate: a
 `banished` dep or a never-raised idle one is constructed and raised
@@ -1080,21 +1092,18 @@ swap voice, the pin verb's and the apply's alike, consumed by the
 node's own watchdog from its mark (the pin verb flips
 `swapping-preset(name)` — the payload IS the target, a same-preset
 mark refused without a walk; the apply seats the plan and flips
-`restarting`, the fresh body re-derived for the moved preset): the
-ANNOUNCE precedes the flip (the selection is rewritten — for the pin
-voice, right after the validation — and the BIRTH GRACE is captured
-before that rewrite), then the walk: the fresh closure's deps secured
-at acquisition (live ones upgraded, missing ones raised, the
-keep-alive vec swapped — to EMPTY for a dep-less body, so no stale
-edge can husk past its own banish), the previous attempt
-killed-if-live under the captured grace (the ladder never reads the
-rewritten selection for a swap), the fresh deps gated `alive`+HEALTHY,
-the fresh attempt raised with its grace from the synced instruction.
+`restarting`, the fresh body re-derived for the moved preset).
+Apply announces the selection before the flip; pin announces it after
+the restart hook passes. Both capture the old grace before rewriting.
+The walk replaces the keep-alive edges, even for an empty closure.
+It normally starts missing dependencies before killing the old attempt;
+the named-peer wait defers those starts until after cleanup and pruning.
+The gate then checks `alive`+HEALTHY and the fresh attempt starts with
+the grace from the synced instruction.
 After the restart hook passes, landings follow the retention table:
 the gate refused — the new deps are KEPT (the deps vec is the
-keep-alive), the node marks `deps-failed`, and the abandoned deps
-prune (sole-holder cascade, after the mark — their verdicts must not
-strike a live node); a raise failure leaves the preset kept and the
+keep-alive), the node marks `deps-failed`, and any abandoned deps
+still held prune after the mark; a raise failure leaves the preset kept and the
 node `crashed`. The pin record follows the selection on every path —
 the record's truth is what is CHOSEN),
 continuous watches turn over
@@ -1160,9 +1169,18 @@ processes:
 One declaration blocks both start orders: while `local` runs, `proxy`
 cannot start, and vice versa. Only the selected preset counts: `tunnel`
 blocks `proxy` in `exclusive`, but not in `shared`.
-Only `idle` and `banished` permit a start;
-every other state blocks, including `crashed`, `deps-failed` and
-`dying`. The daemon checks state, not PID or readiness.
+For a peer that remains in the forest, only `idle` and `banished`
+permit a start. Every other state blocks, including `crashed`,
+`deps-failed` and `dying`. The daemon checks state, not PID or readiness.
+
+Both `pin` and `config apply` check the forest the request leaves.
+A swap replaces the root's edges and reuses active dependency selections.
+Apply uses the incoming bodies and removes deleted processes and their
+pins. A peer this request retires no longer blocks in either direction:
+if `a` alone holds `b`, `a` can switch from depending on `b` to
+conflicting with it. A pin on `b` or a surviving `c → b` still blocks
+the switch. A concurrent request's reservation or unfinished shutdown
+also blocks it.
 
 Each name must be visible in the declaring file or through its
 `includes`. A conflict neither starts a peer nor creates a dependency
@@ -1210,7 +1228,13 @@ Unpinning releases — the
 process dies only when nothing else holds it (a dependency role held by
 another pinned process keeps it alive). When a pin ends and its auto-raised
 dependencies are no longer wanted, the prune cascade reaps them (each
-announced as `Pruned`). Restart is in-place — the `restarting` mark,
+announced as `Pruned`). Admission projects this same cascade from
+the cut edges: a dependency held only by a retiring owner retires
+with it, transitively. A path from a surviving pin or a proposed
+start keeps it alive, including weak cycle edges that ownership
+restore promotes.
+
+Restart is in-place — the `restarting` mark,
 the node's own walk consuming it: kill-if-live under the birth grace,
 then a fresh attempt with a new attempt number; from `Crashed` it
 revives — and from `Degraded` it bounces exactly as from `Alive`; from

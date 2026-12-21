@@ -118,8 +118,12 @@ the hook. A later dependency gate refusal keeps the new preset.
 `POST /pin` and `POST /config/apply` check new starts and destination
 presets, including new dependencies, before any mutation or SSE header.
 One `conflict_with` declaration on either selected preset blocks both
-start orders.
-An active or concurrently starting peer returns HTTP 409 with an
+start orders. Both routes account for processes the request removes
+or releases through the dependency cascade. A swap that drops the last
+edge to a conflicting peer can proceed. Another pin, a surviving
+dependency path, or a concurrent start reservation still blocks it.
+A peer another request is stopping blocks until `banished`.
+A blocking peer returns HTTP 409 with an
 `ApiError` such as `conflict_with: api (prod) blocked by local, proxy`.
 The `conflict_with:` prefix distinguishes this from stale approval.
 The CLI and TUI display the refusal without retrying.
@@ -194,8 +198,11 @@ omits its frame — a stage only names a wait the walk actually sat in):
   `waiting-spawn` → `success` — the mark's walk kills the live attempt
   first (the previously-pinned order: kill, then the fresh closure's
   tempo — `waiting-new-deps` is the swap voice's own dep stage, spoken
-  when the drive enters the fresh closure): the stream reports the
-  walk as it passes each point.
+  when the drive enters the fresh closure). This stage includes the
+  wait for retiring peers named by the incoming closure, even when the
+  new preset has no dependencies. The wait follows retiring cleanup
+  and precedes the first fresh spawn. It expires after 60 seconds
+  with a warning; the walk continues.
 - `revive`: `validated` (the kicked set) → the walks' stages
   MERGED — the corpse rites' `waiting-pre-spawn`/`waiting-spawn`, the
   holds' cascades' single `waiting-healthy-deps` — then `success` with

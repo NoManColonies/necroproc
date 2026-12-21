@@ -118,7 +118,8 @@ impl Emitter {
         self.emit(WalkProgress::WaitingHealthyDeps);
     }
 
-    /// The merged dep stage for a preset swap's NEW closure.
+    /// The new closure, including a wait for named retiring peers even
+    /// when the destination has no dependencies to raise.
     pub fn waiting_new_deps(&self) {
         self.emit(WalkProgress::WaitingNewDeps);
     }

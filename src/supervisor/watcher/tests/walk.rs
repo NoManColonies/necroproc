@@ -1,5 +1,130 @@
 use super::*;
 
+const HOLD: &str = r#"
+processes:
+  - name: app
+    presets:
+      - {name: old, cmd: /bin/sleep, args: ['60'], depends_on: [peer]}
+      - {name: new, cmd: /bin/sh, args: [-c, 'echo FRESH; sleep 60'], depends_on: [shared, added]}
+      - {name: via, cmd: /bin/sh, args: [-c, 'echo FRESH; sleep 60'], depends_on: [added]}
+      - {name: plain, cmd: /bin/sleep, args: ['60']}
+  - name: peer
+    cmd: /bin/sh
+    args: [-c, "trap '' INT TERM; echo READY; sleep 60"]
+    check: {log: {pattern: READY, timeout: 3s}}
+    stop_timeout: 700ms
+    depends_on: [shared]
+  - {name: shared, cmd: /bin/sleep, args: ['60']}
+  - {name: added, cmd: /bin/sh, args: [-c, 'echo ADDED; sleep 60'], conflict_with: [peer], depends_on: [shared]}
+"#;
+
+fn hold_config(yaml: &str) -> crate::config::ResolvedConfig {
+    let dir = std::env::temp_dir();
+    let loaded = crate::config::parse_loaded(yaml, &dir.join("hold.yaml")).unwrap();
+    crate::config::normalize(loaded, &dir).unwrap()
+}
+
+async fn held_forest() -> Arc<Grimoire> {
+    let dir = std::env::temp_dir();
+    let server = crate::config::resolve_server(None, &dir, &dir, (None, None)).unwrap();
+    let g = Arc::new(Grimoire::from_resolved(&hold_config(HOLD), &server));
+    g.pin(&ProcessName::new("app"), None, Duration::from_secs(5), None)
+        .await
+        .unwrap();
+    g
+}
+
+#[tokio::test]
+async fn named_retirement_precedes_the_first_birth_and_keeps_the_shared_pid() {
+    use crate::wire::WalkProgress;
+    use std::sync::atomic::Ordering;
+    for action in ["swap", "via", "kill", "quiet", "plain"] {
+        let g = held_forest().await;
+        let app = ProcessName::new("app");
+        let peer = g.metadata(&ProcessName::new("peer")).unwrap();
+        let added = g.metadata(&ProcessName::new("added")).unwrap();
+        let pid = |name| {
+            g.handle(&ProcessName::new(name))
+                .unwrap()
+                .pid
+                .load(Ordering::Acquire)
+        };
+        let before = pid("shared");
+        let parent = pid("app");
+        let (emitter, mut frames) = crate::supervisor::progress::Emitter::channel();
+        let walk = if action == "quiet" {
+            let next = HOLD.replace("depends_on: [peer]", "depends_on: [shared, added]");
+            let diff = g.apply_diff(&hold_config(&next), Duration::from_secs(5));
+            assert!(diff.restarted.is_empty());
+            None
+        } else {
+            let g = g.clone();
+            let app = app.clone();
+            let target = PresetName::new(match action {
+                "plain" | "via" => action,
+                _ => "new",
+            });
+            Some(tokio::spawn(async move {
+                g.pin(&app, Some(&target), Duration::from_secs(5), Some(&emitter))
+                    .await
+            }))
+        };
+        wait_for_async(|| matches!(*peer.state.borrow(), State::Dying)).await;
+        if action == "plain" {
+            walk.unwrap().await.unwrap().unwrap();
+            assert_eq!(
+                *peer.state.borrow(),
+                State::Dying,
+                "unnamed peers exit independently"
+            );
+            assert!(
+                !std::iter::from_fn(|| frames.try_recv().ok())
+                    .any(|stage| matches!(stage, WalkProgress::WaitingNewDeps))
+            );
+        } else {
+            assert_eq!(added.attempts.load(Ordering::Relaxed), 0);
+            if let Some(walk) = walk {
+                assert!(!walk.is_finished());
+                assert!(
+                    std::iter::from_fn(|| frames.try_recv().ok())
+                        .any(|stage| matches!(stage, WalkProgress::WaitingNewDeps))
+                );
+                if action == "kill" {
+                    g.unpin(&app).await.unwrap();
+                    walk.await.unwrap().unwrap();
+                    assert_eq!(*g.metadata(&app).unwrap().state.borrow(), State::Banished);
+                    wait_for_async(|| matches!(*peer.state.borrow(), State::Banished)).await;
+                    assert_eq!(added.attempts.load(Ordering::Relaxed), 0);
+                    continue;
+                }
+                walk.await.unwrap().unwrap();
+                wait_for_async(|| screen_text(&g.metadata(&app).unwrap()).contains("FRESH")).await;
+            } else {
+                wait_for_async(|| matches!(*added.state.borrow(), State::Alive)).await;
+                assert_eq!(pid("app"), parent);
+            }
+            assert_eq!(*peer.state.borrow(), State::Banished);
+            assert_eq!(pid("shared"), before);
+            wait_for_async(|| screen_text(&added).contains("ADDED")).await;
+        }
+        g.unpin(&app).await.unwrap();
+        wait_for_async(|| matches!(*peer.state.borrow(), State::Banished)).await;
+    }
+}
+
+#[tokio::test]
+async fn retirement_expiry_proceeds_but_a_lost_mark_preempts() {
+    let g = grimoire(metadata());
+    let (tx, state) = tokio::sync::watch::channel(State::Dying);
+    let hold = crate::supervisor::admission::Hold {
+        peers: [(ProcessName::new("peer"), state)].into(),
+        ..Default::default()
+    };
+    assert!(g.await_retired(&hold, || true, Duration::ZERO).await);
+    assert!(!g.await_retired(&hold, || false, Duration::ZERO).await);
+    assert_eq!(*tx.borrow(), State::Dying);
+}
+
 #[tokio::test]
 async fn gate_uses_the_applied_policy_without_raising_the_dependency() {
     use super::super::walk::GateRefusal;
@@ -288,6 +413,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
+            hold: Default::default(),
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -381,6 +507,7 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
+            hold: Default::default(),
         }),
     );
     meta.state.send_replace(State::Summoning);
@@ -447,6 +574,7 @@ async fn a_spawn_failure_lands_the_spawn_row() {
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
+            hold: Default::default(),
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -536,6 +664,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
+            hold: Default::default(),
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -655,6 +784,7 @@ async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: Some(retiring),
             swap_refusal: None,
+            hold: Default::default(),
         }),
     );
     meta.state.send_replace(State::Summoning);

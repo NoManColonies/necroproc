@@ -10,13 +10,13 @@ use tokio::sync::watch;
 use super::ApiState;
 use super::Failure;
 use crate::config::ResolvedConfig;
-use crate::config::ResolvedProcess;
 use crate::entity::DegradedReason;
 use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::supervisor::RaiseReason;
+use crate::supervisor::admission::incoming;
 use crate::supervisor::spawn::before_init_speaks;
 use crate::wire::ApiError;
 
@@ -85,21 +85,6 @@ enum Intent {
     Root,
     Acquire,
     Retry,
-}
-
-pub(super) fn incoming<'a>(
-    node: &'a ResolvedProcess,
-    active: &ProcessInstruction,
-    pinned: bool,
-) -> &'a ProcessInstruction {
-    node.presets.get(&active.preset).unwrap_or_else(|| {
-        let fallback = if pinned {
-            &node.default_pin_preset
-        } else {
-            &node.default_dep_preset
-        };
-        &node.presets[fallback]
-    })
 }
 
 fn consumes(body: &ProcessInstruction, reason: RaiseReason, init: bool) -> bool {

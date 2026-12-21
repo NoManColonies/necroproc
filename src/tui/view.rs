@@ -546,12 +546,8 @@ pub(super) fn draw<B: Backend>(
         // toggle_leg`]), a non-toggleable one (the verb menu, the
         // progress dialog, the confirm glass) blanks the row
         // whole; the note, when one stands, still wins.
-        // THE VERSION CORNER: the block trails the footer row — the
-        // identity chrome at the bottom-right (no click target, no
-        // sink row). The corner never yields: every text path on
-        // this row budgets its width against the reservation, so a
-        // leg that only fit by borrowing the corner's cells drops
-        // first — the footer's line itself byte-identical.
+        // Reserve the version corner on every path. The progress
+        // dialog and the quiet dashboard both show the closure wait.
         let corner = theme::version_block();
         let corner_cells = corner.width() as u16;
         let footer_width = footer_printable(footer_area.width);
@@ -574,6 +570,11 @@ pub(super) fn draw<B: Backend>(
                     let hover = sink.hovered();
                     sink.row(&[leg], footer_area.x, footer_area.y, footer_width, true);
                     Line::from(crate::tui::hint::padded(&[leg], hover))
+                } else if matches!(state.modal, None | Some(super::modal::Kind::Progress(_)))
+                    && matches!(state.active, Tab::Monitor | Tab::Dashboard)
+                    && state.waiting_new_deps()
+                {
+                    Line::from(" waiting-new-deps")
                 } else if state.modal.is_some() {
                     Line::from("")
                 } else {

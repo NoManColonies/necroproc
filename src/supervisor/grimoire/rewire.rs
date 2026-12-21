@@ -8,6 +8,7 @@ use super::LANDING_LIMIT;
 use super::register_edge;
 use crate::entity::DependencyEdge;
 use crate::entity::PresetName;
+use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::error::forest::ForestError;
@@ -15,8 +16,62 @@ use crate::error::forest::GateSnafu as ForestGateSnafu;
 use crate::error::forest::GateTimeoutSnafu;
 use crate::error::forest::MissingDepSnafu;
 use crate::error::forest::NotSummonedSnafu;
+use crate::supervisor::admission::Hold;
 
 impl Grimoire {
+    /// First half of a held install. The prune cascade looks at wired
+    /// edges, so a local Arc alone cannot protect a reused dependency.
+    /// Never issue a birth token here, even if a rival just released it.
+    pub(in crate::supervisor) async fn reused_edges(
+        &self,
+        meta: &ProcessMetadata,
+        edges: &[ProcessName],
+        hold: &Hold,
+    ) -> Vec<DependencyEdge> {
+        let cyclic = meta.cyclic();
+        let mut wired = Vec::new();
+        for dep in edges.iter().chain(&hold.bridges) {
+            let Some(target) = self.metadata(dep) else {
+                continue;
+            };
+            if matches!(
+                *target.state.borrow(),
+                State::Idle | State::Dying | State::Banished
+            ) {
+                continue;
+            }
+            if let Some(reused) = self.wait_in_flight_handle(dep, &target).await {
+                wired.push(register_edge(reused.handle, false, cyclic.contains(dep)));
+            }
+        }
+        wired
+    }
+
+    /// One deadline for the entire cascade, including transitive peers
+    /// that won't receive their mark until their parent has exited.
+    pub(in crate::supervisor) async fn await_retired(
+        &self,
+        hold: &Hold,
+        current: impl Fn() -> bool,
+        limit: Duration,
+    ) -> bool {
+        let deadline = tokio::time::Instant::now() + limit;
+        while current() {
+            let pending = hold.peers.iter().find(|(name, state)| {
+                !matches!(*state.borrow(), State::Idle | State::Banished) && !self.is_pinned(name)
+            });
+            let Some((peer, _)) = pending else {
+                return true;
+            };
+            if tokio::time::Instant::now() >= deadline {
+                tracing::warn!(%peer, "the retirement wait expired — continuing the walk");
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        false
+    }
+
     /// Secure one next body's dep handles — the QUIET arc move's
     /// step (the edge-only `depends_on` change under a live attempt):
     /// a LIVE dep's handle is taken (a
@@ -103,17 +158,17 @@ impl Grimoire {
         expected_preset: &PresetName,
         new_edges: Vec<ProcessName>,
         gate: Duration,
+        hold: Hold,
     ) -> Result<(), ForestError> {
         let meta = self
             .metadata(root)
             .ok_or_else(|| NotSummonedSnafu { name: root.clone() }.build())?;
-        let new_deps = self.secure_deps(root, &new_edges, gate).await?;
         // Re-check settled liveness & preset after the async wait: if
         // `root` was unpinned/banished, swapped presets, or entered a
         // full restart while we awaited deps, do not clobber its deps
         // or selection — release any newly-constructed handles not kept
         // by `root`'s current attempt.
-        let still_valid = {
+        let still_valid = || {
             let state_ok = matches!(
                 *meta.state.borrow(),
                 State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
@@ -125,7 +180,19 @@ impl Grimoire {
                 .is_some_and(|slot| &slot.preset == expected_preset);
             state_ok && preset_ok
         };
-        if !still_valid {
+        if !hold.peers.is_empty() {
+            let live = self.reused_edges(&meta, &new_edges, &hold).await;
+            if !still_valid() {
+                return Ok(());
+            }
+            let kept: Vec<_> = new_edges.iter().chain(&hold.bridges).cloned().collect();
+            self.install_edges(root, &meta, live, &kept);
+            if !self.await_retired(&hold, still_valid, LANDING_LIMIT).await {
+                return Ok(());
+            }
+        }
+        let new_deps = self.secure_deps(root, &new_edges, gate).await?;
+        if !still_valid() {
             let kept_by_root: HashSet<ProcessName> = meta
                 .deps
                 .lock()
@@ -143,10 +210,7 @@ impl Grimoire {
             drop(new_deps);
             return Ok(());
         }
-        let old = {
-            let mut deps = meta.deps.lock();
-            std::mem::replace(&mut *deps, new_deps)
-        };
+        self.install_edges(root, &meta, new_deps, &new_edges);
         // Update ONLY `depends_on` on the live selection — every other
         // birth field (`cmd`/`cwd`/`args`/`env`/`stop_timeout`/hooks)
         // stays verbatim (the birth law). Notifies `relay_process`
@@ -163,6 +227,17 @@ impl Grimoire {
                 false
             }
         });
+        Ok(())
+    }
+
+    fn install_edges(
+        &self,
+        root: &ProcessName,
+        meta: &ProcessMetadata,
+        new_deps: Vec<DependencyEdge>,
+        new_edges: &[ProcessName],
+    ) {
+        let old = std::mem::replace(&mut *meta.deps.lock(), new_deps);
         // Restore ownership while `old` still keeps abandoned handles
         // alive so surviving cyclic peers can promote before `drop(old)`.
         self.restore_ownership();
@@ -186,7 +261,6 @@ impl Grimoire {
             }
         }
         drop(old);
-        Ok(())
     }
 }
 

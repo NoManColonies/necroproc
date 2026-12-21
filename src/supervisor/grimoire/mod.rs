@@ -62,7 +62,7 @@ const EVENT_CAPACITY: usize = 1024;
 /// the gate inside the drive is [`GATE_TIMEOUT`], and the raise itself
 /// (hooks + exec + a checked attempt's verdict) rides on top, so the
 /// await is bounded by both, generously.
-const LANDING_LIMIT: Duration = Duration::from_secs(60);
+pub(super) const LANDING_LIMIT: Duration = Duration::from_secs(60);
 
 /// One summon's result: the handle (alive or corpse — the caller keeps it)
 /// plus whether the attempt actually executed. `outcome: Err` means the
@@ -98,6 +98,8 @@ pub struct RestartPlan {
     pub retiring: Option<crate::entity::ProcessInstruction>,
     /// Shared only by the pin and its own swap drive, including plain POSTs.
     pub swap_refusal: Option<Arc<std::sync::OnceLock<String>>>,
+    /// Named peers this request releases before the first fresh raise.
+    pub(crate) hold: crate::supervisor::admission::Hold,
 }
 
 pub struct Summoned {

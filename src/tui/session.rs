@@ -419,6 +419,12 @@ impl Session {
         self.operations.len()
     }
 
+    pub(super) fn waiting_new_deps(&self) -> bool {
+        self.operations
+            .iter()
+            .any(|entry| matches!(entry.stage, Some(crate::wire::WalkProgress::WaitingNewDeps)))
+    }
+
     /// The loop's opening state: the landing screen (the dashboard
     /// unless `--process` aimed one), the width from the live terminal
     /// (80 when the size read fails), and everything else at its idle

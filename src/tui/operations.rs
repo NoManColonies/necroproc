@@ -74,6 +74,8 @@ pub(super) enum FeedWake {
         /// Whether the registry rose from empty — a NEW session.
         opened: bool,
     },
+    /// Only the closure stage changes the footer. Membership stays put.
+    Closure { id: u64, stage: WalkProgress },
     /// A walk concluded — the terminal frame rides (the receipt or
     /// the failure verdict, the verb's reply DTO). The mirror drops
     /// the entry; the summary dialog's section freezes at its still
@@ -98,11 +100,8 @@ pub(super) enum FeedWake {
 /// list at connect — an operation already running when the window
 /// boots seeds from frame one, the seed-on-connect law), then
 /// per-change events: a `registered` pushes the entry, a `concluded`
-/// removes it (a conclusion for an already-forgotten id is a no-op —
-/// the mirror never strands), a `progress` frame moves NOTHING (the
-/// mirror's stages stay as registration spelled them — nothing in
-/// the window reads a stage: the rows' truth is the hub's synced
-/// summaries). A lying frame is warned and skipped INSIDE the wake;
+/// removes it. Progress wakes the footer on entering or leaving the
+/// new-closure stage. A lying frame is warned and skipped INSIDE the wake;
 /// a transport death or a stream end comes back as
 /// [`FeedWake::Ended`].
 pub(super) struct OperationsFeed {
@@ -133,7 +132,7 @@ impl OperationsFeed {
     /// (`operations-snapshot`) seeds the entries whole; the change
     /// frames (`operations`) walk them — registered pushes, concluded
     /// removes (a forgotten id's conclusion removes nothing — the
-    /// mirror never strands), progress ignored. Undecodable frames
+    /// mirror never strands). Undecodable frames
     /// are warned and skipped INSIDE the wake (a lying frame never
     /// wakes the loop). Each count-bearing wake carries the session
     /// boundary: whether the registry rose from empty (the seed when
@@ -172,8 +171,18 @@ impl OperationsFeed {
                                 self.entries.retain(|entry| entry.id != id);
                                 return FeedWake::Concluded { id, terminal };
                             }
-                            // A stage frame: the membership did not move.
-                            Ok(OperationEvent::Progress { .. }) => {}
+                            Ok(OperationEvent::Progress { id, stage }) => {
+                                if let Some(entry) = self.entries.iter_mut().find(|e| e.id == id)
+                                    && (matches!(stage, WalkProgress::WaitingNewDeps)
+                                        || matches!(
+                                            entry.stage,
+                                            Some(WalkProgress::WaitingNewDeps)
+                                        ))
+                                {
+                                    entry.stage = Some(stage.clone());
+                                    return FeedWake::Closure { id, stage };
+                                }
+                            }
                             Err(err) => tracing::warn!(
                                 target: LOG_TARGET,
                                 "an operations frame lied about the wire: {err}"

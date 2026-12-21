@@ -111,6 +111,7 @@ pub(crate) async fn run_pin(
     grimoire: &std::sync::Arc<Grimoire>,
     armed: Vec<(ProcessName, crate::entity::PresetName)>,
     progress: Option<&crate::supervisor::progress::Emitter>,
+    reservation: Option<&crate::supervisor::admission::Reservation>,
 ) -> SwarmOutcome {
     // DEFERRED SWARM PRE-CLAIMING: when pinning multiple roots concurrently
     // (`pin A B`), plan every non-idempotent target's closure and pre-claim
@@ -176,9 +177,10 @@ pub(crate) async fn run_pin(
     for (index, (name, preset)) in armed.into_iter().enumerate() {
         let grimoire = Arc::clone(grimoire);
         let progress = progress.cloned();
+        let hold = reservation.map(|r| r.holds.get(&name).cloned().unwrap_or_default());
         joins.spawn(async move {
             let outcome = grimoire
-                .pin(&name, Some(&preset), GATE_TIMEOUT, progress.as_ref())
+                .pin_planned(&name, Some(&preset), GATE_TIMEOUT, progress.as_ref(), hold)
                 .await;
             (index, name, preset, outcome)
         });
@@ -494,7 +496,13 @@ pub(super) async fn pin(
             // directly-affected set, each target with its armed preset —
             // the sweep's resolution, visible before anything walks.
             emitter.validated(targets);
-            let outcome = run_pin(&task_grimoire, armed, Some(&emitter)).await;
+            let outcome = run_pin(
+                &task_grimoire,
+                armed,
+                Some(&emitter),
+                reservation.as_deref(),
+            )
+            .await;
             drop((guard, reservation));
             if outcome.failed.is_empty() {
                 emitter.success(crate::wire::WalkReceipt::Pin(PinResponse {
@@ -512,8 +520,8 @@ pub(super) async fn pin(
         progress_response(rx)
     } else {
         let outcome = tokio::spawn(async move {
-            let _claim = (guard, reservation);
-            run_pin(&grimoire, armed, None).await
+            let _guard = guard;
+            run_pin(&grimoire, armed, None, reservation.as_deref()).await
         })
         .await
         .expect("pin task");

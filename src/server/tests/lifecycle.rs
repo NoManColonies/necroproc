@@ -122,7 +122,7 @@ async fn the_swarm_rides_to_end_and_collects_in_armed_order() {
         (ProcessName::new("api"), PresetName::new("default")),
         (ProcessName::new("ghost"), PresetName::new("default")),
     ];
-    let outcome = run_pin(&grimoire, armed, None).await;
+    let outcome = run_pin(&grimoire, armed, None, None).await;
 
     assert_eq!(
         outcome.failed.len(),

@@ -7,12 +7,12 @@ use axum::http::StatusCode;
 use super::ApiState;
 use super::Failure;
 use super::approval::Scope;
-use super::approval::incoming;
 use super::approval::stale;
-use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::supervisor::admission::Projection;
 use crate::supervisor::admission::Reservation;
+use crate::supervisor::admission::incoming;
 use crate::supervisor::forest::plan_closure;
 use crate::wire::ApiError;
 
@@ -38,79 +38,36 @@ impl ApiState {
     ) -> Result<Option<Arc<Reservation>>, Failure> {
         let mut pending = self.approval.starts.lock();
         let g = &self.grimoire;
-        let mut starts = BTreeMap::new();
-        let mut add = |name: &ProcessName, body: &ProcessInstruction| {
-            starts.insert(
-                (name.clone(), body.preset.clone()),
-                body.conflict_with.clone(),
-            );
-        };
+        let catalog = g.metadata.read();
+        let mut change = Projection::default();
         match scope {
             Scope::Pin(armed) => {
-                let catalog = g.metadata.read();
                 for (root, preset) in armed {
                     if g.armed_preset(root).as_ref() == Some(preset) {
                         continue;
                     }
                     let plan = plan_closure(&catalog, root, Some(preset))?;
-                    for (name, body) in &plan.instructions {
-                        let meta = &catalog[name];
-                        let fresh = matches!(
-                            *meta.state.borrow(),
-                            State::Idle | State::Banished | State::Dying
-                        );
-                        if fresh
-                            || (name == root
-                                && meta
-                                    .selection
-                                    .borrow()
-                                    .as_ref()
-                                    .is_some_and(|s| s.preset != *preset))
-                        {
-                            add(name, body);
-                        }
-                    }
+                    change.pin(&catalog, root, &plan);
                 }
             }
             Scope::Apply(fresh, restarts) => {
-                // Only a vanished preset or a newly acquired dependency
-                // starts a selection. Same-slot restarts keep coexistence.
-                let mut deps = Vec::new();
                 for name in roots {
-                    let meta = g.metadata(name).ok_or_else(stale)?;
-                    let active = meta.selection.borrow();
-                    let prior = active.as_ref().ok_or_else(stale)?;
-                    let next = incoming(&fresh.processes[name], prior, g.is_pinned(name));
-                    if restarts.contains(name) && next.preset != prior.preset {
-                        add(name, next);
+                    if catalog
+                        .get(name)
+                        .is_none_or(|m| m.selection.borrow().is_none())
+                    {
+                        return Err(stale());
                     }
-                    deps.extend(&next.depends_on);
                 }
-                let mut seen = BTreeSet::new();
-                while let Some(name) = deps.pop() {
-                    if !seen.insert(name) {
-                        continue;
-                    }
-                    let node = &fresh.processes[name];
-                    let meta = g.metadata(name);
-                    if meta.as_ref().is_some_and(|m| {
-                        !matches!(
-                            *m.state.borrow(),
-                            State::Idle | State::Banished | State::Dying
-                        )
-                    }) {
-                        continue;
-                    }
-                    let body = &node.presets[&node.default_dep_preset];
-                    add(name, body);
-                    deps.extend(&body.depends_on);
-                }
+                change = Projection::apply(g, &catalog, fresh, restarts);
             }
             _ => unreachable!("only pin and apply select new bodies"),
         }
+        let starts = &change.starts;
         if starts.is_empty() {
             return Ok(None);
         }
+        let retiring = change.retiring(g, &catalog);
         if !force {
             let proposed: BTreeSet<_> = starts.keys().map(|(n, _)| n.clone()).collect();
             let mut occupied = proposed.clone();
@@ -129,10 +86,13 @@ impl ApiState {
                 occupied.insert(peer.clone());
                 record(peer, rules);
             }
-            for (peer, meta) in g.metadata.read().iter() {
+            for (peer, meta) in catalog.iter() {
                 // Proposed bodies already check each other below. Don't let
                 // the preset being replaced veto the destination plan.
-                if proposed.contains(peer) || resting(&meta.state.borrow()) {
+                if proposed.contains(peer)
+                    || resting(&meta.state.borrow())
+                    || retiring.contains(peer)
+                {
                     continue;
                 }
                 occupied.insert(peer.clone());
@@ -152,7 +112,7 @@ impl ApiState {
                     record(peer, &body.conflict_with);
                 }
             }
-            for ((name, preset), peers) in &starts {
+            for ((name, preset), peers) in starts {
                 let mut blocked = reverse.remove(name).unwrap_or_default();
                 blocked.extend(peers.iter().filter(|p| occupied.contains(*p)).cloned());
                 if !blocked.is_empty() {
@@ -168,13 +128,16 @@ impl ApiState {
             }
         }
         Ok(reserve.then(|| {
+            let holds = change.holds(&catalog, &retiring);
             Reservation::claim(
                 &self.approval.starts,
                 &mut pending,
-                starts
+                change
+                    .starts
                     .into_iter()
                     .map(|((name, _), rules)| (name, rules))
                     .collect(),
+                holds,
             )
         }))
     }

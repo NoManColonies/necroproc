@@ -37,6 +37,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::Grimoire;
@@ -46,6 +47,21 @@ use crate::entity::ProcessHandle;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
 use crate::entity::State;
+
+type Edges = BTreeMap<ProcessName, Vec<ProcessName>>;
+
+fn closure(roots: impl IntoIterator<Item = ProcessName>, edges: &Edges) -> BTreeSet<ProcessName> {
+    let mut pending: Vec<_> = roots.into_iter().collect();
+    let mut seen = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        if seen.insert(name.clone())
+            && let Some(deps) = edges.get(&name)
+        {
+            pending.extend(deps.iter().cloned());
+        }
+    }
+    seen
+}
 
 /// The outcome of acquiring one dependency handle: the handle plus
 /// whether THIS attempt constructed/claimed it (`true`) vs reused an
@@ -117,6 +133,62 @@ fn reachable_from(
 }
 
 impl Grimoire {
+    /// Project the prune cascade, without borrowing any handles across
+    /// the check. Only a removed owner or a cut edge can start a cascade:
+    /// an unrelated unrooted node (including another walk's kill) is
+    /// never ours to excuse. Reachability includes upgradeable weak edges
+    /// because restore promotes them from surviving rooted sources.
+    pub(crate) fn retiring(
+        &self,
+        catalog: &HashMap<ProcessName, Arc<ProcessMetadata>>,
+        replacements: &Edges,
+        writers: &BTreeSet<ProcessName>,
+        removed: &BTreeSet<ProcessName>,
+        proposed: &BTreeSet<ProcessName>,
+    ) -> BTreeSet<ProcessName> {
+        let mut cuts = removed.clone();
+        let mut wired = Edges::new();
+        for (owner, meta) in catalog {
+            let mut targets = Vec::new();
+            for edge in meta.deps.lock().iter() {
+                let Some(handle) = edge.handle() else {
+                    continue;
+                };
+                if !is_alive_handle(&handle) {
+                    continue;
+                }
+                if writers.contains(owner)
+                    && replacements
+                        .get(owner)
+                        .is_some_and(|new| !new.contains(&handle.name))
+                {
+                    cuts.insert(handle.name.clone());
+                }
+                targets.push(handle.name.clone());
+            }
+            wired.insert(owner.clone(), targets);
+        }
+        if cuts.is_empty() {
+            return cuts;
+        }
+        let mut retiring = closure(cuts, &wired);
+        wired.extend(replacements.clone());
+        for name in removed {
+            wired.remove(name);
+        }
+        let mut roots = proposed.clone();
+        roots.extend(
+            self.pins
+                .read()
+                .iter()
+                .filter(|pin| !removed.contains(&pin.name))
+                .map(|pin| pin.name.clone()),
+        );
+        let standing = closure(roots, &wired);
+        retiring.retain(|name| removed.contains(name) || !standing.contains(name));
+        retiring
+    }
+
     /// Eager recompute — the two-phase deterministic ownership restore
     /// pass (PROMOTE to fixpoint, then DEMOTE cyclic-only). Pure sync
     /// brief lock holds; never held across `.await`; any demoted strong
@@ -336,21 +408,7 @@ impl Grimoire {
                 adj.insert(owner.clone(), targets);
             }
         }
-        let mut visited: BTreeSet<ProcessName> = pin_names.clone();
-        let mut queue: Vec<ProcessName> = pin_names.into_iter().collect();
-        while let Some(node) = queue.pop() {
-            if let Some(children) = adj.get(&node) {
-                for child in children {
-                    if child == target {
-                        return true;
-                    }
-                    if visited.insert(child.clone()) {
-                        queue.push(child.clone());
-                    }
-                }
-            }
-        }
-        false
+        closure(pin_names, &adj).contains(target)
     }
 
     /// Upstream sources (zero incoming `Direct` edges, unpinned) of an

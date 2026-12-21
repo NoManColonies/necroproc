@@ -897,6 +897,11 @@ pub(super) async fn window(
                             &state,
                         );
                     }
+                    FeedWake::Closure { id, stage } => {
+                        if let Some(entry) = state.operations.iter_mut().find(|e| e.id == id) {
+                            entry.stage = Some(stage);
+                        }
+                    }
                     FeedWake::Concluded { id, terminal } => {
                         state.operations.retain(|entry| entry.id != id);
                         // The section swaps to the verdict's terminal
@@ -915,10 +920,7 @@ pub(super) async fn window(
                             &state,
                         );
                     }
-                    // The feed ended — a dark daemon: retire into
-                    // pending and quiet, the mirror reading empty (no
-                    // registry, no pending tasks — the label vanishes
-                    // with the daemon it mirrored).
+                    // The feed ended: empty the mirror and retire the arm.
                     FeedWake::Ended => {
                         operations.retire();
                         state.operations.clear();

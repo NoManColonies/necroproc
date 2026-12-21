@@ -19,6 +19,8 @@ use crate::error::forest::NotPinnedSnafu;
 use crate::error::forest::PinRefusedSnafu;
 use crate::error::forest::UnknownPresetSnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
+use crate::supervisor::admission::Hold;
+use crate::supervisor::admission::Projection;
 use crate::supervisor::forest;
 use crate::supervisor::progress::Emitter;
 use crate::supervisor::spawn::RaiseReason;
@@ -161,6 +163,17 @@ impl Grimoire {
         choice: Option<&crate::entity::PresetName>,
         gate: Duration,
         progress: Option<&Emitter>,
+    ) -> Result<PresetName, ForestError> {
+        self.pin_planned(name, choice, gate, progress, None).await
+    }
+
+    pub(crate) async fn pin_planned(
+        self: &Arc<Self>,
+        name: &ProcessName,
+        choice: Option<&PresetName>,
+        gate: Duration,
+        progress: Option<&Emitter>,
+        hold: Option<Hold>,
     ) -> Result<crate::entity::PresetName, ForestError> {
         let meta = self
             .metadata(name)
@@ -213,6 +226,15 @@ impl Grimoire {
         // Phase ONE — selection: the full closure, validated (missing
         // deps, cycles with the chain) before anything spawns.
         let plan = forest::plan_closure(&self.metadata.read(), name, Some(&resolved))?;
+        let hold = hold.unwrap_or_else(|| {
+            let catalog = self.metadata.read();
+            let mut change = Projection::default();
+            change.pin(&catalog, name, &plan);
+            change
+                .holds(&catalog, &change.retiring(self, &catalog))
+                .remove(name)
+                .unwrap_or_default()
+        });
 
         // The root's ACTIVE preset is captured BEFORE any population: it
         // decides reuse-vs-swap in the execution loop (the populated
@@ -376,6 +398,7 @@ impl Grimoire {
                     // drive, between the kill and the fresh birth.
                     retiring: Some(was.clone()),
                     swap_refusal: None,
+                    hold: Hold::default(),
                 },
                 State::Restarting,
                 None,
@@ -434,6 +457,7 @@ impl Grimoire {
                     let refusal = Arc::new(std::sync::OnceLock::new());
                     let plan = RestartPlan {
                         swap_refusal: Some(refusal.clone()),
+                        hold,
                         prior: state.clone(),
                         reason: RaiseReason::PresetSwap,
                         birth_grace: root_birth
@@ -487,7 +511,10 @@ impl Grimoire {
                     // removal is the user's unpin speaking, never the
                     // walk's. The handle slot stays empty — a banished
                     // root needs no keep-alive.
-                    if matches!(*node_meta.state.borrow(), State::Banished) {
+                    let landing = node_meta.state.borrow().clone();
+                    if matches!(landing, State::Banished)
+                        || (matches!(landing, State::Dying) && !self.is_pinned(name))
+                    {
                         None
                     } else {
                         // The handle survives every outcome (a swap never
@@ -571,6 +598,17 @@ impl Grimoire {
                     // on a verdict the user already overrode. The pin's
                     // DECISION stood; the target is gone; the reply is
                     // still the resolved preset.
+                    if !hold.peers.is_empty() {
+                        if let Some(progress) = progress {
+                            progress.waiting_new_deps();
+                        }
+                        if !self
+                            .await_retired(&hold, || self.is_pinned(name), LANDING_LIMIT)
+                            .await
+                        {
+                            return Ok(None);
+                        }
+                    }
                     match self.raise_gated(name, &instruction, gate, progress).await {
                         Ok(handle) => Some(handle),
                         Err(ForestError::Gate {

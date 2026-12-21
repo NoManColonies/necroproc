@@ -19,6 +19,8 @@ use crate::error::forest::GateSnafu as ForestGateSnafu;
 use crate::error::forest::NotSummonedSnafu;
 use crate::error::forest::NothingCrashedSnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
+use crate::supervisor::admission::Hold;
+use crate::supervisor::admission::Projection;
 use crate::supervisor::progress::Emitter;
 use crate::supervisor::spawn::RaiseReason;
 use crate::wire::ConfigDiff;
@@ -84,6 +86,7 @@ impl Grimoire {
                     birth_grace: birth_grace_of(&meta),
                     retiring: None,
                     swap_refusal: None,
+                    hold: Hold::default(),
                 };
                 if !self.claim_restart_mark(name, &meta, plan, State::Restarting, progress) {
                     return ForestGateSnafu {
@@ -135,6 +138,7 @@ impl Grimoire {
             birth_grace: birth_grace_of(&meta),
             retiring: None,
             swap_refusal: None,
+            hold: Hold::default(),
         };
         if !matches!(plan.prior, State::Alive | State::Degraded(_))
             || !self.claim_restart_mark(name, &meta, plan, State::Restarting, None)
@@ -253,6 +257,7 @@ impl Grimoire {
                 birth_grace: birth_grace_of(&meta),
                 retiring: None,
                 swap_refusal: None,
+                hold: Hold::default(),
             };
             if self.claim_restart_mark(&name, &meta, plan, State::Restarting, pre_seat) {
                 claims.kicked.push(name);
@@ -334,12 +339,21 @@ impl Grimoire {
         reservation: Option<Arc<crate::supervisor::admission::Reservation>>,
     ) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
+        let mut holds = match &reservation {
+            Some(reservation) => reservation.holds.clone(),
+            None => {
+                let catalog = self.metadata.read();
+                let change = Projection::apply(self, &catalog, fresh, restarts);
+                change.holds(&catalog, &change.retiring(self, &catalog))
+            }
+        };
         let mut marks = crate::config::cyclic_marks(&fresh.processes);
         // Publish before any restart can emit its first banner.
         *self.banner_zone.write() = fresh.banner_zone();
 
-        // ---- the kept processes: views sync, walks classified, the restart set flips ----
+        // ---- the kept processes: views sync and walks are classified ----
         let mut quiet = Vec::new();
+        let mut restarting = Vec::new();
         {
             let metadata = self.metadata.read();
             for (name, meta) in metadata.iter() {
@@ -351,26 +365,11 @@ impl Grimoire {
                         node.implicit_default,
                         marks.remove(name).unwrap_or_default(),
                     );
-                    // THE DIFF'S FACTS ARE DECIDED HERE — and the fact
-                    // IS the command: the set the classifier names
-                    // lands `restarting` HERE (the selection rewriting
-                    // at the flip — the fresh body announces
-                    // immediately), the walks detached in the nodes'
-                    // own watchdogs. ORDERING EMERGES: a dependent
-                    // flipped alongside its dep reads `restarting` as
-                    // pending and waits in its gate for the dep's real
-                    // verdict, never an attempt a sibling walk was
-                    // about to replace.
+                    // Flip this exact restart set once all the views
+                    // and additions are in place, before quiet moves.
                     if restarts.contains(name) && restarts_by_diff(meta, &node.presets) {
                         diff.restarted.push(name.clone());
-                        self.land_apply_restart(name, meta, &node.presets);
-                        if let Some(claim) = reservation.clone() {
-                            let mut state = meta.state.subscribe();
-                            tokio::spawn(async move {
-                                let _ = state.wait_for(|s| !s.is_in_flight()).await;
-                                drop(claim);
-                            });
-                        }
+                        restarting.push((name.clone(), Arc::clone(meta)));
                     } else {
                         quiet.push((name.clone(), Arc::clone(meta)));
                     }
@@ -431,6 +430,20 @@ impl Grimoire {
             diff.added.push(name.clone());
         }
 
+        // A woken drive must see every incoming dependency, including
+        // names added by this very apply.
+        for (name, meta) in restarting {
+            let hold = holds.remove(&name).unwrap_or_default();
+            self.land_apply_restart(&name, &meta, &fresh.processes[&name].presets, hold);
+            if let Some(claim) = reservation.clone() {
+                let mut state = meta.state.subscribe();
+                tokio::spawn(async move {
+                    let _ = state.wait_for(|s| !s.is_in_flight()).await;
+                    drop(claim);
+                });
+            }
+        }
+
         // ---- the kept quiet walks: the arc moves + the turnovers ----
         // DETACHED — the batch rite's law: the apply REPLIES with the
         // diff (the acknowledge must not wait a walk's gates and
@@ -440,11 +453,12 @@ impl Grimoire {
         // quiet family (an edge-only arc move, a continuous turnover,
         // the sync-only silence) keeps a callside task.
         for (name, meta) in quiet {
+            let hold = holds.remove(&name).unwrap_or_default();
             let grimoire = Arc::clone(self);
             let claim = reservation.clone();
             tokio::spawn(async move {
                 let _claim = claim;
-                if let Err(err) = grimoire.walk_quiet(&name, &meta, gate).await {
+                if let Err(err) = grimoire.walk_quiet(&name, &meta, gate, hold).await {
                     tracing::warn!(name = %name.as_str(), error = %err, "an apply walk failed");
                 }
             });
@@ -491,6 +505,7 @@ impl Grimoire {
         name: &ProcessName,
         meta: &Arc<ProcessMetadata>,
         presets: &BTreeMap<PresetName, ProcessInstruction>,
+        hold: Hold,
     ) {
         let Some(birth) = meta.selection.borrow().clone() else {
             // The classifier required a selection; defensive only.
@@ -538,6 +553,7 @@ impl Grimoire {
             birth_grace: birth.stop_timeout,
             retiring: Some(birth),
             swap_refusal: None,
+            hold,
         };
         if !matches!(prior, State::Alive | State::Degraded(_))
             || !self.claim_restart_mark(name, meta, plan, State::Restarting, None)
@@ -626,6 +642,7 @@ impl Grimoire {
                 birth_grace: birth_grace_of(meta),
                 retiring: None,
                 swap_refusal: None,
+                hold: Hold::default(),
             },
             State::RetryingDeps,
             progress,
@@ -646,6 +663,7 @@ impl Grimoire {
         name: &ProcessName,
         meta: &Arc<ProcessMetadata>,
         gate: Duration,
+        hold: Hold,
     ) -> Result<(), ForestError> {
         let mut state_rx = meta.state.subscribe();
         let deadline = std::time::Instant::now() + super::LANDING_LIMIT;
@@ -693,8 +711,14 @@ impl Grimoire {
         // The selected edges still move under the live attempt (no
         // retire — the dependent itself does not restart).
         if next_body.depends_on != birth.depends_on {
-            self.rewire_deps(name, &birth.preset, next_body.depends_on.clone(), gate)
-                .await?;
+            self.rewire_deps(
+                name,
+                &birth.preset,
+                next_body.depends_on.clone(),
+                gate,
+                hold,
+            )
+            .await?;
         }
 
         // THE CONTINUOUS TURNOVER: the continuous watch turns over (only when NOT
