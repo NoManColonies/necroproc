@@ -406,6 +406,11 @@ fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
     let dir = temp_dir("presets");
     let socket = dir.join("daemon.sock");
     let config = write_mixed_config(&dir, &socket);
+    let yaml = std::fs::read_to_string(&config).unwrap().replace(
+        "  - name: crasher",
+        "        on_restart:\n          - cmd: /bin/sh\n            args: [-c, 'until test -f go; do sleep 0.05; done']\n            timeout: 30s\n      - name: solo\n        cmd: /bin/sleep\n        args: [60]\n  - name: crasher",
+    );
+    std::fs::write(&config, yaml).unwrap();
     let mut command = spawn_daemon(&config, &[]);
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
@@ -470,13 +475,40 @@ fn the_seated_row_space_opens_the_presets_chooser_and_the_swap_walks_quiet() {
     writer.write_all(b"\x1b[B").expect("Down walks to pool");
     writer.write_all(b"\r").expect("Enter fires the swap");
     wait_tall_gone(&captured, "╓ presets · postgres ");
-    wait_process(&socket, "postgres", |row| row["active_preset"] == "pool");
+    wait_process(&socket, "postgres", |row| {
+        row["state"]["swapping-preset"] == "pool"
+    });
+    // A second Enter while the first gate is held must speak in the
+    // footer without announcing solo in the table.
+    writer.write_all(b" ").unwrap();
+    wait_tall(&captured, &["╓ presets · postgres "]);
+    writer.write_all(b"\x1b[B\x1b[B\r").unwrap();
+    wait_tall(&captured, &["postgres is swapping to pool"]);
+    assert!(
+        !tall_screen(&captured)
+            .lines()
+            .nth(row_line)
+            .unwrap()
+            .contains("solo")
+    );
+    std::fs::write(dir.join("go"), "").unwrap();
+    wait_process(&socket, "postgres", |row| {
+        row["active_preset"] == "pool" && row["state"] == "alive"
+    });
     wait_tall(&captured, &["pool"]);
     let settled_screen = tall_screen(&captured);
     assert!(
         !settled_screen.contains("pin · postgres"),
         "the swap walked quietly — no dialog ever rose: {settled_screen:?}"
     );
+    writer.write_all(b" ").unwrap();
+    wait_tall(&captured, &["╓ presets · postgres "]);
+    writer.write_all(b"\x1b[B\r").unwrap();
+    wait_process(&socket, "postgres", |row| {
+        row["active_preset"] == "solo" && row["state"] == "alive"
+    });
+    wait_tall_gone(&captured, "╓ presets · postgres ");
+    wait_tall(&captured, &["solo"]);
 
     // The farewell.
     writer.write_all(b"q").expect("type q into the window");

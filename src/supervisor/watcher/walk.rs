@@ -365,6 +365,14 @@ pub(super) async fn drive_restart(
         // the truth, not the selection. A view that lost the name (an
         // apply racing the pin) refuses honestly, the prior restoring.
         let Some(derived) = meta.preset(target) else {
+            if mark.holds(&meta.state.borrow()) {
+                grimoire.refuse_swap(
+                    name,
+                    target,
+                    &plan,
+                    format!("{name} has no preset `{target}`"),
+                );
+            }
             *word.lock().expect("the landing word's lock") = Some(prior.clone());
             tracing::warn!(
                 %name,
@@ -386,13 +394,17 @@ pub(super) async fn drive_restart(
     };
     if let Err(reason_text) = run_on_restart(meta, &fresh, Watch::Restart).await {
         let still_claimed = mark.holds(&meta.state.borrow());
-        if still_claimed
-            && let (Some(announced), Some(retiring)) = (&selection_at_entry, &plan.retiring)
-        {
-            grimoire.restore_restart_selection(name, meta, announced, retiring, reason);
-        }
-        if still_claimed && let Some(emitter) = &progress {
-            emitter.refuse_restart(name, reason_text);
+        if still_claimed {
+            if let (InFlight::Swap, Some(target)) = (mark, swap) {
+                grimoire.refuse_swap(name, target, &plan, reason_text);
+            } else {
+                if let (Some(announced), Some(retiring)) = (&selection_at_entry, &plan.retiring) {
+                    grimoire.restore_restart_selection(name, meta, announced, retiring, reason);
+                }
+                if let Some(emitter) = &progress {
+                    emitter.refuse_restart(name, reason_text);
+                }
+            }
         }
         *word.lock().expect("the landing word's lock") = Some(prior);
         return;

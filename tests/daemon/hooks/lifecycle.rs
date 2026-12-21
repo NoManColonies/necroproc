@@ -11,6 +11,55 @@ fn config(socket: &Path, processes: &str) -> String {
 }
 
 #[test]
+fn refused_swap_reports_the_hook_on_both_faces_and_can_be_retried() {
+    let dir = temp_e2e_dir("swap-hook-");
+    let socket = dir.join("daemon.sock");
+    let path = dir.join("necroproc.yaml");
+    fs::write(
+        &path,
+        config(
+            &socket,
+            r#"  - name: app
+    presets:
+      - {name: a, cmd: /bin/sleep, args: ['60']}
+      - name: b
+        cmd: /bin/sh
+        args: [-c, 'echo body-b; sleep 60']
+        on_restart:
+          - cmd: /bin/sh
+            args: [-c, 'test -f go || exit 127']
+"#,
+        ),
+    )
+    .unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&path, &[]));
+    assert!(wait_for_socket(&socket));
+    pin_and_wait(&socket, &["app"]);
+    let pid = summary(&processes(&socket), "app")["pid"].clone();
+    let ask = r#"{"names":["app"],"preset":"b"}"#;
+    let reason = "pin failed: app: on-restart #1 failed (exit 127)";
+    let (head, body) = post_json(&socket, "/pin", ask);
+    assert!(
+        head.contains("409") && body.contains(reason),
+        "{head} {body}"
+    );
+    let (mut stream, _) = open_progress(&socket, "/pin", ask);
+    let (_, frame) = read_to_terminal(&mut stream);
+    assert_eq!(progress_word(&frame), "failure", "{frame}");
+    assert!(frame.contains(reason), "{frame}");
+    let row = summary(&processes(&socket), "app").clone();
+    assert_eq!(row["pid"], pid);
+    assert_eq!(row["active_preset"], "a");
+    fs::write(dir.join("go"), "").unwrap();
+    assert!(post_json(&socket, "/pin", ask).0.contains("200"));
+    wait_for_dump(&socket, "app", "body-b");
+    let after = processes(&socket);
+    assert_ne!(summary(&after, "app")["pid"], pid);
+    assert_eq!(summary(&after, "app")["active_preset"], "b");
+    let _ = post_json(&socket, "/shutdown", "");
+}
+
+#[test]
 fn restart_gate_streams_before_retirement_and_refusal_keeps_the_pid() {
     let dir = temp_e2e_dir("necro-restart-hook-");
     let socket = dir.join("daemon.sock");

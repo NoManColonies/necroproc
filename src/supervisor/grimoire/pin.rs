@@ -8,6 +8,7 @@ use super::LANDING_LIMIT;
 use super::PinnedRoot;
 use super::RestartPlan;
 use super::restart::bodies_differ;
+use crate::entity::PresetName;
 use crate::entity::ProcessHandle;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessName;
@@ -15,6 +16,7 @@ use crate::entity::State;
 use crate::error::forest::ForestError;
 use crate::error::forest::GateSnafu as ForestGateSnafu;
 use crate::error::forest::NotPinnedSnafu;
+use crate::error::forest::PinRefusedSnafu;
 use crate::error::forest::UnknownPresetSnafu;
 use crate::error::forest::UnknownSnafu as ForestUnknownSnafu;
 use crate::supervisor::forest;
@@ -22,7 +24,64 @@ use crate::supervisor::progress::Emitter;
 use crate::supervisor::spawn::RaiseReason;
 use crate::wire::LifecycleEvent;
 
+pub(crate) fn check_flight(
+    name: &ProcessName,
+    preset: &PresetName,
+    meta: &crate::entity::ProcessMetadata,
+) -> Result<(), ForestError> {
+    let state = meta.state.borrow().clone();
+    let walk = match state {
+        State::SwappingPreset(target) => format!("swapping to {target}"),
+        State::Restarting => "restarting".into(),
+        State::Dying => {
+            return PinRefusedSnafu {
+                name: name.clone(),
+                reason: format!("{name} is dying — ask again when it lands"),
+            }
+            .fail();
+        }
+        State::Summoning | State::Rising | State::RetryingDeps => {
+            if meta
+                .selection
+                .borrow()
+                .as_ref()
+                .is_some_and(|body| &body.preset == preset)
+            {
+                return Ok(());
+            }
+            match state {
+                State::Summoning => "summoning",
+                State::Rising => "rising",
+                _ => "retrying its dependencies",
+            }
+            .into()
+        }
+        _ => return Ok(()),
+    };
+    PinRefusedSnafu {
+        name: name.clone(),
+        reason: format!("{name} is {walk} — ask again when the walk lands"),
+    }
+    .fail()
+}
+
 impl Grimoire {
+    /// A keep always wins. A raise can also accept a new pin for its
+    /// own target; it cannot change targets under the running walk.
+    pub(crate) fn check_pin(
+        &self,
+        name: &ProcessName,
+        preset: &PresetName,
+    ) -> Result<(), ForestError> {
+        if self.armed_preset(name).as_ref() == Some(preset) {
+            return Ok(());
+        }
+        let meta = self
+            .metadata(name)
+            .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
+        check_flight(name, preset, &meta)
+    }
+
     /// THE preset-selection verb: pin `name` and auto-start its
     /// transitive closure. Two phases — the forest plans the whole
     /// closure first (validation errors fire before anything spawns), every
@@ -37,7 +96,9 @@ impl Grimoire {
     /// the pins entry enters at the population stroke, the glyph flips
     /// and the `Pinned` event speaks while the closure still raises (the
     /// mark does not lag the decision). The declaration is NOT a
-    /// transaction: the entry stays through a failed walk (the pin
+    /// transaction: an incompatible flight refuses before declaration;
+    /// a swap refused before retirement restores the running preset.
+    /// Otherwise the entry stays through a failed walk (the pin
     /// decision stands — the user unpins explicitly), the handle fills
     /// whenever the walk settles a live root, and the success path
     /// re-speaks nothing. A mid-walk kill that lands `Banished` — the
@@ -165,11 +226,7 @@ impl Grimoire {
         // retry-protection guard's truth: a `retrying-deps` root holds an
         // IN-FLIGHT retry whose raise target is the selection, read
         // before any rewrite.
-        let root_active_at_entry = meta
-            .selection
-            .borrow()
-            .as_ref()
-            .map(|selected| selected.preset.clone());
+        let root_active_at_entry = root_birth.as_ref().map(|selected| selected.preset.clone());
         // THE RETRY-PROTECTION SKIP, widened to the swap shape: a
         // `retrying-deps` root holds an IN-FLIGHT retry whose raise
         // target is the selection — a different-preset pin would
@@ -238,6 +295,13 @@ impl Grimoire {
         let had_live_handle = live_handle.is_some();
         {
             let mut pins = self.pins.write();
+            if pins
+                .iter()
+                .any(|pin| &pin.name == name && pin.preset == resolved)
+            {
+                return Ok(resolved);
+            }
+            check_flight(name, &resolved, &meta)?;
             match pins.iter_mut().find(|pin| &pin.name == name) {
                 Some(entry) => {
                     entry.preset = resolved.clone();
@@ -311,6 +375,7 @@ impl Grimoire {
                     // selections. Its `post_cleanup` walks in the
                     // drive, between the kill and the fresh birth.
                     retiring: Some(was.clone()),
+                    swap_refusal: None,
                 },
                 State::Restarting,
                 None,
@@ -363,10 +428,12 @@ impl Grimoire {
                     // pins-record no-op), the previously-pinned stage
                     // order (kill under the seated birth grace → gate
                     // the new deps → drop the old deps → raise), the
-                    // refusal table landing every outcome. THE PRESET
-                    // IS KEPT REGARDLESS — the state IS the outcome,
-                    // spoken on the hub.
+                    // refusal table landing every outcome. A refusal
+                    // before retirement restores the prior state, so
+                    // the pin needs the verdict separately.
+                    let refusal = Arc::new(std::sync::OnceLock::new());
                     let plan = RestartPlan {
+                        swap_refusal: Some(refusal.clone()),
                         prior: state.clone(),
                         reason: RaiseReason::PresetSwap,
                         birth_grace: root_birth
@@ -403,6 +470,13 @@ impl Grimoire {
                     // preemption) speaks itself on the hub. Expiry just
                     // stops the wait.
                     self.await_walk_landing(&node_meta).await;
+                    if let Some(reason) = refusal.get() {
+                        return PinRefusedSnafu {
+                            name: name.clone(),
+                            reason: reason.clone(),
+                        }
+                        .fail();
+                    }
                     // THE BANISHED GATE — the settle hold's USER-DROPPED
                     // exit: an unpin (or any kill) landing before the pin
                     // completes flips the root to `Banished`, the hold

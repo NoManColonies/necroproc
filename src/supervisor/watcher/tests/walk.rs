@@ -287,6 +287,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -379,6 +380,7 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
             reason: crate::supervisor::spawn::RaiseReason::Revive,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     meta.state.send_replace(State::Summoning);
@@ -444,6 +446,7 @@ async fn a_spawn_failure_lands_the_spawn_row() {
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -532,6 +535,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
             reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     // THE CONSTRUCT LAW: the claim (summoning) precedes the
@@ -650,6 +654,7 @@ async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
             reason: crate::supervisor::spawn::RaiseReason::PresetSwap,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: Some(retiring),
+            swap_refusal: None,
         }),
     );
     meta.state.send_replace(State::Summoning);

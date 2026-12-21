@@ -717,6 +717,7 @@ pub struct ProcessInstruction {
     pub post_cleanup: Vec<LifecycleHook>,
     /// Hooks that gate a commanded restart before the current attempt
     /// is stopped. A failure refuses the restart.
+    /// A refused swap keeps the running preset; pinning the target again retries the hooks.
     pub on_restart: Vec<LifecycleHook>,
     /// Hooks dispatched once when an attempt first becomes ready.
     /// Their output is buffered and their failure leaves the attempt alone.

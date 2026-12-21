@@ -13,6 +13,14 @@ use crate::entity::State;
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
 pub enum ForestError {
+    /// A pin refused before declaration or before retiring a swap's body.
+    #[snafu(display("{reason}"))]
+    PinRefused {
+        name: ProcessName,
+        reason: String,
+        backtrace: snafu::Backtrace,
+    },
+
     /// The name is not in the grimoire at all — 404.
     #[snafu(display("no such process: {name}"))]
     Unknown {

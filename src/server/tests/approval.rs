@@ -108,6 +108,33 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn mid_walk_pin_refuses_the_batch_before_approval_or_stream_registration() {
+    let f = Fixture::serve(|_, _| panic!("unexpected approval")).await;
+    let g = &f.api.grimoire;
+    let api = ProcessName::new("api");
+    g.metadata(&api)
+        .unwrap()
+        .state
+        .send_replace(State::SwappingPreset(PresetName::new("b")));
+    let (mut events, snapshot) = f.api.operations.subscribe_and_snapshot();
+    assert!(snapshot.is_empty());
+    for accept in ["application/json", "text/event-stream"] {
+        let (head, body) =
+            post_accept(&f.socket, "/pin", r#"{"names":["locked","api"]}"#, accept).await;
+        assert!(
+            head.contains("409") && !head.contains("text/event-stream"),
+            "{head}"
+        );
+        assert!(
+            body.contains("api is swapping to b — ask again when the walk lands"),
+            "{body}"
+        );
+        assert!(g.pins.read().is_empty());
+        assert!(events.try_recv().is_err());
+    }
+}
+
+#[tokio::test]
 async fn conflict_checks_all_states_and_rechecks_after_owner_approval() {
     use crate::entity::CrashReason;
     use crate::entity::DegradedReason;

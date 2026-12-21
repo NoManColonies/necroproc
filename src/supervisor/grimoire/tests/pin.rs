@@ -558,39 +558,114 @@ async fn an_existing_entry_updates_its_preset_in_place() {
     assert!(pins[0].handle.is_some());
 }
 
-/// A failed walk keeps the entry: the declaration is not a transaction
-/// — the pin decision stands (the user unpins explicitly), no
-/// self-rollback.
 #[tokio::test]
-async fn a_failed_walk_keeps_the_entry_declared() {
-    let grimoire = Arc::new(grimoire_from_yaml(
-        "processes:\n  - name: loner\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
-    ));
-    grimoire.relay_state_changes();
-    let name = ProcessName::new("loner");
+async fn pinning_a_raising_dependency_at_its_target_keeps_the_landing() {
+    let g = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
+    let root = ProcessName::new("root");
+    let dep = ProcessName::new("slowdep");
+    let walk = {
+        let g = g.clone();
+        let root = root.clone();
+        tokio::spawn(async move { g.pin(&root, None, GATE, None).await })
+    };
+    wait_for_named("dep rising", || state_of(&g, "slowdep") == State::Rising).await;
+    assert!(!g.is_pinned(&dep));
+    g.pin(&dep, None, GATE, None).await.unwrap();
+    walk.await.unwrap().unwrap();
+    assert!(g.is_pinned(&dep));
+    assert_eq!(state_of(&g, "slowdep"), State::Alive);
+    g.unpin(&root).await.unwrap();
+    g.unpin(&dep).await.unwrap();
+}
 
-    // A mid-teardown husk: the claim refuses honestly — the walk FAILS
-    // after the declaration.
-    grimoire
-        .metadata(&name)
-        .expect("configured")
-        .state
-        .send_replace(State::Dying);
-    let err = grimoire
-        .pin(&name, None, GATE, None)
-        .await
-        .expect_err("the husk refuses");
-    assert!(matches!(err, ForestError::Gate { .. }), "{err:?}");
+#[tokio::test]
+async fn incompatible_pins_refuse_before_declaration() {
+    let g = Arc::new(grimoire_from_yaml(TWO_PROCESSES));
+    let name = ProcessName::new("api");
+    let meta = g.metadata(&name).unwrap();
+    let dep = g.metadata(&ProcessName::new("postgres")).unwrap();
+    let birth = meta.default_pin();
+    meta.announce_selection(&birth);
+    let debug = PresetName::new("debug");
+    let mut events = g.events.subscribe();
+    for (state, words) in [
+        (State::Dying, "dying — ask again when it lands"),
+        (
+            State::Summoning,
+            "summoning — ask again when the walk lands",
+        ),
+        (State::Rising, "rising — ask again when the walk lands"),
+        (
+            State::Restarting,
+            "restarting — ask again when the walk lands",
+        ),
+        (
+            State::SwappingPreset(birth.preset.clone()),
+            "swapping to production — ask again when the walk lands",
+        ),
+        (
+            State::RetryingDeps,
+            "retrying its dependencies — ask again when the walk lands",
+        ),
+    ] {
+        meta.state.send_replace(state);
+        let prior = g.armed_preset(&name);
+        let err = g.pin(&name, Some(&debug), GATE, None).await.unwrap_err();
+        assert_eq!(err.to_string(), format!("api is {words}"));
+        assert_eq!(g.armed_preset(&name), prior);
+        assert_eq!(meta.selection.borrow().as_ref(), Some(&birth));
+        assert!(dep.selection.borrow().is_none());
+        if prior.is_none() {
+            g.pins.write().push(super::super::PinnedRoot {
+                name: name.clone(),
+                preset: birth.preset.clone(),
+                handle: None,
+            });
+        }
+        assert_eq!(
+            g.pin(&name, Some(&birth.preset), GATE, None).await.unwrap(),
+            birth.preset
+        );
+        assert!(events.try_recv().is_err());
+    }
+}
 
-    // The entry STAYS: the decision stands, nothing rolled back.
-    assert!(grimoire.is_pinned(&name), "no self-rollback");
-    let pins = grimoire.pins.read();
-    let entry = pins
-        .iter()
-        .find(|pin| pin.name == name)
-        .expect("the entry persists");
-    assert_eq!(entry.preset.as_str(), "default");
-    assert!(entry.handle.is_none(), "nothing settled to keep alive");
+#[tokio::test]
+async fn a_refused_swap_restores_the_pin_and_retries_the_hook() {
+    let log = write_temp("");
+    let g = Arc::new(grimoire_from_yaml(&format!(
+        "
+processes:
+  - name: app
+    presets:
+      - {{name: a, cmd: /bin/sleep, args: ['60']}}
+      - name: b
+        cmd: /bin/sleep
+        args: ['60']
+        on_restart:
+          - cmd: /bin/sh
+            args: [-c, 'echo tried >> {}; exit 127']
+",
+        log.display()
+    )));
+    let name = ProcessName::new("app");
+    let a = g.pin(&name, None, GATE, None).await.unwrap();
+    let pid = pid_of(&g, "app");
+    let meta = g.metadata(&name).unwrap();
+    let before = meta.selection.borrow().clone();
+    for n in 1..=2 {
+        let err = g
+            .pin(&name, Some(&PresetName::new("b")), GATE, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "on-restart #1 failed (exit 127)");
+        assert_eq!(g.armed_preset(&name).as_ref(), Some(&a));
+        assert_eq!(*meta.selection.borrow(), before);
+        assert_eq!(pid_of(&g, "app"), pid);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().lines().count(), n);
+    }
+    g.unpin(&name).await.unwrap();
+    std::fs::remove_file(log).unwrap();
 }
 
 /// The banished gate's clean exit: an unpin landing before the pin

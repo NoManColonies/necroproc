@@ -132,6 +132,7 @@ pub(super) struct BatchFailure {
 pub(super) fn failure_node(err: &ForestError) -> Option<ProcessName> {
     match err {
         ForestError::Unknown { name, .. }
+        | ForestError::PinRefused { name, .. }
         | ForestError::UnknownPreset { name, .. }
         | ForestError::Gate { name, .. }
         | ForestError::GateTimeout { name, .. }

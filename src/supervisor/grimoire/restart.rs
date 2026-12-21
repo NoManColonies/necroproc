@@ -83,6 +83,7 @@ impl Grimoire {
                     },
                     birth_grace: birth_grace_of(&meta),
                     retiring: None,
+                    swap_refusal: None,
                 };
                 if !self.claim_restart_mark(name, &meta, plan, State::Restarting, progress) {
                     return ForestGateSnafu {
@@ -133,6 +134,7 @@ impl Grimoire {
             reason: RaiseReason::FileChange,
             birth_grace: birth_grace_of(&meta),
             retiring: None,
+            swap_refusal: None,
         };
         if !matches!(plan.prior, State::Alive | State::Degraded(_))
             || !self.claim_restart_mark(name, &meta, plan, State::Restarting, None)
@@ -250,6 +252,7 @@ impl Grimoire {
                 reason: RaiseReason::Revive,
                 birth_grace: birth_grace_of(&meta),
                 retiring: None,
+                swap_refusal: None,
             };
             if self.claim_restart_mark(&name, &meta, plan, State::Restarting, pre_seat) {
                 claims.kicked.push(name);
@@ -534,6 +537,7 @@ impl Grimoire {
             reason: RaiseReason::ConfigApply,
             birth_grace: birth.stop_timeout,
             retiring: Some(birth),
+            swap_refusal: None,
         };
         if !matches!(prior, State::Alive | State::Degraded(_))
             || !self.claim_restart_mark(name, meta, plan, State::Restarting, None)
@@ -543,6 +547,26 @@ impl Grimoire {
                 state = %crate::cli::status::state_text(prior),
                 "the apply's restart flip lost its race — the state stands"
             );
+        }
+    }
+
+    /// The swap never announced its target. Correct only its own
+    /// declaration, before the prior state wakes the waiting pin.
+    pub(in crate::supervisor) fn refuse_swap(
+        &self,
+        name: &ProcessName,
+        target: &crate::entity::PresetName,
+        plan: &RestartPlan,
+        reason: String,
+    ) {
+        if let Some(retiring) = &plan.retiring
+            && let Some(pin) = self.pins.write().iter_mut().find(|pin| &pin.name == name)
+            && &pin.preset == target
+        {
+            pin.preset = retiring.preset.clone();
+        }
+        if let Some(slot) = &plan.swap_refusal {
+            let _ = slot.set(reason);
         }
     }
 
@@ -601,6 +625,7 @@ impl Grimoire {
                 reason: RaiseReason::DepsRetry,
                 birth_grace: birth_grace_of(meta),
                 retiring: None,
+                swap_refusal: None,
             },
             State::RetryingDeps,
             progress,

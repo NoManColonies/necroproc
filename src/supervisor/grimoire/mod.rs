@@ -25,6 +25,7 @@ mod summon;
 pub(crate) use deferred::DeferredShield;
 pub(crate) use ownership::Acquired;
 pub(crate) use ownership::register_edge;
+pub(crate) use pin::check_flight;
 pub use restart::BatchClaims;
 pub(crate) use summon::raise_attempt;
 
@@ -95,6 +96,8 @@ pub struct RestartPlan {
     pub reason: RaiseReason,
     pub birth_grace: Duration,
     pub retiring: Option<crate::entity::ProcessInstruction>,
+    /// Shared only by the pin and its own swap drive, including plain POSTs.
+    pub swap_refusal: Option<Arc<std::sync::OnceLock<String>>>,
 }
 
 pub struct Summoned {

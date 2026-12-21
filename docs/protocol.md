@@ -103,6 +103,18 @@ daemon's own words.
 
 ### Start conflicts
 
+`POST /pin` keeps an identical pin even mid-walk. Other requests refuse
+while a root restarts, swaps or dies. A summoning, rising or retrying
+root accepts only its raise target. Both faces return plain HTTP 409
+before approval or registration: `app is swapping to b — ask again when
+the walk lands` (also `restarting`, `summoning`, `rising`, or `retrying
+its dependencies`), or `app is dying — ask again when it lands`.
+Retry after landing. A swap that loses its target or fails `on_restart`
+restores the running preset on a still-held pin. The plain 409 and the
+stream's `failure` frame carry the same reason, for example
+`pin failed: app: on-restart #1 failed (exit 127)`. Pinning again retries
+the hook. A later dependency gate refusal keeps the new preset.
+
 `POST /pin` and `POST /config/apply` check new starts and destination
 presets, including new dependencies, before any mutation or SSE header.
 One `conflict_with` declaration on either selected preset blocks both

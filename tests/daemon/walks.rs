@@ -9,6 +9,75 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+#[test]
+fn mid_walk_pins_refuse_without_poisoning_the_next_swap() {
+    let dir = temp_e2e_dir("pin-flight-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let mut yaml = format!(
+        "server:\n  socket: {}\nprocesses:\n  - name: app\n    presets:\n",
+        socket.display()
+    );
+    for preset in ["a", "b", "c"] {
+        yaml.push_str(&format!(r#"      - name: {preset}
+        cmd: /bin/sh
+        args: [-c, "trap '' INT; until test -f ready; do sleep 0.03; done; echo READY-{preset}; sleep 60"]
+        check: {{log: {{pattern: READY-{preset}, timeout: 10s}}}}
+        stop_timeout: 1s
+"#));
+    }
+    std::fs::write(&config, yaml).unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let ready = dir.join("ready");
+    let ask = |p| format!(r#"{{"names":["app"],"preset":"{p}"}}"#);
+    let row = || summary(&processes(&socket), "app").clone();
+    let refuse = |preset, words: &str| {
+        let (head, body) = post_json(&socket, "/pin", &ask(preset));
+        assert!(
+            head.contains("409") && body.contains(words),
+            "{head} {body}"
+        );
+    };
+    let landed = |preset: &str| {
+        wait_for_process(&socket, "app", |p| p["state"] == "alive");
+        wait_for_dump(&socket, "app", &format!("READY-{preset}"));
+        assert_eq!(row()["active_preset"], preset);
+        row()["pid"].as_u64().unwrap()
+    };
+    let (mut first, _) = open_progress(&socket, "/pin", &ask("a"));
+    wait_for_process(&socket, "app", |p| p["state"] == "rising");
+    refuse("b", "app is rising");
+    std::fs::write(&ready, "").unwrap();
+    read_to_terminal(&mut first);
+    let a = landed("a");
+    std::fs::remove_file(&ready).unwrap();
+    let (mut swap, _) = open_progress(&socket, "/pin", &ask("b"));
+    wait_for_process(&socket, "app", |p| p["state"]["swapping-preset"] == "b");
+    refuse("c", "app is swapping to b");
+    wait_for_process(&socket, "app", |p| p["state"] == "rising");
+    refuse("c", "app is rising");
+    std::fs::write(&ready, "").unwrap();
+    read_to_terminal(&mut swap);
+    assert_ne!(landed("b"), a);
+    let (mut restart, _) = open_progress(&socket, "/processes/app/restart", "{}");
+    wait_for_process(&socket, "app", |p| p["state"] == "restarting");
+    refuse("c", "app is restarting");
+    read_to_terminal(&mut restart);
+    let b = landed("b");
+    post_json(&socket, "/pin", &ask("c"));
+    assert_ne!(landed("c"), b);
+    let path = socket.clone();
+    let kill = std::thread::spawn(move || post_json(&path, "/unpin", r#"{"names":["app"]}"#));
+    wait_for_process(&socket, "app", |p| p["state"] == "dying");
+    refuse("a", "app is dying");
+    kill.join().unwrap();
+    assert_eq!(row()["pinned"], false);
+    post_json(&socket, "/pin", &ask("a"));
+    assert_ne!(landed("a"), a);
+    let _ = post_json(&socket, "/shutdown", "");
+}
+
 /// The pin verb, end to end over the real binary: `POST /pin` raises a
 /// poltergeist through a real PTY, the read surface reports live-attempt
 /// facts (pid, uptime, cwd) and the pin itself, the SSE output stream
@@ -557,16 +626,9 @@ fn a_preset_swap_respawns_the_root_and_prunes_the_abandoned_dep() {
     }
 }
 
-/// THE BANISHED-DEP LAW, raced — the swap-back shape: A depends on B &
-/// C; swapping A to a DEP-LESS preset prunes both (B's kill ladder
-/// hangs on the ignored INT — the `dying` window is real), and
-/// swapping A BACK lands while that ladder is still in flight. The
-/// parent's initialization WAITS THE LADDER OUT and RE-RAISES the deps
-/// fresh: the swap-back completes, all alive, no `deps-failed`
-/// anywhere, no hold to retry out of. The dep-LESS intermediate is the
-/// sharp edge: the swap-away must swap the keep-alive vec to EMPTY (a
-/// stale Arc would husk past its own banish and poison every later
-/// acquisition).
+/// Swapping away must empty the keep-alive vec. Swapping back while
+/// B ignores INT waits for the kill ladder, then raises both deps fresh
+/// instead of reusing a stale handle and landing `deps-failed`.
 #[test]
 fn a_swap_back_over_dying_deps_awaits_the_ladder_and_reraises_them() {
     let dir = temp_e2e_dir("necroproc-e2e-swapback-");

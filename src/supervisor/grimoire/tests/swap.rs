@@ -113,6 +113,7 @@ async fn the_same_preset_swap_mark_is_refused_and_restores_the_prior() {
             reason: RaiseReason::PresetSwap,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     api_meta
@@ -153,6 +154,7 @@ async fn the_same_preset_swap_mark_is_refused_and_restores_the_prior() {
             reason: RaiseReason::PresetSwap,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
+            swap_refusal: None,
         }),
     );
     api_meta

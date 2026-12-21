@@ -962,7 +962,13 @@ config apply) whose walk killed the live attempt under the birth grace
 and then found the fresh closure refusing — the old attempt is gone,
 the hold stands in its place, and the retry cascade is the way out.
 
-THE PIN LAW: the preset-selection verb plans the whole closure first
+THE PIN LAW: an identical pin keeps the armed preset even mid-walk.
+Other pins refuse while the root restarts, swaps or dies. A summoning,
+rising or retrying root accepts only its raise target. The route checks
+the whole request before approval, reservation or stream registration;
+each walk checks again before declaring. A refusal leaves the pin,
+selection and closure untouched and emits no `pinned` event.
+The preset-selection verb plans the whole closure first
 (validation errors fire before anything applies), then DECLARES — the
 registry record and its `pinned` event speak at the population stroke,
 the glyph flipping while the closure still raises (a whole-closure
@@ -1002,12 +1008,12 @@ reply), the request succeeds when at least one target released, and
 only a batch that released nothing fails, the aggregate naming every
 held target in the request's order. Each release lands at rest, and
 the tolerance lives in the daemon's walk — every client inherits it.
-THE PRESET IS KEPT REGARDLESS OF OUTCOME: the announcement rides the
-decision — the selection is rewritten right after the walk validates
-(the user sees the chosen preset immediately; the separator banner
-still waits for the raise attempt) — and the birth grace is captured
-at that announce, seated with the walk (the restart plan seated before
-the flip), so every kill walks what the attempt was born under. A swap
+THE PRESET IS KEPT once the swap passes `on_restart`. If the target
+disappears or the hook refuses, the running selection and PID stay put.
+The pin returns to the running preset only if it still names the refused
+target; an unpin stays released. The request reports the failure and
+another pin retries the swap. The walk captures the birth grace before
+the flip, so every kill walks what the attempt was born under. A swap
 whose gate refuses still keeps the new preset, kills the previous
 attempt under the captured grace, and lands the hold. THE RETRY CASCADE: the `retrying-deps` mark drives it — flip ONLY the
 unsatisfied direct deps (`crashed`/`deps-failed`; healthy ones are
@@ -1045,6 +1051,7 @@ snapshot dump), so snapshots carry their lines.
 new attempt's `pre_spawn`. It uses the incoming preset and streams
 both channels to the screen. A hook failure refuses the restart and
 restores the prior state, leaving a running attempt in place.
+A refused swap keeps the running preset; pinning the target again retries the hooks.
 Manual restarts, revives, execution-changing config applies (including
 secret-reference edits), preset restarts, and watched file edits all
 use this gate.

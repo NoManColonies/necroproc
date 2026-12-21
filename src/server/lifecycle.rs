@@ -131,6 +131,10 @@ pub(crate) async fn run_pin(
                     {
                         return None;
                     }
+                    // A root may have entered flight since the route's
+                    // dry pass. Leave its permits alone; pin reports it.
+                    crate::supervisor::grimoire::check_flight(name, preset, catalog.get(name)?)
+                        .ok()?;
                     let plan =
                         crate::supervisor::forest::plan_closure(&catalog, name, Some(preset))
                             .ok()?;
@@ -440,6 +444,11 @@ pub(super) async fn pin(
         Ok(armed) => armed,
         Err(err) => return Failure::from(err).into_response(),
     };
+    for (name, preset) in &armed {
+        if let Err(err) = grimoire.check_pin(name, preset) {
+            return Failure::from(err).into_response();
+        }
+    }
     let roots = armed.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
     let scope = super::approval::Scope::Pin(&armed);
     if let Err(err) = api.starts(scope, &roots, query.force, false) {

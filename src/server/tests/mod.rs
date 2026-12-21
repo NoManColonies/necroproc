@@ -271,9 +271,18 @@ fn sse_data(frame: &str) -> &str {
 /// A full POST with a JSON body that closes the connection; returns
 /// (status, body).
 async fn post(path: &std::path::Path, route: &str, body: &str) -> (String, String) {
+    post_accept(path, route, body, "application/json").await
+}
+
+async fn post_accept(
+    path: &std::path::Path,
+    route: &str,
+    body: &str,
+    accept: &str,
+) -> (String, String) {
     let mut stream = connect(path).await;
     let request = format!(
-        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST {route} HTTP/1.1\r\nHost: necroproc\r\nAccept: {accept}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream
