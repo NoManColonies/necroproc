@@ -33,7 +33,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   targets and their visibility; cyclic dependencies are allowed and
   marked on the union graph, while cycles containing any `deferred: true`
   process are refused at normalize time). `necroproc.schema.json` is
-  generated from these DTOs. Beside the daemon's yaml lives the
+  generated from these DTOs. The schema marks two accepted list aliases
+  as deprecated: `watchs` for `watches` on processes and presets, and
+  `env_filters` for `env_whitelist` on processes, presets and hooks.
+  Using both spellings in one mapping is a duplicate field error.
+  Beside the daemon's yaml lives the
   client's own settings file (`config/setting.rs`): the `[ui]`
   section's fields transplanted whole into their own TOML document
   (`necroproc-setting.toml` — the same field names, the same DTO),

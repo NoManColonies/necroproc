@@ -188,7 +188,8 @@ pub fn schema_json() -> String {
         // old key as unknown. `stdout_as_env_bequest` is HookScript's
         // own; `env_file` is the alias on all five structs that carry
         // `env_files` — one loop, the precedent generalized (122 put
-        // the list on `[server]` too).
+        // the list on `[server]` too). Unlike `env_file`, the list
+        // aliases take exactly the same values as their replacements.
         if let Some(hook) = defs
             .get_mut("HookScript")
             .and_then(|hook| hook.as_object_mut())
@@ -217,6 +218,17 @@ pub fn schema_json() -> String {
                         "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
                     }),
                 );
+                for (alias, canonical) in [("watchs", "watches"), ("env_filters", "env_whitelist")]
+                {
+                    let Some(mut list) = props.get(canonical).cloned() else {
+                        continue;
+                    };
+                    list["deprecated"] = true.into();
+                    list["description"] = format!(
+                        "Deprecated alias for `{canonical}`. Use `{canonical}` instead. Both spellings in one mapping cause a duplicate field error."
+                    ).into();
+                    props.insert(alias.into(), list);
+                }
             }
         }
         // THE TOMBSTONE (127.2): `scrollback` — a line count the engine

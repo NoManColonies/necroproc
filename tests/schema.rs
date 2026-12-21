@@ -22,6 +22,43 @@ fn committed_schema_matches_the_dtos() {
     );
 }
 
+#[test]
+fn legacy_lists_match_their_canonical_schemas() {
+    let schema: Value = serde_json::from_str(COMMITTED).unwrap();
+    let defs = schema["$defs"].as_object().unwrap();
+    for (alias, canonical, owners) in [
+        ("watchs", "watches", &["Preset", "Process"][..]),
+        (
+            "env_filters",
+            "env_whitelist",
+            &["HookScript", "LifecycleHook", "Preset", "Process"][..],
+        ),
+    ] {
+        let mut found: Vec<_> = defs
+            .iter()
+            .filter(|(_, def)| def["properties"].get(alias).is_some())
+            .map(|(name, _)| name.as_str())
+            .collect();
+        found.sort_unstable();
+        assert_eq!(found, owners, "{alias}");
+        for &name in owners {
+            let props = &defs[name]["properties"];
+            let current = &props[canonical];
+            assert_eq!(current["type"], "array");
+            assert_eq!(current["items"]["type"], "string");
+            assert!(current.get("deprecated").is_none());
+            let legacy = &props[alias];
+            assert_eq!(legacy["deprecated"], true);
+            let text = legacy["description"].as_str().unwrap();
+            assert!(text.contains(canonical) && text.contains("duplicate field"));
+            let mut expected = current.clone();
+            expected["deprecated"] = true.into();
+            expected["description"] = legacy["description"].clone();
+            assert_eq!(legacy, &expected, "{name}.{alias}");
+        }
+    }
+}
+
 /// EVERY `$ref` resolves: walk the whole document, follow each
 /// in-document fragment (`#/a/b` — JSON-pointer semantics, `~0`/`~1`
 /// escapes honored), and refuse any that dangles. This is the LSP's
