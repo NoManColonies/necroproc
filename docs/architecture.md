@@ -1144,9 +1144,10 @@ processes:
         conflict_with: [proxy]
 ```
 
-Starting `local` while `proxy` runs fails. Starting `proxy` while
-`local` runs succeeds. Add `conflict_with: [local]` to `proxy` to
-block both directions. Only `idle` and `banished` permit a start;
+One declaration blocks both start orders: while `local` runs, `proxy`
+cannot start, and vice versa. Only the selected preset counts: `tunnel`
+blocks `proxy` in `exclusive`, but not in `shared`.
+Only `idle` and `banished` permit a start;
 every other state blocks, including `crashed`, `deps-failed` and
 `dying`. The daemon checks state, not PID or readiness.
 
@@ -1159,7 +1160,8 @@ are checked separately.
 
 The daemon checks the whole batch, including newly starting dependencies
 and starts already admitted by concurrent requests. A reused dependency
-can block another start, but its own list is not checked again. Neither
+can block a new start in either direction. Existing conflicts between
+reused processes do not block an unrelated start. Neither
 an idempotent pin nor a restart, revive, retry or file-triggered restart
 rechecks the existing selection. Editing just the list is a config sync:
 running processes keep their PIDs and the next start or swap uses the new

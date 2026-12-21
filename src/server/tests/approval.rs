@@ -171,7 +171,10 @@ async fn conflict_reservations_cover_the_gap_before_the_stream_worker_claims() {
     f.request("/pin?force=true", r#"{"names":["locked"]}"#, "403")
         .await;
     drop(second);
-    assert!(f.api.starts(Scope::Pin(&locked), &[], false, true).is_ok());
+    let reverse = f.api.starts(Scope::Pin(&locked), &[], false, true).unwrap();
+    assert!(f.api.starts(Scope::Pin(&idle), &[], false, true).is_err());
+    drop(reverse);
+    assert!(f.api.starts(Scope::Pin(&idle), &[], false, true).is_ok());
 }
 
 #[tokio::test]

@@ -636,7 +636,7 @@ pub struct ProcessInstruction {
     /// these `Alive` before the spawn attempt (deferred deps are skipped
     /// in the parent's gate and wait on the parent instead).
     pub depends_on: Vec<ProcessName>,
-    /// Directional start guard; never an execution change or a dependency.
+    /// Symmetric start guard; never an execution change or a dependency.
     pub conflict_with: Vec<ProcessName>,
     /// Whether this preset is a DEFERRED dependency: parents skip it in
     /// their dep gate, and this process waits on its [`DeferredGate`]

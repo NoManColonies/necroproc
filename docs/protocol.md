@@ -105,6 +105,8 @@ daemon's own words.
 
 `POST /pin` and `POST /config/apply` check new starts and destination
 presets, including new dependencies, before any mutation or SSE header.
+One `conflict_with` declaration on either selected preset blocks both
+start orders.
 An active or concurrently starting peer returns HTTP 409 with an
 `ApiError` such as `conflict_with: api (prod) blocked by local, proxy`.
 The `conflict_with:` prefix distinguishes this from stale approval.

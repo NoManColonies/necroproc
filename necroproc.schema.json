@@ -1892,7 +1892,7 @@
           "type": "string"
         },
         "conflict_with": {
-          "description": "Names that block starting or switching to this preset unless Idle or Banished.",
+          "description": "Processes mutually exclusive with this preset. One declaration blocks both start orders.",
           "type": "array",
           "default": [],
           "items": {
@@ -2164,7 +2164,7 @@
           ]
         },
         "conflict_with": {
-          "description": "Names that block starting the implicit default unless Idle or Banished.",
+          "description": "Processes mutually exclusive with the implicit default. One declaration blocks both start orders.",
           "type": "array",
           "default": [],
           "items": {

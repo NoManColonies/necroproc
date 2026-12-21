@@ -2,7 +2,7 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
-fn concurrent_mutual_conflicts_admit_only_one_stream() {
+fn concurrent_conflicts_with_one_declaration_admit_only_one_stream() {
     let dir = temp_e2e_dir("conflict-race-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -10,7 +10,7 @@ fn concurrent_mutual_conflicts_admit_only_one_stream() {
         "processes: []",
         "processes:
   - {name: a, cmd: /bin/sleep, args: ['60'], conflict_with: [b]}
-  - {name: b, cmd: /bin/sleep, args: ['60'], conflict_with: [a]}",
+  - {name: b, cmd: /bin/sleep, args: ['60']}",
     );
     std::fs::write(&config, yaml).unwrap();
     let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
@@ -31,7 +31,7 @@ fn concurrent_mutual_conflicts_admit_only_one_stream() {
 }
 
 #[test]
-fn directional_conflicts_do_not_recheck_a_reused_dependency() {
+fn one_declaration_blocks_reverse_starts_but_not_reuse_after_force() {
     let dir = temp_e2e_dir("conflict-reuse-");
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
@@ -46,7 +46,17 @@ fn directional_conflicts_do_not_recheck_a_reused_dependency() {
     let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
     assert!(wait_for_socket(&socket));
     pin_and_wait(&socket, &["db"]);
-    pin_and_wait(&socket, &["peer"]);
+    let peer = r#"{"names":["peer"]}"#;
+    let (head, reason) = post_json(&socket, "/pin", peer);
+    assert!(
+        head.contains("409") && reason.contains("peer (default) blocked by db"),
+        "{head} {reason}"
+    );
+    assert!(
+        post_json(&socket, "/pin?force=true", peer)
+            .0
+            .contains("200")
+    );
     pin_and_wait(&socket, &["app"]);
 }
 
@@ -88,7 +98,9 @@ fn conflicts_precede_streams_hooks_and_batch_claims_and_force_is_local() {
     for name in ["peer", "db", "api", "other"] {
         assert_eq!(summary(&processes(&socket), name)["state"], "idle");
     }
-    pin_and_wait(&socket, &["peer", "web"]);
+    // The inactive prod preset does not block a reverse start.
+    pin_and_wait(&socket, &["web"]);
+    pin_and_wait(&socket, &["peer"]);
     let peer = pid("peer");
     let web = pid("web");
     let swap = r#"{"names":["web"],"preset":"prod"}"#;
@@ -167,10 +179,21 @@ fn conflicts_sync_without_eviction_and_invalid_or_blocked_apply_stays_pending() 
         .unwrap();
         wait_for_pending(&socket)
     };
-    edit("conflict_with: [peer]");
+    edit("conflict_with: [peer, db]");
     assert!(post_json(&socket, "/config/apply", "").0.contains("200"));
     assert_eq!(pid(), initial);
-    edit("depends_on: [db]");
+    let (head, reason) = post_json(&socket, "/pin", r#"{"names":["db"]}"#);
+    assert!(
+        head.contains("409") && reason.contains("blocked by app, peer"),
+        "{head} {reason}"
+    );
+    // In this pending edit only the running peer declares the conflict.
+    let next = yaml
+        .replace("name: app,", "name: app, depends_on: [db],")
+        .replace("name: peer,", "name: peer, conflict_with: [db],")
+        .replace(", conflict_with: [peer]", "");
+    std::fs::write(&config, next).unwrap();
+    wait_for_pending(&socket);
     let (head, reason) = post_json(&socket, "/config/apply", "");
     assert!(
         head.contains("409") && reason.contains("blocked by peer"),

@@ -6,27 +6,28 @@ use parking_lot::Mutex;
 
 use crate::entity::ProcessName;
 
-/// Overlapping walks may acquire the same dependency. The last walk
-/// releases its reservation; after that the state watch speaks alone.
-pub(crate) type Pending = Arc<Mutex<BTreeMap<ProcessName, usize>>>;
+// Keep each destination's rules visible before its selection is published.
+// Overlapping walks can reserve different bodies for the same name.
+type Claim = (ProcessName, Vec<ProcessName>);
+pub(crate) type Pending = Arc<Mutex<BTreeMap<Claim, usize>>>;
 
 pub(crate) struct Reservation {
     pending: Pending,
-    names: Vec<ProcessName>,
+    claims: Vec<Claim>,
 }
 
 impl Reservation {
     pub(crate) fn claim(
         pending: &Pending,
-        counts: &mut BTreeMap<ProcessName, usize>,
-        names: Vec<ProcessName>,
+        counts: &mut BTreeMap<Claim, usize>,
+        claims: Vec<Claim>,
     ) -> Arc<Self> {
-        for name in &names {
-            *counts.entry(name.clone()).or_default() += 1;
+        for claim in &claims {
+            *counts.entry(claim.clone()).or_default() += 1;
         }
         Arc::new(Self {
             pending: pending.clone(),
-            names,
+            claims,
         })
     }
 }
@@ -34,11 +35,11 @@ impl Reservation {
 impl Drop for Reservation {
     fn drop(&mut self) {
         let mut pending = self.pending.lock();
-        for name in &self.names {
-            let count = pending.get_mut(name).expect("reserved until release");
+        for claim in &self.claims {
+            let count = pending.get_mut(claim).expect("reserved until release");
             *count -= 1;
             if *count == 0 {
-                pending.remove(name);
+                pending.remove(claim);
             }
         }
     }

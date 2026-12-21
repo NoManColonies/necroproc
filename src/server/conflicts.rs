@@ -108,20 +108,55 @@ impl ApiState {
             }
             _ => unreachable!("only pin and apply select new bodies"),
         }
-        let proposed: BTreeSet<_> = starts.keys().map(|(n, _)| n.clone()).collect();
+        if starts.is_empty() {
+            return Ok(None);
+        }
         if !force {
-            for ((name, preset), peers) in starts {
-                let blocked = peers
-                    .iter()
-                    .filter(|peer| {
-                        proposed.contains(*peer)
-                            || pending.contains_key(*peer)
-                            || g.metadata(peer)
-                                .is_some_and(|m| !resting(&m.state.borrow()))
-                    })
-                    .map(ProcessName::as_str)
-                    .collect::<Vec<_>>();
+            let proposed: BTreeSet<_> = starts.keys().map(|(n, _)| n.clone()).collect();
+            let mut occupied = proposed.clone();
+            let mut reverse = BTreeMap::<ProcessName, BTreeSet<ProcessName>>::new();
+            let mut record = |peer: &ProcessName, rules: &[ProcessName]| {
+                for target in rules {
+                    if proposed.contains(target) {
+                        reverse
+                            .entry(target.clone())
+                            .or_default()
+                            .insert(peer.clone());
+                    }
+                }
+            };
+            for (peer, rules) in pending.keys() {
+                occupied.insert(peer.clone());
+                record(peer, rules);
+            }
+            for (peer, meta) in g.metadata.read().iter() {
+                // Proposed bodies already check each other below. Don't let
+                // the preset being replaced veto the destination plan.
+                if proposed.contains(peer) || resting(&meta.state.borrow()) {
+                    continue;
+                }
+                occupied.insert(peer.clone());
+                let selection = meta.selection.borrow();
+                let Some(active) = selection.as_ref() else {
+                    continue;
+                };
+                // A rule-only sync updates the catalog, not the birth capture.
+                if let Scope::Apply(fresh, _) = scope {
+                    if let Some(node) = fresh.processes.get(peer) {
+                        record(
+                            peer,
+                            &incoming(node, active, g.is_pinned(peer)).conflict_with,
+                        );
+                    }
+                } else if let Some(body) = meta.config_view.read().presets.get(&active.preset) {
+                    record(peer, &body.conflict_with);
+                }
+            }
+            for ((name, preset), peers) in &starts {
+                let mut blocked = reverse.remove(name).unwrap_or_default();
+                blocked.extend(peers.iter().filter(|p| occupied.contains(*p)).cloned());
                 if !blocked.is_empty() {
+                    let blocked = blocked.iter().map(ProcessName::as_str).collect::<Vec<_>>();
                     return Err(Failure(
                         ApiError::new(format!(
                             "conflict_with: {name} ({preset}) blocked by {}",
@@ -132,11 +167,14 @@ impl ApiState {
                 }
             }
         }
-        Ok((reserve && !proposed.is_empty()).then(|| {
+        Ok(reserve.then(|| {
             Reservation::claim(
                 &self.approval.starts,
                 &mut pending,
-                proposed.into_iter().collect(),
+                starts
+                    .into_iter()
+                    .map(|((name, _), rules)| (name, rules))
+                    .collect(),
             )
         }))
     }
