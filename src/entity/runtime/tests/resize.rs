@@ -32,6 +32,14 @@ fn the_resize_tail_grammar_speaks_only_the_full_daemon_signed_shape() {
     assert!(is_resize_banner_tail(
         "─── 2026-12-12T10:00:00Z · [prod] · resized to 24×80 ───"
     ));
+    for offset in ["+07:00", "-03:30", "+0545", "+0A:00", "+00:0"] {
+        assert_eq!(
+            is_resize_banner_tail(&format!(
+                "─── 2026-12-12T10:00:00{offset} · [prod] · resized to 24×80 ───"
+            )),
+            matches!(offset, "+07:00" | "-03:30")
+        );
+    }
     // The preset body varies with the selection; the geometry digits
     // vary with the seat; the stamp's slots all move.
     assert!(is_resize_banner_tail(
@@ -158,7 +166,7 @@ fn the_overwrite_feed_is_cup_erase_and_the_fresh_line() {
         .and_then(|rest| rest.split(" · ").next())
         .expect("the stamp leads the line");
     assert!(
-        is_iso8601_utc_shape(stamp),
+        is_banner_stamp(stamp) && stamp.ends_with('Z'),
         "the daemon's own stamp shape: {stamp:?}"
     );
 
@@ -183,7 +191,7 @@ fn the_overwrite_feed_is_cup_erase_and_the_fresh_line() {
         .and_then(|rest| rest.split(" · ").next())
         .expect("the stamp leads the overwritten line");
     assert!(
-        is_iso8601_utc_shape(stamp),
+        is_banner_stamp(stamp) && stamp.ends_with('Z'),
         "a fresh stamp, the same shape: {stamp:?}"
     );
 }

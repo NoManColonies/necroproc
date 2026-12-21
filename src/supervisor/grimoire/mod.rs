@@ -162,6 +162,7 @@ pub struct Grimoire {
     /// geometries are representable, so no single world size exists to
     /// store.
     pub boot_geometry: ScreenGeometry,
+    pub(crate) banner_zone: Arc<RwLock<jiff::tz::TimeZone>>,
     /// The per-process watchdog seats, by name: the command channel's
     /// sender plus the task handle. A seat is born at the CLAIM — the
     /// construct-or-upgrade that starts a handle's life (the pin walk's
@@ -231,9 +232,10 @@ impl Grimoire {
     /// life.
     pub fn from_resolved(resolved: &ResolvedConfig, server: &EffectiveServer) -> Self {
         let mut marks = crate::config::cyclic_marks(&resolved.processes);
+        let banner_zone = Arc::new(RwLock::new(resolved.banner_zone()));
         let mut metadata = HashMap::new();
         for (name, node) in &resolved.processes {
-            let meta = Arc::new(ProcessMetadata::new(
+            let mut meta = ProcessMetadata::new(
                 name,
                 node.presets.clone().into_iter().collect(),
                 node.default_pin_preset.clone(),
@@ -242,11 +244,13 @@ impl Grimoire {
                 server.rows,
                 server.cols,
                 server.scrollback_capacity,
-            ));
+            );
+            meta.banner_zone = banner_zone.clone();
             meta.set_cyclic(marks.remove(name).unwrap_or_default());
-            metadata.insert(name.clone(), meta);
+            metadata.insert(name.clone(), Arc::new(meta));
         }
         let grimoire = Self {
+            banner_zone,
             metadata: parking_lot::RwLock::new(metadata),
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),

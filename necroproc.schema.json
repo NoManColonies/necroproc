@@ -2690,6 +2690,10 @@
             "string",
             "null"
           ]
+        },
+        "timezone": {
+          "description": "IANA time zone for daemon screen banners, e.g. `Asia/Bangkok`. Defaults to UTC.",
+          "type": "string"
         }
       },
       "additionalProperties": false

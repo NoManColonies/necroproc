@@ -62,6 +62,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
         handles: parking_lot::RwLock::new(HashMap::new()),
         pins: parking_lot::RwLock::new(Vec::new()),
         events: tokio::sync::broadcast::channel(1024).0,
+        banner_zone: parking_lot::RwLock::new(jiff::tz::TimeZone::UTC).into(),
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,

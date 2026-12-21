@@ -1249,7 +1249,24 @@ holds move with the content and the width. The supervisor speaks
 separator banners at the edges of an attempt — spawn, death, resize —
 through the same screen + fan-out, so a dump or an SSE follower sees the
 daemon's narration inline
-with the child's own output. The spawn separator marks each new attempt.
+with the child's own output.
+
+Daemon screen banners use UTC by default. Set `server.timezone` to an
+IANA time zone to display local time:
+
+```yaml
+server:
+  timezone: Asia/Bangkok
+```
+
+For example, `2026-12-21T11:05:34Z` appears as
+`2026-12-21T18:05:34+07:00`. The offset follows daylight saving time
+at the instant of each banner. Applying a change affects the next banner
+on every screen, preserves existing rows and keeps processes running.
+Removing the field restores UTC. An invalid zone fails validation.
+Child output and the child's `TZ` are independent of this setting.
+
+The spawn separator marks each new attempt.
 By default, the previous output stays visible. To clear the viewport
 on each start except for a specific preset:
 

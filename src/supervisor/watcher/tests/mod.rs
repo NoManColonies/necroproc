@@ -46,6 +46,7 @@ fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
         handles: parking_lot::RwLock::new(HashMap::new()),
         pins: parking_lot::RwLock::new(Vec::new()),
         events: tokio::sync::broadcast::channel(64).0,
+        banner_zone: parking_lot::RwLock::new(jiff::tz::TimeZone::UTC).into(),
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,

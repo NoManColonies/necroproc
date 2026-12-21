@@ -40,6 +40,7 @@ fn world(states: &[(&str, State)]) -> Arc<Grimoire> {
         handles: RwLock::new(HashMap::new()),
         pins: RwLock::new(Vec::new()),
         events: broadcast::channel(1024).0,
+        banner_zone: parking_lot::RwLock::new(jiff::tz::TimeZone::UTC).into(),
         boot_geometry: crate::wire::ScreenGeometry {
             rows: 24,
             cols: 80,

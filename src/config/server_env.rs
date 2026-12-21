@@ -104,6 +104,43 @@ pub struct EffectiveServer {
     pub scrollback_capacity: u64,
 }
 
+/// Keep the original spelling for config output and resolve once per load.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(transparent)]
+pub struct BannerZone {
+    name: String,
+    #[serde(skip)]
+    zone: jiff::tz::TimeZone,
+}
+
+pub(super) fn timezone<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BannerZone>, D::Error> {
+    let name = <String as serde::Deserialize>::deserialize(deserializer)
+        .map_err(|err| serde::de::Error::custom(format!("`server.timezone`: {err}")))?;
+    let zone = jiff::tz::TimeZone::get(&name).map_err(|err| {
+        serde::de::Error::custom(format!(
+            "`server.timezone`: invalid IANA zone {name:?}: {err}"
+        ))
+    })?;
+    // Jiff recognizes the CLDR placeholder and otherwise treats it as UTC.
+    if zone.is_unknown() {
+        return Err(serde::de::Error::custom(format!(
+            "`server.timezone`: {name:?} is not a known IANA zone"
+        )));
+    }
+    Ok(Some(BannerZone { name, zone }))
+}
+
+impl crate::config::ResolvedConfig {
+    pub(crate) fn banner_zone(&self) -> jiff::tz::TimeZone {
+        self.server
+            .as_ref()
+            .and_then(|s| s.timezone.as_ref())
+            .map_or(jiff::tz::TimeZone::UTC, |z| z.zone.clone())
+    }
+}
+
 /// Layer the YAML `[server]` section beneath the `NECROPROC_*` env vars and
 /// resolve the result: defaults, `~` expansion, config-dir anchoring,
 /// zero-value rejection. Pure given its inputs — the envy read is the only

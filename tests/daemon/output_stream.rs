@@ -14,6 +14,102 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn banner_timezone_syncs_live_without_rewriting_history() {
+    let dir = temp_e2e_dir("banner-zone-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let write = |setting: &str| {
+        std::fs::write(
+            &config,
+            format!(
+                "server:
+  socket: {}
+  cols: 160
+  {setting}
+processes:
+  - name: app
+    cmd: /bin/sleep
+    args: ['60']
+    on_healthy:
+      - cmd: /bin/true
+  - name: broken
+    cmd: /missing/necroproc-executable
+",
+                socket.display()
+            ),
+        )
+        .unwrap();
+    };
+    write("timezone: Asia/Bangkok");
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let (mut tape, _) = open_octet(&socket, "/stream/app/output");
+    pin_and_wait(&socket, &["app"]);
+    let pid = || summary(&processes(&socket), "app")["pid"].as_u64().unwrap();
+    let original = pid();
+    let live = String::from_utf8_lossy(tape.read_until(b"on-healthy #1 ok"));
+    let dump = wait_for_dump(&socket, "app", "on-healthy #1 ok");
+    let stamps: Vec<_> = live
+        .split("─── ")
+        .skip(1)
+        .filter_map(|line| line.split_once(" · [default]").map(|(stamp, _)| stamp))
+        .collect();
+    assert_eq!(stamps.len(), 3, "{live}");
+    for stamp in stamps {
+        assert!(stamp.ends_with("+07:00") && dump.contains(stamp), "{dump}");
+    }
+    let (_seat, _, frame) = open_sse_and_read_frame(&socket, "/sse/resize-seat?process=app");
+    let grant: serde_json::Value = serde_json::from_str(sse_data(&frame)).unwrap();
+    for (setting, rows, offset) in [
+        ("timezone: Asia/Kathmandu", 25, "+05:45"),
+        ("timezone: Bad/Zone", 26, "+05:45"),
+        ("", 27, "Z"),
+    ] {
+        write(setting);
+        let pending = wait_for_pending(&socket);
+        let (head, _) = post_json(&socket, "/config/apply", "");
+        if setting.contains("Bad") {
+            assert!(pending.to_string().contains("server.timezone"), "{pending}");
+            assert!(head.contains("409"), "{head}");
+            assert!(post_json(&socket, "/config/discard", "").0.contains("200"));
+        } else {
+            assert!(head.contains("200"), "{head}");
+        }
+        assert_eq!(pid(), original);
+        let request =
+            serde_json::json!({"process":"app","rows":rows,"cols":160,"token":grant["token"]});
+        assert!(
+            post_json(&socket, "/resize", &request.to_string())
+                .0
+                .contains("200")
+        );
+        let marker = format!("resized to {rows}×160");
+        let screen = wait_for_dump(&socket, "app", &marker);
+        assert!(
+            screen.contains(&format!("{offset} · [default] · {marker}")),
+            "{screen}"
+        );
+        assert_eq!(screen.matches("resized to").count(), 1, "{screen}");
+        assert!(screen.contains("+07:00 · [default] · spawn #1"), "{screen}");
+        if rows == 26 {
+            let (mut failed, _) = open_octet(&socket, "/stream/broken/output");
+            post_json(&socket, "/pin", r#"{"names":["broken"]}"#);
+            let marker = "spawn #1 (spawn) failed";
+            let live = String::from_utf8_lossy(failed.read_until(marker.as_bytes()));
+            let screen = wait_for_dump(&socket, "broken", marker);
+            let (prefix, _) = live
+                .rsplit_once(" · [default] · spawn #1 (spawn) failed")
+                .unwrap();
+            let (_, stamp) = prefix.rsplit_once("─── ").unwrap();
+            assert!(
+                stamp.ends_with("+05:45") && screen.contains(stamp),
+                "{live}"
+            );
+        }
+    }
+}
+
+#[test]
 fn spawn_clear_follows_the_incoming_policy_on_the_screen_and_live_tape() {
     let dir = temp_e2e_dir("spawn-clear-");
     let socket = dir.join("daemon.sock");

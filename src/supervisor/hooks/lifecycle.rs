@@ -150,10 +150,8 @@ impl HealthyHooks {
                         continue;
                     }
                 };
-                let start = ProcessMetadata::banner_line_for(
-                    &self.preset,
-                    &format!("{label}: {}", argv_line(&built)),
-                );
+                let start =
+                    meta.banner_line_for(&self.preset, &format!("{label}: {}", argv_line(&built)));
                 let run = run_hook(&meta, &built, hook.timeout, Watch::UntilBanish, None, false);
                 let canceled = matches!(run.ending, HookEnding::Abandoned);
                 let (succeeded, verdict) = ending_text(run.ending);

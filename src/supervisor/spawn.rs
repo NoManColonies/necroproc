@@ -704,7 +704,7 @@ fn write_separator(
     attempt: u32,
     reason: RaiseReason,
 ) {
-    let mut line = ProcessMetadata::banner_line_for(
+    let mut line = meta.banner_line_for(
         &instruction.preset,
         &format!("spawn #{attempt} ({})", reason.as_str()),
     );

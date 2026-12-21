@@ -272,6 +272,8 @@ pub struct ProcessMetadata {
     /// config dropped is carried as-is), updates only the bodies the
     /// new config still declares, and never installs an added one.
     pub config_view: RwLock<ConfigView>,
+    /// Shared by all screens in this daemon, including idle ones.
+    pub(crate) banner_zone: Arc<RwLock<jiff::tz::TimeZone>>,
     /// The authoritative terminal — THE SCREEN MODULE'S
     /// (`crate::screen`): a libghostty-vt terminal owned by one thread
     /// a process, reached through a bounded request channel; the pump's
@@ -419,6 +421,7 @@ impl ProcessMetadata {
         Self {
             state: watch::channel(State::Idle).0,
             selection: watch::channel(None).0,
+            banner_zone: Arc::new(RwLock::new(jiff::tz::TimeZone::UTC)),
             config_view: RwLock::new(ConfigView {
                 presets,
                 default_pin_preset,
@@ -706,13 +709,14 @@ impl ProcessMetadata {
             Some(instruction) => instruction.preset.clone(),
             None => self.default_pin_name(),
         };
-        Self::banner_line_for(&preset, body)
+        self.banner_line_for(&preset, body)
     }
 
-    pub(crate) fn banner_line_for(preset: &PresetName, body: &str) -> String {
+    pub(crate) fn banner_line_for(&self, preset: &PresetName, body: &str) -> String {
+        let zone = self.banner_zone.read().clone();
         format!(
             "\x1b[2m─── {} · [{preset}] · {body} ───\x1b[0m\r\n",
-            crate::util::time::iso8601_utc(jiff::Timestamp::now()),
+            crate::util::time::banner_stamp(jiff::Timestamp::now(), zone),
         )
     }
 
@@ -759,7 +763,7 @@ impl ProcessMetadata {
                 Self::append_hook_output(&mut dump, channel);
             }
         }
-        dump.extend_from_slice(Self::banner_line_for(preset, end).as_bytes());
+        dump.extend_from_slice(self.banner_line_for(preset, end).as_bytes());
         self.screen.hook_output(dump);
     }
 

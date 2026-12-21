@@ -19,6 +19,26 @@ const CFG_DIR: &str = "/cfg";
 const HOME: &str = "/home/tester";
 
 #[test]
+fn banner_timezone_defaults_to_utc_and_refuses_unknown_names() {
+    for yaml in ["processes: []", "server: {}", "server: {timezone: UTC}"] {
+        let resolved = normalize_of(yaml_serde::from_str(yaml).unwrap()).unwrap();
+        assert_eq!(resolved.banner_zone(), jiff::tz::TimeZone::UTC);
+    }
+    for name in [
+        "''",
+        "null",
+        "Etc/Unknown",
+        "Mars/Olympus",
+        "'+07:00'",
+        "'   '",
+    ] {
+        let yaml = format!("server: {{timezone: {name}}}");
+        let err = yaml_serde::from_str::<Config>(&yaml).unwrap_err();
+        assert!(err.to_string().contains("server.timezone"), "{err}");
+    }
+}
+
+#[test]
 fn screen_policy_inherits_only_when_omitted() {
     for (process, preset, expected) in [
         ("", "", false),

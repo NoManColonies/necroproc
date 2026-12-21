@@ -16,9 +16,8 @@ pub(super) fn tail_row(lines: &[String]) -> Option<usize> {
 /// against a grid row's bare symbols (the dim wraps are consumed on
 /// the way in; the cells never see them): `─── <iso> · [<preset>] ·
 /// resized to R×C ───`, split into three segments on the ` · `
-/// separator and anchored both ends. The stamp is the exact
-/// [`crate::util::time::iso8601_utc`] shape (`YYYY-MM-DDTHH:MM:SSZ`,
-/// [`is_iso8601_utc_shape`]); the preset any bracketed body (it
+/// separator and anchored both ends. The stamp ends in Z or a signed
+/// hour and minute offset; the preset is any bracketed body (it
 /// varies with the selection); the geometry ASCII digits around the
 /// multiplication sign U+00D7 — never ASCII `x`. The sibling banners
 /// share the frame but not the token — `pre-spawn #…`, `… ok (exit
@@ -46,7 +45,7 @@ pub(crate) fn is_resize_banner_tail(text: &str) -> bool {
     let Some((rows, cols)) = geometry.split_once('×') else {
         return false;
     };
-    is_iso8601_utc_shape(iso)
+    is_banner_stamp(iso)
         && !preset.is_empty()
         && !rows.is_empty()
         && !cols.is_empty()
@@ -54,17 +53,16 @@ pub(crate) fn is_resize_banner_tail(text: &str) -> bool {
         && cols.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` — the exact [`crate::util::time::iso8601_utc`]
-/// output shape: 20 bytes, digits in the digit slots, the separators
-/// exactly where the pattern puts them.
-pub(crate) fn is_iso8601_utc_shape(text: &str) -> bool {
+pub(crate) fn is_banner_stamp(text: &str) -> bool {
     let bytes = text.as_bytes();
-    bytes.len() == 20
-        && bytes.iter().enumerate().all(|(slot, &byte)| match slot {
-            4 | 7 => byte == b'-',
-            10 => byte == b'T',
-            13 | 16 => byte == b':',
-            19 => byte == b'Z',
-            _ => byte.is_ascii_digit(),
-        })
+    matches!(
+        bytes.get(19..),
+        Some(b"Z" | [b'+' | b'-', _, _, b':', _, _])
+    ) && bytes.iter().enumerate().all(|(slot, &byte)| match slot {
+        4 | 7 => byte == b'-',
+        10 => byte == b'T',
+        13 | 16 => byte == b':',
+        19 | 22 => true,
+        _ => byte.is_ascii_digit(),
+    })
 }

@@ -170,6 +170,7 @@ mod tests {
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),
             events: tokio::sync::broadcast::channel(64).0,
+            banner_zone: parking_lot::RwLock::new(jiff::tz::TimeZone::UTC).into(),
             boot_geometry: ScreenGeometry {
                 rows: 24,
                 cols: 80,

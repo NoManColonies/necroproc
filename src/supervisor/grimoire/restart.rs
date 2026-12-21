@@ -332,6 +332,8 @@ impl Grimoire {
     ) -> ConfigDiff {
         let mut diff = ConfigDiff::default();
         let mut marks = crate::config::cyclic_marks(&fresh.processes);
+        // Publish before any restart can emit its first banner.
+        *self.banner_zone.write() = fresh.banner_zone();
 
         // ---- the kept processes: views sync, walks classified, the restart set flips ----
         let mut quiet = Vec::new();
@@ -382,7 +384,7 @@ impl Grimoire {
             if self.metadata.read().contains_key(name) {
                 continue;
             }
-            let fresh_meta = Arc::new(ProcessMetadata::new(
+            let mut fresh_meta = ProcessMetadata::new(
                 name,
                 node.presets.clone().into_iter().collect(),
                 node.default_pin_preset.clone(),
@@ -395,7 +397,9 @@ impl Grimoire {
                 // The capacity the daemon booted with — the budget is
                 // boot-fixed (a config apply moves bodies, not screens).
                 self.boot_geometry.scrollback_capacity,
-            ));
+            );
+            fresh_meta.banner_zone = self.banner_zone.clone();
+            let fresh_meta = Arc::new(fresh_meta);
             fresh_meta.set_cyclic(marks.remove(name).unwrap_or_default());
             let raced = self
                 .metadata

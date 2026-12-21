@@ -12,7 +12,7 @@ use crate::entity::instruction::PresetName;
 use crate::entity::instruction::ProcessInstruction;
 use crate::entity::instruction::ProcessName;
 use crate::entity::instruction::State;
-use crate::screen::tail::is_iso8601_utc_shape;
+use crate::screen::tail::is_banner_stamp;
 use crate::screen::tail::is_resize_banner_tail;
 use parking_lot::Mutex;
 use portable_pty::MasterPty;

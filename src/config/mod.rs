@@ -338,6 +338,14 @@ pub struct HerdrApp {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Server {
+    /// IANA time zone for daemon screen banners, e.g. `Asia/Bangkok`. Defaults to UTC.
+    #[serde(
+        default,
+        deserialize_with = "server_env::timezone",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "String")]
+    pub timezone: Option<server_env::BannerZone>,
     /// Unix socket path the daemon binds (`~` expands). Defaults to `~/.necroproc/daemon.sock`.
     pub socket: Option<PathBuf>,
     /// PTY rows for every process screen. Unconfigured, it falls to the

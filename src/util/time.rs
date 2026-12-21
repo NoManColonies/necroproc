@@ -1,5 +1,5 @@
 //! Wall-clock helpers: epoch milliseconds for `/processes` uptime and the
-//! spawn-separator timestamp (ISO-8601 UTC at second precision).
+//! daemon timestamps (RFC 3339 at second precision).
 //! Formatting and calendar math are jiff's job — these are one-line
 //! adapters pinning OUR contract: second-precision truncation, and no
 //! uptime for a clock behind the epoch.
@@ -13,19 +13,64 @@ pub fn epoch_ms(now: Timestamp) -> Option<u64> {
     u64::try_from(now.as_millisecond()).ok()
 }
 
-/// `YYYY-MM-DDTHH:MM:SSZ` — ISO-8601 UTC at second precision, the
-/// separator's timestamp format. Sub-second precision truncates.
+/// Operation and freeze timestamps always use UTC.
 pub fn iso8601_utc(now: Timestamp) -> String {
-    now.to_zoned(TimeZone::UTC)
-        .strftime("%Y-%m-%dT%H:%M:%SZ")
-        .to_string()
+    banner_stamp(now, TimeZone::UTC)
+}
+
+pub(crate) fn banner_stamp(now: Timestamp, zone: TimeZone) -> String {
+    let local = now.to_zoned(zone);
+    let pattern = if local.offset() == jiff::tz::Offset::UTC {
+        "%Y-%m-%dT%H:%M:%SZ"
+    } else {
+        "%Y-%m-%dT%H:%M:%S%:z"
+    };
+    local.strftime(pattern).to_string()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::banner_stamp;
     use super::epoch_ms;
     use super::iso8601_utc;
     use jiff::Timestamp;
+    use jiff::tz::TimeZone;
+
+    #[test]
+    fn banner_timezone_uses_the_offset_at_the_instant() {
+        for (zone, instant, expected) in [
+            (
+                "Asia/Bangkok",
+                "2026-12-21T11:05:34.999Z",
+                "2026-12-21T18:05:34+07:00",
+            ),
+            (
+                "Asia/Kathmandu",
+                "2026-12-31T19:00:00Z",
+                "2027-01-01T00:45:00+05:45",
+            ),
+            (
+                "America/New_York",
+                "2026-03-08T06:59:59Z",
+                "2026-03-08T01:59:59-05:00",
+            ),
+            (
+                "America/New_York",
+                "2026-03-08T07:00:00Z",
+                "2026-03-08T03:00:00-04:00",
+            ),
+            (
+                "Europe/London",
+                "2026-12-21T11:05:34Z",
+                "2026-12-21T11:05:34Z",
+            ),
+        ] {
+            assert_eq!(
+                banner_stamp(instant.parse().unwrap(), TimeZone::get(zone).unwrap()),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn known_instants_format_as_iso8601_utc_truncated_to_seconds() {

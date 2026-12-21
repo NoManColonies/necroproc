@@ -23,6 +23,7 @@ server:
   rows: 46
   cols: 98
   scrollback_capacity: 2MiB
+  timezone: Asia/Bangkok
   env_files:
     - ./global.env
 
