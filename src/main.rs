@@ -215,9 +215,13 @@ enum ConfigCommand {
 #[derive(Debug, Subcommand)]
 enum SecretCommand {
     /// Write selected secrets as plaintext version 1 vault JSON to stdout.
+    /// With no names, Space toggles unchecked entries and Enter confirms.
     /// macOS requires device owner authentication before reading the store
     Export {
-        #[arg(required = true, value_name = "NAME")]
+        /// Skip the picker, e.g. --export API_KEY TOKEN. May be repeated
+        #[arg(long, num_args = 1.., value_name = "NAME", conflicts_with = "names")]
+        export: Vec<String>,
+        #[arg(value_name = "NAME")]
         names: Vec<String>,
     },
     /// Merge version 1 vault JSON from stdin or --file. Stop older writers
@@ -354,7 +358,13 @@ fn main() -> ExitCode {
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
         },
         Some(Command::Secret { command }) => match command {
-            SecretCommand::Export { names } => client_verb(cli::secret::export(names)),
+            SecretCommand::Export { export, names } => {
+                client_verb(cli::secret::export(if export.is_empty() {
+                    names
+                } else {
+                    export
+                }))
+            }
             SecretCommand::Import {
                 file,
                 force,
@@ -496,6 +506,34 @@ mod tests {
     use clap::CommandFactory;
 
     use super::Cli;
+
+    #[test]
+    fn export_accepts_groups_but_each_flag_needs_a_name() {
+        let parse = |args: &[&str]| {
+            Cli::command().try_get_matches_from(
+                ["necroproc", "secret", "export"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(parse(&[]).is_ok());
+        assert!(parse(&["--export"]).is_err());
+        assert!(parse(&["--export", "a", "--export"]).is_err());
+        assert!(parse(&["a", "--export", "b"]).is_err());
+        let cli = parse(&["--export", "a", "b", "--export", "c"]).unwrap();
+        let export = cli
+            .subcommand_matches("secret")
+            .unwrap()
+            .subcommand_matches("export")
+            .unwrap();
+        assert_eq!(
+            export
+                .get_many::<String>("export")
+                .unwrap()
+                .collect::<Vec<_>>(),
+            ["a", "b", "c"]
+        );
+    }
 
     /// The secret family's help texts, pinned where the family
     /// lives: the abouts are the verbs' contract with a reader — the

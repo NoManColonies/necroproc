@@ -44,6 +44,101 @@ pub(crate) fn fixture_on(address: &str, action: &str) {
 }
 
 #[test]
+fn explicit_export_never_waits_for_stdin_or_falls_back_to_the_picker() {
+    let bare = run_secret(&[], &["secret", "export"], None);
+    assert!(
+        !bare.status.success() && bare.stdout.is_empty() && stderr_of(&bare).contains("--export")
+    );
+    let ring = keyring::raise("vault-explicit");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let payload = r#"{"version":1,"secrets":{"first":"one","second":"two","other":"private"}}"#;
+    assert!(
+        run_secret(&env, &["secret", "import"], Some(payload))
+            .status
+            .success()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .env_clear()
+        .envs(env)
+        .env("HOME", "/tmp")
+        .args([
+            "secret", "export", "--export", "first", "second", "--export", "first",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _held = child.stdin.take().unwrap();
+    assert!(wait_exit(&mut child, 10).success());
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+        serde_json::json!({"version":1,"secrets":{"first":"one","second":"two"}})
+    );
+    let missing = run_secret(&env, &["secret", "export", "--export", "first", "*"], None);
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+}
+
+#[test]
+fn export_picker_binds_displayed_names_and_reads_fresh_values() {
+    let ring = keyring::raise("vault-picker");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let dir = temp_e2e_dir("vault-picker-");
+    let start = || {
+        spawn_program_pty(
+            "/bin/sh",
+            &dir,
+            &[
+                "-c",
+                r#"exec timeout 15 "$1" secret export > payload"#,
+                "sh",
+                env!("CARGO_BIN_EXE_necroproc"),
+            ],
+            (24, 160),
+            &env,
+        )
+    };
+    let finish = |mut pty: PtyRun, success: bool| {
+        assert_eq!(pty.child.wait().unwrap().success(), success);
+        pty.reader_thread.join().unwrap();
+        assert!(!String::from_utf8_lossy(&pty.captured.lock().unwrap()).contains("private"));
+        std::fs::read(dir.join("payload")).unwrap()
+    };
+    assert!(finish(start(), true).is_empty());
+    let import = |json| {
+        assert!(
+            run_secret(&env, &["secret", "import", "--force"], Some(json))
+                .status
+                .success()
+        )
+    };
+    import(r#"{"version":1,"secrets":{"zulu":"private","beta":"old","delta":"private"}}"#);
+    for keys in [b"\r".as_slice(), b" q"] {
+        let pty = start();
+        wait_pty_raw(&pty.captured, &["beta", "delta", "zulu"]);
+        pty.master.take_writer().unwrap().write_all(keys).unwrap();
+        assert!(finish(pty, true).is_empty());
+    }
+    let pty = start();
+    wait_pty_raw(&pty.captured, &["beta", "delta", "zulu"]);
+    import(r#"{"version":1,"secrets":{"alpha":"private","beta":"fresh"}}"#);
+    pty.master.take_writer().unwrap().write_all(b" \r").unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&finish(pty, true)).unwrap(),
+        serde_json::json!({"version":1,"secrets":{"beta":"fresh"}})
+    );
+    let pty = start();
+    wait_pty_raw(&pty.captured, &["alpha", "beta", "delta", "zulu"]);
+    assert!(
+        run_secret(&env, &["secret", "delete", "alpha"], None)
+            .status
+            .success()
+    );
+    pty.master.take_writer().unwrap().write_all(b" \r").unwrap();
+    assert!(finish(pty, false).is_empty());
+}
+
+#[test]
 fn declining_a_late_file_conflict_keeps_all_original_values() {
     let ring = keyring::raise("vault-file");
     let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];

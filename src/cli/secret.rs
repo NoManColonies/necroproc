@@ -22,6 +22,7 @@ use std::io::stdin;
 use std::path::Path;
 
 use dialoguer::Confirm;
+use dialoguer::MultiSelect;
 use dialoguer::Password;
 use snafu::prelude::*;
 use zeroize::Zeroizing;
@@ -48,7 +49,14 @@ use crate::wire::WalkReceipt;
 
 const CUTOVER: &str = "Stop older writers first. Migration immediately removes verified originals; older binaries will lose access. Each legacy entry may prompt.";
 
-pub async fn export(names: Vec<String>) -> Result<(), Error> {
+pub async fn export(mut names: Vec<String>) -> Result<(), Error> {
+    if names.is_empty() && (!stdin().is_terminal() || !std::io::stderr().is_terminal()) {
+        return Err(VerdictSnafu {
+            message: "select secrets with --export NAME... when stdin or stderr is not a terminal"
+                .to_owned(),
+        }
+        .build());
+    }
     for name in &names {
         check_name(name)?;
     }
@@ -56,6 +64,30 @@ pub async fn export(names: Vec<String>) -> Result<(), Error> {
         .await
         .map_err(|message| VerdictSnafu { message }.build())?;
     secret::install_store()?;
+    if names.is_empty() {
+        // Listing decodes the vault. Keep only the displayed names across
+        // the prompt, then fetch their current values in one fresh read.
+        let displayed = secret::list()?;
+        if displayed.is_empty() {
+            return Ok(());
+        }
+        let selected = MultiSelect::new()
+            .with_prompt("Secrets to export (Space to toggle, Enter to confirm)")
+            // Legacy names can contain terminal controls.
+            .items(displayed.iter().map(|name| name.escape_debug()))
+            .interact_opt()
+            .map_err(|error| {
+                VerdictSnafu {
+                    message: format!("could not select secrets: {error}"),
+                }
+                .build()
+            })?
+            .unwrap_or_default();
+        if selected.is_empty() {
+            return Ok(());
+        }
+        names = selected.into_iter().map(|i| displayed[i].clone()).collect();
+    }
     let bytes = secret::export(names)?;
     emit(&mut std::io::stdout().lock(), &bytes)
 }

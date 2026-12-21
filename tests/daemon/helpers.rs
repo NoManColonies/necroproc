@@ -817,6 +817,17 @@ pub(crate) fn spawn_cli_pty_env(
     cols: u16,
     env: &[(&str, &str)],
 ) -> PtyRun {
+    let cli = env!("CARGO_BIN_EXE_necroproc");
+    spawn_program_pty(cli, home, args, (rows, cols), env)
+}
+
+pub(crate) fn spawn_program_pty(
+    program: &str,
+    home: &Path,
+    args: &[&str],
+    (rows, cols): (u16, u16),
+    env: &[(&str, &str)],
+) -> PtyRun {
     let pair = native_pty_system()
         .openpty(PtySize {
             rows,
@@ -825,10 +836,8 @@ pub(crate) fn spawn_cli_pty_env(
             pixel_height: 0,
         })
         .expect("open the pty pair");
-    let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_necroproc"));
-    for arg in args {
-        command.arg(arg);
-    }
+    let mut command = CommandBuilder::new(program);
+    command.args(args);
     command.cwd(home);
     command.env_clear();
     command.env("HOME", home);
@@ -922,16 +931,7 @@ pub(crate) fn wheel(writer: &mut impl std::io::Write, notches: usize, up: bool) 
     }
 }
 
-// === The streamed verbs' tree face — the REAL binary on a REAL
-// === terminal (the pty): the two-stream mirror end to end. The bars
-// === ride stderr while stdout stays chrome-free; the same verbs
-// === under PIPES meet the plain face (the degradation law).
-
-/// Poll the RAW capture until every needle has been DRAWN — the bars'
-/// own bytes are the ground truth of what the terminal received. (The
-/// decode of a spinner's relative-move redraws drifts across the
-/// padded lines; the bytes never lie, and the conclusion's decoded
-/// screen — after the bars clear — decodes clean.)
+/// Poll the raw capture: decoding relative spinner redraws can drift.
 pub(crate) fn wait_pty_raw(captured: &Arc<Mutex<Vec<u8>>>, needles: &[&str]) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {

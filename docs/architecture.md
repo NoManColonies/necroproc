@@ -289,9 +289,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   Declining stops creation. Piped input requires explicit migration
   first, even with `--force`. Fresh installations create a vault directly.
 
-  **Transferring secrets.** `necroproc secret export API_KEY TOKEN`
-  writes one **plaintext** UTF-8 document to stdout. Protect any saved
-  copy. One name uses the same format as several:
+  **Transferring secrets.** `necroproc secret export` shows sorted names
+  on stderr, all unchecked. Space toggles a name and Enter confirms.
+  Escape, an empty selection or an empty store produces no JSON.
+  The command reads the selected values again after confirmation.
+
+  `necroproc secret export --export API_KEY TOKEN` skips the picker
+  and never reads stdin. Use this form when stdin or stderr is not a
+  terminal. You can repeat `--export`; each exact name appears once.
+  Positional names also work. Both forms write one **plaintext** UTF-8
+  document to stdout. Protect any saved copy. One name uses the same
+  format as several:
 
   ```json
   {"version":1,"secrets":{"API_KEY":"example","TOKEN":"sample"}}
