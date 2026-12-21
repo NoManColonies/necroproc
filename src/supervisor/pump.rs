@@ -37,6 +37,7 @@ pub fn start(
     name: &ProcessName,
     reader: Box<dyn Read + Send>,
     meta: Arc<ProcessMetadata>,
+    filtered_attempt: Option<u32>,
 ) -> AttemptPump {
     let label = format!("pump:{}", name.as_str());
     let done = Arc::new(AtomicBool::new(false));
@@ -44,7 +45,10 @@ pub fn start(
     let handle = std::thread::Builder::new()
         .name(label)
         .spawn(move || {
-            pump(reader, meta);
+            pump(reader, &meta, filtered_attempt);
+            if let Some(attempt) = filtered_attempt {
+                meta.screen.finish_filtered(attempt);
+            }
             // The ticket's termination proof: the very last act of the
             // thread (bounded teardown depends on it).
             flag.store(true, Ordering::Release);
@@ -53,7 +57,7 @@ pub fn start(
     AttemptPump::new(handle, done)
 }
 
-fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
+fn pump(mut reader: Box<dyn Read + Send>, meta: &ProcessMetadata, filtered_attempt: Option<u32>) {
     let mut buf = vec![0u8; CHUNK];
     loop {
         match reader.read(&mut buf) {
@@ -64,7 +68,12 @@ fn pump(mut reader: Box<dyn Read + Send>, meta: Arc<ProcessMetadata>) {
                 // `Lagged` subscriber is fine — it rides the quiet
                 // window (the ring pushes through, the body ends at
                 // true quiet) on either output route.
-                if !meta.screen.feed(buf[..n].to_vec()) {
+                let bytes = buf[..n].to_vec();
+                let sent = match filtered_attempt {
+                    Some(attempt) => meta.screen.feed_filtered(attempt, bytes),
+                    None => meta.screen.feed(bytes),
+                };
+                if !sent {
                     // The screen is gone: the feed ends like EOF.
                     break;
                 }
@@ -154,6 +163,7 @@ mod tests {
                 stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
                 conflict_with: Vec::new(),
                 clear_on_start: false,
+                preserve_scrollback: false,
                 snapshot_file: None,
                 pre_spawn: Vec::new(),
                 postmortem: Vec::new(),
@@ -191,7 +201,7 @@ mod tests {
         let mut cmd = CommandBuilder::new("/bin/sh");
         cmd.args(["-c", &format!("{script}; sleep 0.3")]);
         let mut child = pair.slave.spawn_command(cmd).expect("spawn the child");
-        let pump = start(&ProcessName::new(NAME), reader, Arc::clone(&meta));
+        let pump = start(&ProcessName::new(NAME), reader, Arc::clone(&meta), None);
         // The daemon-side fds go NOW — exactly where production's raise()
         // ends (the slave MUST NOT be held past this point: the child is
         // the only slave holder, so its death is what EOFs the master and

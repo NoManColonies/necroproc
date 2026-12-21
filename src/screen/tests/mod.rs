@@ -7,6 +7,7 @@
 
 mod capacity;
 mod dump;
+mod preserve;
 mod terminals;
 mod window;
 

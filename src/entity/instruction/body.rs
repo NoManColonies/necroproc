@@ -649,6 +649,8 @@ pub struct ProcessInstruction {
     pub stop_timeout: Duration,
     /// Clear the visible screen immediately before this attempt's spawn banner.
     pub clear_on_start: bool,
+    /// Preserve primary-screen history on child clears for this attempt.
+    pub preserve_scrollback: bool,
     /// The screen-snapshot destination, ABSOLUTE (resolved vs the
     /// config dir at load). A PROCESS-level fact — every preset of the
     /// process carries the same path, however many presets it declares:

@@ -60,10 +60,18 @@ fn screen_policy_inherits_only_when_omitted() {
         let resolved = normalize_of(yaml_serde::from_str(&yaml).unwrap()).unwrap();
         let dev = &resolved.processes[&ProcessName::new("app")].presets[&PresetName::new("dev")];
         assert_eq!(dev.clear_on_start, expected, "{yaml}");
+        assert!(!dev.preserve_scrollback);
+        let yaml = yaml.replace("clear_on_start", "preserve_scrollback");
+        let resolved = normalize_of(yaml_serde::from_str(&yaml).unwrap()).unwrap();
+        let dev = &resolved.processes[&ProcessName::new("app")].presets[&PresetName::new("dev")];
+        assert_eq!(dev.preserve_scrollback, expected, "{yaml}");
+        assert!(!dev.clear_on_start);
     }
     for bad in ["null", "'true'", "1", "[]", "{}"] {
         let yaml =
             format!("processes: [{{name: app, cmd: app, screen: {{clear_on_start: {bad}}}}}]");
+        assert!(yaml_serde::from_str::<Config>(&yaml).is_err(), "{yaml}");
+        let yaml = yaml.replace("clear_on_start", "preserve_scrollback");
         assert!(yaml_serde::from_str::<Config>(&yaml).is_err(), "{yaml}");
     }
 }

@@ -615,7 +615,8 @@ class gets its runtime action:
   `depends_on` change moves the arcs under the sole-holder latch (a
   solely-held dropped dep dies; a co-held one survives; an added dep
   is claimed or raised gated); everything else — `stop_timeout`,
-  `screen.clear_on_start`, `snapshot_file`, the latch check, `pre_spawn`, `postmortem`,
+  `screen.clear_on_start`, `screen.preserve_scrollback`, `snapshot_file`,
+  the latch check, `pre_spawn`, `postmortem`,
   `default_*_preset` — is CONFIG SYNC ONLY: the layers update, the
   next raise speaks new. The TEMPO governs every kill: kill-with-old
   (the birth capture), raise-with-new.
@@ -670,6 +671,12 @@ and stamped line reach the screen parser and live subscribers as one
 message before child output. ED 22 moves primary-screen rows through
 the last nonempty row into scrollback within the configured budget. Other
 banners never carry the prefix. The default is `false`.
+
+Separately, `screen.preserve_scrollback: true` changes child PTY bytes
+on the primary screen before parsing and live delivery on both routes.
+The daemon replaces `\x1b[2J` with `\x1b[22J` and drops `\x1b[3J`.
+Cursor movements, partial and selective erases, alternate-screen bytes,
+hooks and banners pass through unchanged. The default is `false`.
 
 Bodies, all in the one vocabulary:
 

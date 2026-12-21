@@ -108,6 +108,7 @@ fn instruction(process: &str, preset: &str) -> ProcessInstruction {
         stop_timeout: crate::entity::DEFAULT_STOP_TIMEOUT,
         conflict_with: Vec::new(),
         clear_on_start: false,
+        preserve_scrollback: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),

@@ -110,6 +110,83 @@ processes:
 }
 
 #[test]
+fn child_clear_policy_is_captured_at_spawn() {
+    let dir = temp_e2e_dir("child-clear-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let write = |spawn, child| {
+        std::fs::write(
+            &config,
+            format!(
+                "server:\n  socket: {}\n  rows: 12\n  cols: 100
+processes:
+  - name: app
+    screen: {{clear_on_start: {spawn}, preserve_scrollback: {child}}}
+    cmd: /bin/sh
+    args: [-c, 'cat before; while test ! -f go; do sleep 0.05; done; cat after; exec sleep 60']
+",
+                socket.display()
+            ),
+        )
+        .unwrap();
+    };
+    let policies = [(false, true), (false, false), (true, false), (true, true)];
+    write(policies[0].0, policies[0].1);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let go = dir.join("go");
+    for (i, (spawn, child)) in policies.into_iter().enumerate() {
+        let (mut tape, _) = open_octet(&socket, "/stream/app/output");
+        let before = format!("saved-{i}\n{}visible-{i}", "row\n".repeat(15));
+        std::fs::write(dir.join("before"), before).unwrap();
+        std::fs::write(dir.join("after"), format!("\x1b[3J\x1b[H\x1b[2Jfresh-{i}")).unwrap();
+        if i == 0 {
+            pin_and_wait(&socket, &["app"]);
+        } else {
+            assert!(
+                post_json(&socket, "/processes/app/restart", "")
+                    .0
+                    .contains("200")
+            );
+        }
+        tape.read_until(format!("visible-{i}").as_bytes());
+        let pid = summary(&processes(&socket), "app")["pid"].as_u64().unwrap();
+        let (next_spawn, next_child) = policies[(i + 1) % policies.len()];
+        write(next_spawn, next_child);
+        wait_for_pending(&socket);
+        assert!(post_json(&socket, "/config/apply", "").0.contains("200"));
+        assert_eq!(summary(&processes(&socket), "app")["pid"], pid);
+        assert!(
+            get(&socket, "/processes/app/output")
+                .1
+                .contains(&format!("visible-{i}"))
+        );
+        std::fs::write(&go, "").unwrap();
+        let live = String::from_utf8_lossy(tape.read_until(format!("fresh-{i}").as_bytes()));
+        let (birth, clear) = live.rsplit_once(&format!("visible-{i}")).unwrap();
+        assert_eq!(birth.contains("\x1b[22J\x1b[H\x1b[2m─── "), spawn);
+        let expected = if child {
+            "\x1b[H\x1b[22J"
+        } else {
+            "\x1b[3J\x1b[H\x1b[2J"
+        };
+        assert_eq!(clear, format!("{expected}fresh-{i}"));
+        let viewport = get(&socket, "/processes/app/output").1;
+        assert!(viewport.contains(&format!("fresh-{i}")) && !viewport.contains("visible-"));
+        let history = wait_for_dump(&socket, "app", &format!("fresh-{i}"));
+        for marker in ["saved", "visible"] {
+            assert_eq!(
+                history.contains(&format!("{marker}-{i}")),
+                child,
+                "{history:?}"
+            );
+        }
+        std::fs::remove_file(&go).unwrap();
+    }
+    let _ = post_json(&socket, "/shutdown", "");
+}
+
+#[test]
 fn spawn_clear_follows_the_incoming_policy_on_the_screen_and_live_tape() {
     let dir = temp_e2e_dir("spawn-clear-");
     let socket = dir.join("daemon.sock");

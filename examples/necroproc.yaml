@@ -71,6 +71,7 @@ processes:
     summary: Redis cache layer
     screen:
       clear_on_start: true
+      preserve_scrollback: true
     cmd: ./target/debug/poltergeist
     cwd: ..
     args:

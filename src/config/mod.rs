@@ -435,6 +435,15 @@ pub struct Screen {
     )]
     #[schemars(with = "bool")]
     pub clear_on_start: Option<bool>,
+    /// Preserve scrollback when the child clears the primary screen.
+    /// Defaults to false, independently of clear_on_start.
+    #[serde(
+        default,
+        deserialize_with = "screen_flag",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(with = "bool")]
+    pub preserve_scrollback: Option<bool>,
 }
 
 // Omission inherits; an explicit value (including null) must be boolean.

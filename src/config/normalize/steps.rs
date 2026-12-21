@@ -427,6 +427,11 @@ fn build_instruction(
             .clear_on_start
             .or(process.screen.clear_on_start)
             .unwrap_or(false),
+        preserve_scrollback: preset
+            .screen
+            .preserve_scrollback
+            .or(process.screen.preserve_scrollback)
+            .unwrap_or(false),
         // The PROCESS-level snapshot path, resolved vs the config dir
         // at load — the `cwd`/`env_files` convention — and carried by
         // EVERY preset's instruction: one file per process, whatever

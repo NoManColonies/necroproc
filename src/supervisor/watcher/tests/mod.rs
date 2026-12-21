@@ -96,6 +96,7 @@ fn instruction(cmd: &str) -> ProcessInstruction {
         stop_timeout: Duration::from_millis(300),
         conflict_with: Vec::new(),
         clear_on_start: false,
+        preserve_scrollback: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),
@@ -185,7 +186,7 @@ fn adoptable(meta: &Arc<ProcessMetadata>, script: &str) -> (WatchEvent, u32) {
     let pid = child.process_id().expect("a spawned child has a pid");
     let reader = pair.master.try_clone_reader().expect("clone the reader");
     let mut pump =
-        crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta));
+        crate::supervisor::pump::start(&ProcessName::new(NAME), reader, Arc::clone(meta), None);
     pump.interrupt = Some(crate::supervisor::spawn::master_input(&*pair.master).unwrap());
     (WatchEvent::Adopt { child, pump }, pid)
 }

@@ -50,6 +50,7 @@
 //! as the old daemon's was.
 
 mod dump;
+mod preserve;
 pub(crate) mod tail;
 pub mod terminals;
 pub mod window;
@@ -89,6 +90,8 @@ pub(crate) const QUEUE: usize = 8;
 enum Message {
     /// The pump's per-chunk step: parse, then the fan-out.
     Feed(Vec<u8>),
+    Filtered(u32, Vec<u8>),
+    FinishFiltered(u32),
     /// A banner line, built by the caller (the selection is the
     /// caller's to read): parse, then the fan-out.
     Banner(String),
@@ -117,13 +120,21 @@ enum Message {
         reply: Sender<String>,
     },
     #[cfg(test)]
-    Text { reply: Sender<String> },
+    Text {
+        reply: Sender<String>,
+    },
     #[cfg(test)]
-    Rows { reply: Sender<Vec<String>> },
+    Rows {
+        reply: Sender<Vec<String>>,
+    },
     #[cfg(test)]
-    Size { reply: Sender<(u16, u16)> },
+    Size {
+        reply: Sender<(u16, u16)>,
+    },
     #[cfg(test)]
-    Cursor { reply: Sender<(u16, u16)> },
+    Cursor {
+        reply: Sender<(u16, u16)>,
+    },
     /// The stall pin's gate: the owning thread parks here until the
     /// test drops the sender.
     #[cfg(test)]
@@ -173,6 +184,16 @@ impl Screen {
     /// owning thread took its exit, and the feed ends like EOF.
     pub(crate) fn feed(&self, bytes: Vec<u8>) -> bool {
         self.sender().send(Message::Feed(bytes)).is_ok()
+    }
+
+    pub(crate) fn feed_filtered(&self, attempt: u32, bytes: Vec<u8>) -> bool {
+        self.sender()
+            .send(Message::Filtered(attempt, bytes))
+            .is_ok()
+    }
+
+    pub(crate) fn finish_filtered(&self, attempt: u32) {
+        let _ = self.sender().send(Message::FinishFiltered(attempt));
     }
 
     /// A banner line onto the screen and the fan-out.
@@ -300,8 +321,29 @@ fn own(
         Terminal::new(cols, rows).expect("the engine's terminal is born at the layered geometry");
     seat_capacity(&mut terminal, capacity);
     let mut reader = Reader::new();
+    let mut filter = preserve::Filter::default();
     while let Ok(message) = rx.recv() {
+        // Other writers break a child sequence. Read-only requests leave
+        // a possible prefix pending, outside both snapshot and live tape.
+        let boundary = match &message {
+            Message::Filtered(id, _) => filter.attempt != Some(*id),
+            Message::FinishFiltered(id) => filter.attempt == Some(*id),
+            Message::Resize { rows, cols, .. } => size(&terminal) != (*rows, *cols),
+            Message::Feed(_)
+            | Message::Banner(_)
+            | Message::HookOutput(_)
+            | Message::Restore(_) => true,
+            _ => false,
+        };
+        if boundary && filter.attempt.is_some() {
+            filter.finish(&mut terminal, &output_tx);
+        }
         match message {
+            Message::Filtered(id, bytes) => {
+                filter.attempt = Some(id);
+                filter.feed(&mut terminal, &bytes, &output_tx);
+            }
+            Message::FinishFiltered(_) => {}
             Message::Feed(bytes) => {
                 parse_and_fan_out(&mut terminal, OutputChunk::from(bytes), &output_tx);
             }

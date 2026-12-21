@@ -1089,7 +1089,8 @@ the record's truth is what is CHOSEN),
 continuous watches turn over
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
-sync-only family (`stop_timeout`, `screen.clear_on_start`, `snapshot_file`, the latch check,
+sync-only family (`stop_timeout`, `screen.clear_on_start`, `screen.preserve_scrollback`,
+`snapshot_file`, the latch check,
 the hooks, `default_*_preset`) swaps silently — the selection, the
 BIRTH INSTRUCTION, is never touched. The response and a
 `config_applied` event carry the same `{released, restarted, added}`
@@ -1293,6 +1294,17 @@ scrollback through the last nonempty row. The spawn banner starts at
 the top left. Scroll up after a restart to see the previous output and
 older history, subject to `server.scrollback_capacity`.
 An attempt that fails before the banner leaves the display intact.
+
+To keep output when the **child** clears its own screen, set
+`screen.preserve_scrollback: true`. This works independently of
+`clear_on_start`. Both default to `false` and inherit separately from
+the process unless a preset supplies an explicit `true` or `false`.
+Applying either setting takes effect on the next attempt.
+
+On the primary screen, a full clear moves visible output into history
+within `server.scrollback_capacity`, and a request to erase saved lines
+is ignored. The child still controls cursor placement. Partial and
+selective erases and alternate-screen output pass through unchanged.
 
 The continuous watch is the
 one mid-attempt voice: each landed degradation speaks `degraded` and each

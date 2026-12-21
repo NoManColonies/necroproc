@@ -69,6 +69,7 @@ fn instruction() -> ProcessInstruction {
         stop_timeout: Duration::from_secs(5),
         conflict_with: Vec::new(),
         clear_on_start: false,
+        preserve_scrollback: false,
         snapshot_file: None,
         pre_spawn: Vec::new(),
         postmortem: Vec::new(),

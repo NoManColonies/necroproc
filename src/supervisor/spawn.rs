@@ -419,7 +419,12 @@ fn raise_inner(
             .expect("the stdin feed thread spawns");
     }
 
-    let mut pump = super::pump::start(name, reader, Arc::clone(meta));
+    let mut pump = super::pump::start(
+        name,
+        reader,
+        Arc::clone(meta),
+        instruction.preserve_scrollback.then_some(attempt),
+    );
     pump.interrupt = Some(interrupt);
 
     Ok(Raised {
