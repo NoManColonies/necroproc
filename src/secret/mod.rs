@@ -2,6 +2,9 @@
 //! anew; only a missing credential opens the legacy path.
 
 mod migration;
+mod transfer;
+pub(crate) use transfer::Import;
+pub(crate) use transfer::export;
 #[cfg(test)]
 mod tests;
 mod vault;
@@ -185,15 +188,20 @@ pub(crate) fn snapshot(refs: &[SecretRef]) -> Result<Values, (&str, SecretError)
 }
 
 fn select<'a>(store: &impl Store, refs: &'a [SecretRef]) -> Result<Values, (&'a str, SecretError)> {
+    select_names(store, refs.iter().map(|reference| reference.name.as_str()))
+}
+
+fn select_names<'a>(
+    store: &impl Store,
+    names: impl Iterator<Item = &'a str>,
+) -> Result<Values, (&'a str, SecretError)> {
     let mut selected = Values::new();
-    let Some(first) = refs.first() else {
+    let mut names = names.peekable();
+    let Some(&first) = names.peek() else {
         return Ok(selected);
     };
-    let mut vault = store
-        .vault()
-        .map_err(|error| (first.name.as_str(), error))?;
-    for reference in refs {
-        let name = reference.name.as_str();
+    let mut vault = store.vault().map_err(|error| (first, error))?;
+    for name in names {
         if !selected.contains_key(name) {
             let value = match &mut vault {
                 Some(v) => v.secrets.remove(name).ok_or_else(|| missing(name)),
@@ -230,6 +238,12 @@ fn merge(
     value: Value,
     expected: Option<Value>,
 ) -> Result<(), SecretError> {
+    let updates = Values::from([(name.to_owned(), value)]);
+    let previous = expected.into_iter().map(|v| (name.to_owned(), v)).collect();
+    merge_all(store, updates, &previous)
+}
+
+fn merge_all(store: &impl Store, updates: Values, previous: &Values) -> Result<(), SecretError> {
     let mut vault = match store.vault()? {
         Some(vault) => vault,
         None if store.names()?.is_empty() => Vault::new(Values::new()),
@@ -239,12 +253,15 @@ fn merge(
             ));
         }
     };
-    if vault.secrets.get(name) != expected.as_ref() {
+    if updates
+        .keys()
+        .any(|name| vault.secrets.get(name) != previous.get(name))
+    {
         return Err(failure(
             "secret changed during creation; retry to confirm the current value",
         ));
     }
-    vault.secrets.insert(name.to_owned(), value);
+    vault.secrets.extend(updates);
     store.write(&vault.encode()?)
 }
 

@@ -288,6 +288,35 @@ util · entity → error → config + schema + wire → supervisor → server �
   offers migration before asking for a value or overwrite confirmation.
   Declining stops creation. Piped input requires explicit migration
   first, even with `--force`. Fresh installations create a vault directly.
+
+  **Transferring secrets.** `necroproc secret export API_KEY TOKEN`
+  writes one **plaintext** UTF-8 document to stdout. Protect any saved
+  copy. One name uses the same format as several:
+
+  ```json
+  {"version":1,"secrets":{"API_KEY":"example","TOKEN":"sample"}}
+  ```
+
+  On macOS each export asks for Touch ID or the system password once,
+  before reading values. Keychain can ask separately. Export reads
+  legacy entries without migrating them. A missing name or denied
+  request produces no JSON.
+
+  Pipe JSON to `necroproc secret import` or use `necroproc secret import
+  --file secrets.json` to keep the terminal available for prompts.
+  Values retain all newlines. Input is limited to 512 KiB; the encoded
+  merged vault must fit in 64 KiB. Names must be nonempty and unique
+  and contain no control characters.
+
+  Stop older writers first. After validating the document, import
+  automatically migrates a legacy-only store and removes verified
+  originals, even with piped input. This migration stands if an
+  overwrite is declined. An existing vault takes precedence.
+  Confirm each replacement or pass `--force` (required for piped
+  overwrites). macOS still requires owner approval. The CLI rechecks
+  every imported name before one write, preserving unrelated entries.
+  `--restart` restarts active readers of replaced names once per
+  process. Without it, a terminal offers the restart and a pipe skips it.
 - `tui/` — the ratatui scrying glass, one responsibility per file: `mod.rs` is
   the thin face (the tour, the `run`/`run_tree`/`run_tabular` entries — the two-stage
   boot: the

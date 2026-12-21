@@ -140,7 +140,7 @@ enum Command {
         #[command(subcommand)]
         command: ConfigCommand,
     },
-    /// Create, delete, list or migrate secrets in the OS keychain vault.
+    /// Create, delete, list, migrate, export or import secrets in the OS keychain vault.
     /// Storage is daemon-less; values never ride the wire
     Secret {
         #[command(subcommand)]
@@ -214,6 +214,26 @@ enum ConfigCommand {
 /// The vault stays local; only a restart offer needs the daemon.
 #[derive(Debug, Subcommand)]
 enum SecretCommand {
+    /// Write selected secrets as plaintext version 1 vault JSON to stdout.
+    /// macOS requires device owner authentication before reading the store
+    Export {
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+    },
+    /// Merge version 1 vault JSON from stdin or --file. Stop older writers
+    /// first: import automatically migrates legacy secrets and immediately
+    /// removes verified originals. macOS requires approval for overwrites
+    Import {
+        /// Read JSON from this file, leaving terminal input for confirmations
+        #[arg(long)]
+        file: Option<std::path::PathBuf>,
+        /// Replace existing secrets without confirmation (required with piped input)
+        #[arg(long)]
+        force: bool,
+        /// Restart living readers of replaced secrets
+        #[arg(long)]
+        restart: bool,
+    },
     /// Stop older writers first. Copy legacy entries to one vault,
     /// verify it and immediately remove matching originals. Older
     /// binaries lose access. Repeat to retry cleanup only
@@ -334,6 +354,15 @@ fn main() -> ExitCode {
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
         },
         Some(Command::Secret { command }) => match command {
+            SecretCommand::Export { names } => client_verb(cli::secret::export(names)),
+            SecretCommand::Import {
+                file,
+                force,
+                restart,
+            } => {
+                let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
+                client_verb(cli::secret::import(file, force, restart, config, glyphs))
+            }
             SecretCommand::Migrate => client_verb(cli::secret::migrate()),
             // The create verb is the one theme exception: the
             // update's batch restart rides the walks' progress face

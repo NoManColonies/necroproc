@@ -174,6 +174,28 @@ async fn changed_selection_discards_approval_and_a_new_command_asks_again() {
 }
 
 #[tokio::test]
+async fn import_approval_binds_the_union_of_readers() {
+    let config = CONFIG.replacen("name: token", "name: other", 1);
+    let f = Fixture::configured(&config, |_, _| true).await;
+    let route = "/secrets/other/approve";
+    f.request(
+        route,
+        r#"{"names":["other","token"],"targets":["api"]}"#,
+        "409",
+    )
+    .await;
+    let ticket = f
+        .request(
+            route,
+            r#"{"names":["other","token"],"targets":["api","web"]}"#,
+            "200",
+        )
+        .await;
+    f.handles[1].state.send_replace(State::Banished);
+    f.request("/secrets/other/restart", &ticket, "409").await;
+}
+
+#[tokio::test]
 async fn secret_approval_requires_exact_readers_and_expires_on_change() {
     let f = Fixture::serve(|_, _| true).await;
     f.request("/secrets/token/approve", r#"["web"]"#, "409")

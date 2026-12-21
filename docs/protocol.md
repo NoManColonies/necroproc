@@ -34,7 +34,10 @@ claim an internal origin. A watched configuration edit follows the
 same apply rule. Silent plans are revalidated too.
 
 For a secret overwrite with restarts, `POST /secrets/{name}/approve`
-takes the sorted, deduplicated list of active readers. The daemon checks
+takes the sorted, deduplicated list of active readers. For multiple
+replacements the body is `{"names":["a","b"],"targets":["api","web"]}`.
+Both lists are sorted and unique. The first name anchors both routes;
+the targets are the union of the names' active readers. The daemon checks
 the list against its own references and asks for approval before the CLI
 writes to Keychain. The response is an opaque, short-lived byte array.
 The CLI sends that array as the body of `POST /secrets/{name}/restart`

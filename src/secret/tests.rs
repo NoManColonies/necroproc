@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use super::*;
 
 #[derive(Default)]
-struct Fake {
+pub(super) struct Fake {
     raw: RefCell<Option<Value>>,
     legacy: RefCell<Values>,
     reads: Cell<usize>,
@@ -15,7 +15,7 @@ struct Fake {
     interrupt: Cell<bool>,
 }
 
-fn value(s: &str) -> Value {
+pub(super) fn value(s: &str) -> Value {
     Zeroizing::new(s.to_owned())
 }
 
@@ -126,6 +126,22 @@ fn consent_is_for_the_observed_value_only() {
     let current = store.vault().unwrap().unwrap();
     assert!(current.secrets["a"].as_str() == "second");
     assert!(current.secrets.contains_key("b"));
+}
+
+#[test]
+fn failed_cutover_verification_stops_import_before_consent() {
+    let store = Fake {
+        broken_write: true,
+        ..Fake::default()
+    };
+    store
+        .legacy
+        .borrow_mut()
+        .insert("old".into(), value("private"));
+    let result = Import::inspect(&store, Values::from([("new".into(), value("private"))]));
+    assert!(result.is_err());
+    assert_eq!(store.names().unwrap(), ["old"]);
+    assert!(store.vault().unwrap().unwrap().secrets.is_empty());
 }
 
 #[test]

@@ -39,36 +39,55 @@ use crate::wire::SecretReferencesResponse;
 // The CLI alone holds the new value. Between approval and the write's
 // acknowledgement the daemon retains only the exact, single-use plan.
 pub(super) struct Rotation {
-    name: String,
+    names: Vec<String>,
     targets: Vec<ProcessName>,
     plan: Plan,
     expires: Instant,
 }
 
-fn readers(api: &ApiState, name: &str) -> Vec<ProcessName> {
-    let rows = references_of(name, &api.config.current(), &api.grimoire);
+fn readers(api: &ApiState, names: &[String]) -> Vec<ProcessName> {
+    let rows = references_for(names, &api.config.current(), &api.grimoire);
     rows.live_names()
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+pub(super) enum Approval {
+    Single(Vec<ProcessName>),
+    Batch {
+        names: Vec<String>,
+        targets: Vec<ProcessName>,
+    },
 }
 
 pub(super) async fn approve(
     State(api): State<ApiState>,
     Path(name): Path<String>,
-    Json(targets): Json<Vec<ProcessName>>,
+    Json(request): Json<Approval>,
 ) -> Result<Json<[u8; 32]>, Failure> {
+    let (names, targets) = match request {
+        Approval::Single(targets) => (vec![name], targets),
+        Approval::Batch { names, targets } => {
+            if names.first() != Some(&name) || names.windows(2).any(|pair| pair[0] >= pair[1]) {
+                return Err(stale());
+            }
+            (names, targets)
+        }
+    };
     let current = api.config.current();
-    if targets.is_empty() || targets != readers(&api, &name) {
+    if targets.is_empty() || targets != readers(&api, &names) {
         return Err(stale());
     }
     let plan = api
         .approve(
             current,
-            &format!("Replace secret {name} and restart"),
+            &format!("Replace secret {} and restart", names.join(", ")),
             &targets,
             super::approval::Scope::Overwrite,
         )
         .await?;
     let _guard = api.commit(&plan)?;
-    if targets != readers(&api, &name) {
+    if targets != readers(&api, &names) {
         return Err(stale());
     }
     let mut ticket = [0; 32];
@@ -79,7 +98,7 @@ pub(super) async fn approve(
     api.approval.rotations.lock().insert(
         ticket,
         Rotation {
-            name,
+            names,
             targets,
             plan,
             expires: Instant::now() + ttl,
@@ -107,9 +126,9 @@ pub(super) async fn restart(
         .remove(&ticket)
         .ok_or_else(stale)?;
     let guard = api.commit(&rotation.plan)?;
-    if rotation.name != name
+    if rotation.names.first() != Some(&name)
         || Instant::now() >= rotation.expires
-        || rotation.targets != readers(&api, &name)
+        || rotation.targets != readers(&api, &rotation.names)
     {
         return Err(stale());
     }
@@ -162,6 +181,14 @@ pub(crate) fn references_of(
     config: &ResolvedConfig,
     grimoire: &Grimoire,
 ) -> SecretReferencesResponse {
+    references_for(&[name.to_owned()], config, grimoire)
+}
+
+fn references_for(
+    names: &[String],
+    config: &ResolvedConfig,
+    grimoire: &Grimoire,
+) -> SecretReferencesResponse {
     let metadata = grimoire.metadata.read();
     let mut rows: Vec<SecretReference> = Vec::new();
     for (process, node) in &config.processes {
@@ -181,7 +208,7 @@ pub(crate) fn references_of(
             if instruction
                 .secrets
                 .iter()
-                .any(|reference| reference.name == name)
+                .any(|reference| names.binary_search(&reference.name).is_ok())
             {
                 rows.push(SecretReference {
                     process: process.clone(),

@@ -1,4 +1,4 @@
-//! The `secret` verbs: create, delete, list and migrate.
+//! The `secret` verbs. Transfer uses versioned JSON; create reads one value.
 //! The store installs at the verb's head
 //! and the value never touches the wire. The value's two doors: stdin
 //! a terminal types it once (dialoguer's `Password`, the empty
@@ -47,6 +47,70 @@ use crate::wire::SecretReferencesResponse;
 use crate::wire::WalkReceipt;
 
 const CUTOVER: &str = "Stop older writers first. Migration immediately removes verified originals; older binaries will lose access. Each legacy entry may prompt.";
+
+pub async fn export(names: Vec<String>) -> Result<(), Error> {
+    for name in &names {
+        check_name(name)?;
+    }
+    crate::owner::authenticate("Export secrets as plaintext".into())
+        .await
+        .map_err(|message| VerdictSnafu { message }.build())?;
+    secret::install_store()?;
+    let bytes = secret::export(names)?;
+    emit(&mut std::io::stdout().lock(), &bytes)
+}
+
+pub async fn import(
+    file: Option<std::path::PathBuf>,
+    force: bool,
+    restart: bool,
+    config: Option<&Path>,
+    glyphs: &'static Glyphs,
+) -> Result<(), Error> {
+    // A pipe is payload only. Never let trailing bytes answer a prompt.
+    let input: Box<dyn Read> = match file {
+        Some(path) => Box::new(std::fs::File::open(path).context(IoSnafu)?),
+        None if stdin().is_terminal() => {
+            return Err(VerdictSnafu {
+                message: "pipe vault JSON or use --file".to_owned(),
+            }
+            .build());
+        }
+        None => Box::new(stdin().lock()),
+    };
+    // Allow whitespace and expanded Unicode escapes without reallocating.
+    const MAX_INPUT: usize = 512 * 1024;
+    let mut raw = Zeroizing::new(String::with_capacity(MAX_INPUT + 1));
+    input
+        .take((MAX_INPUT + 1) as u64)
+        .read_to_string(&mut raw)
+        .context(IoSnafu)?;
+    if raw.len() > MAX_INPUT {
+        return Err(VerdictSnafu {
+            message: "secret import input exceeds 512 KiB".to_owned(),
+        }
+        .build());
+    }
+    let plan = secret::Import::prepare(raw)?;
+    let conflicts = plan.conflicts();
+    for name in &conflicts {
+        if !confirm_replace(name, force)? {
+            return emit(
+                &mut anstream::stdout(),
+                b"import declined; no secrets imported\n",
+            );
+        }
+    }
+    store_and_restart(
+        &conflicts,
+        restart,
+        config,
+        glyphs,
+        "secrets imported\n".into(),
+        || Ok(plan.commit()?),
+    )
+    .await
+}
 
 fn run_migration() -> Result<(), Error> {
     let removed = secret::migrate()?;
@@ -115,7 +179,35 @@ pub async fn create(
         }
     };
     let existed = previous.is_some();
-    if existed && !force {
+    if existed && !confirm_replace(&name, force)? {
+        return emit(
+            &mut anstream::stdout(),
+            format!("secret {name} left unchanged\n").as_bytes(),
+        );
+    }
+    let value = if stdin().is_terminal() {
+        prompt_value(&name)?
+    } else {
+        piped_value()?
+    };
+    let conflicts = if existed {
+        std::slice::from_ref(&name)
+    } else {
+        &[]
+    };
+    store_and_restart(
+        conflicts,
+        restart,
+        config,
+        glyphs,
+        format!("secret {name} created\n"),
+        || Ok(secret::set(&name, value, previous)?),
+    )
+    .await
+}
+
+fn confirm_replace(name: &str, force: bool) -> Result<bool, Error> {
+    if !force {
         if stdin().is_terminal() {
             let overwrite = Confirm::new()
                 .with_prompt(format!(
@@ -129,13 +221,7 @@ pub async fn create(
                     }
                     .build()
                 })?;
-            if !overwrite {
-                let mut out = anstream::stdout();
-                return emit(
-                    &mut out,
-                    format!("secret {name} left unchanged\n").as_bytes(),
-                );
-            }
+            return Ok(overwrite);
         } else {
             return Err(VerdictSnafu {
                 message: format!(
@@ -145,29 +231,44 @@ pub async fn create(
             .build());
         }
     }
-    let value = if stdin().is_terminal() {
-        prompt_value(&name)?
-    } else {
-        piped_value()?
-    };
+    Ok(true)
+}
+
+async fn store_and_restart(
+    names: &[String],
+    restart: bool,
+    config: Option<&Path>,
+    glyphs: &'static Glyphs,
+    status: String,
+    write: impl FnOnce() -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut approved = None;
-    if cfg!(target_os = "macos") && existed {
-        if let Some((client, walkers)) = offer_batch_restart(&name, restart, config).await? {
-            let ticket: [u8; 32] = client
-                .post_json(&format!("/secrets/{name}/approve"), &walkers)
-                .await?;
-            approved = Some((client, ticket));
+    if cfg!(target_os = "macos") && !names.is_empty() {
+        if let Some((client, walkers)) = offer_batch_restart(names, restart, config).await? {
+            let base = secret_route(&names[0]);
+            let route = format!("{base}/approve");
+            let ticket: [u8; 32] = if names.len() == 1 {
+                client.post_json(&route, &walkers).await?
+            } else {
+                client
+                    .post_json(
+                        &route,
+                        &serde_json::json!({"names":names,"targets":walkers}),
+                    )
+                    .await?
+            };
+            approved = Some((client, ticket, base));
         } else {
-            crate::owner::authenticate(format!("Replace secret {name}"))
+            crate::owner::authenticate(format!("Replace secret {}", names.join(", ")))
                 .await
                 .map_err(|message| VerdictSnafu { message }.build())?;
         }
     }
-    secret::set(&name, value, previous)?;
+    write()?;
     let mut out = anstream::stdout();
-    emit(&mut out, format!("secret {name} created\n").as_bytes())?;
-    if let Some((client, ticket)) = approved {
-        let route = format!("/secrets/{name}/restart");
+    emit(&mut out, status.as_bytes())?;
+    if let Some((client, ticket, base)) = approved {
+        let route = format!("{base}/restart");
         let mut stream = client.post_sse(&route, &ticket).await?;
         let receipt = pump_progress(
             &mut stream,
@@ -188,13 +289,26 @@ pub async fn create(
                 format!("restarted {}\n", process.as_str()).as_bytes(),
             )?;
         }
-    } else if existed
+    } else if !names.is_empty()
         && !cfg!(target_os = "macos")
-        && let Some((client, walkers)) = offer_batch_restart(&name, restart, config).await?
+        && let Some((client, walkers)) = offer_batch_restart(names, restart, config).await?
     {
         restart_readers(client, walkers, glyphs).await?;
     }
     Ok(())
+}
+
+fn secret_route(name: &str) -> String {
+    let mut path = String::from("/secrets/");
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
+            path.push(char::from(byte));
+        } else {
+            use std::fmt::Write;
+            write!(path, "%{byte:02X}").unwrap();
+        }
+    }
+    path
 }
 
 /// THE ROTATED VALUE WALKS ITS READERS. The probe first (ONE health
@@ -221,7 +335,7 @@ pub async fn create(
 /// `--restart` assumes yes. The value never rides the wire — only
 /// the name does.
 async fn offer_batch_restart(
-    name: &str,
+    names: &[String],
     restart: bool,
     config: Option<&Path>,
 ) -> Result<Option<(crate::rpc::Client, Vec<ProcessName>)>, Error> {
@@ -229,22 +343,29 @@ async fn offer_batch_restart(
         no_daemon("no restarts were asked")?;
         return Ok(None);
     };
-    let route = format!("/secrets/{name}/references");
-    let reply: SecretReferencesResponse = match client.get_json(&route).await {
-        Ok(reply) => reply,
-        Err(ClientError::Api { status: 404, .. }) => {
-            let mut out = anstream::stdout();
-            emit(
-                &mut out,
-                Styles::STYLED
-                    .note_line("the daemon predates the references route — no restarts were asked")
-                    .as_bytes(),
-            )?;
-            return Ok(None);
-        }
-        Err(error) => return Err(error.into()),
-    };
-    let riders = rider_rows(&reply.references);
+    let mut riders = Vec::new();
+    for name in names {
+        let route = format!("{}/references", secret_route(name));
+        let reply: SecretReferencesResponse = match client.get_json(&route).await {
+            Ok(reply) => reply,
+            Err(ClientError::Api { status: 404, .. }) => {
+                let mut out = anstream::stdout();
+                emit(
+                    &mut out,
+                    Styles::STYLED
+                        .note_line(
+                            "the daemon predates the references route — no restarts were asked",
+                        )
+                        .as_bytes(),
+                )?;
+                return Ok(None);
+            }
+            Err(error) => return Err(error.into()),
+        };
+        riders.extend(rider_rows(&reply.references));
+    }
+    riders.sort_by(|a, b| (&a.preset, &a.process).cmp(&(&b.preset, &b.process)));
+    riders.dedup_by(|a, b| a.process == b.process && a.preset == b.preset);
     if riders.is_empty() {
         return Ok(None);
     }

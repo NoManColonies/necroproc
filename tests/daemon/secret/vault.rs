@@ -44,6 +44,105 @@ pub(crate) fn fixture_on(address: &str, action: &str) {
 }
 
 #[test]
+fn declining_a_late_file_conflict_keeps_all_original_values() {
+    let ring = keyring::raise("vault-file");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let original = r#"{"version":1,"secrets":{"b":"old","c":"old"}}"#;
+    assert!(
+        run_secret(&env, &["secret", "import"], Some(original))
+            .status
+            .success()
+    );
+    let dir = temp_e2e_dir("vault-file-");
+    let file = dir.join("input.json");
+    std::fs::write(
+        &file,
+        r#"{"version":1,"secrets":{"a":"new","b":"private","c":"private"}}"#,
+    )
+    .unwrap();
+    let mut pty = spawn_cli_pty_env(
+        &dir,
+        &["secret", "import", "--file", file.to_str().unwrap()],
+        24,
+        160,
+        &env,
+    );
+    let mut input = pty.master.take_writer().unwrap();
+    wait_pty_raw(&pty.captured, &["named b already exists"]);
+    input.write_all(b"y").unwrap();
+    wait_pty_raw(&pty.captured, &["named c already exists"]);
+    input.write_all(b"n").unwrap();
+    wait_pty_raw(&pty.captured, &["no secrets imported"]);
+    assert!(pty.child.wait().unwrap().success());
+    pty.reader_thread.join().unwrap();
+    assert_eq!(
+        stdout_of(&run_secret(&env, &["secret", "list"], None)),
+        "b\nc\n"
+    );
+    let result = run_secret(&env, &["secret", "export", "b", "c"], None);
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()
+            == serde_json::from_str::<serde_json::Value>(original).unwrap()
+    );
+}
+
+#[test]
+fn transfer_is_selective_and_import_checks_every_conflict_after_migration() {
+    let ring = keyring::raise("vault-transfer");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let run = |args: &[&str], input: Option<&str>| run_secret(&env, args, input);
+    fixture_on(&ring.address, "seed");
+    let old = run(&["secret", "export", "legacy"], None);
+    assert_eq!(
+        stdout_of(&old),
+        r#"{"version":1,"secrets":{"legacy":"old"}}"#
+    );
+    let payload = r#"{"version":1,"secrets":{"a":"雪\nsecond\n\n","legacy":"private"}}"#;
+    for bad in [
+        format!("{payload}y"),
+        r#"{"version":1,"secrets":{"a":"private","a":"b"}}"#.into(),
+        r#"{"version":1,"secrets":{"a":42}}"#.into(),
+    ] {
+        let result = run(&["secret", "import", "--force"], Some(&bad));
+        assert!(!result.status.success() && !stderr_of(&result).contains("private"));
+        fixture_on(&ring.address, "present");
+    }
+    let refused = run(&["secret", "import"], Some(payload));
+    assert!(!refused.status.success() && stderr_of(&refused).contains("--force"));
+    fixture_on(&ring.address, "gone");
+    assert_eq!(stdout_of(&run(&["secret", "list"], None)), "legacy\n");
+    assert_eq!(
+        run(&["secret", "export", "legacy"], None).stdout,
+        old.stdout
+    );
+    let written = run(&["secret", "import", "--force"], Some(payload));
+    assert!(written.status.success(), "{}", stderr_of(&written));
+    assert!(!stdout_of(&written).contains("private") && !stderr_of(&written).contains("private"));
+    fixture_on(&ring.address, "seed");
+    let selected = run(&["secret", "export", "a"], None);
+    assert_eq!(
+        stdout_of(&selected),
+        r#"{"version":1,"secrets":{"a":"雪\nsecond\n\n"}}"#
+    );
+    let missing = run(&["secret", "export", "legacy", "missing"], None);
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+    let both = run(&["secret", "export", "a", "legacy"], None);
+    let fresh = keyring::raise("vault-fresh");
+    let other = [("DBUS_SESSION_BUS_ADDRESS", fresh.address.as_str())];
+    assert!(
+        run_secret(&other, &["secret", "import"], Some(&stdout_of(&both)))
+            .status
+            .success()
+    );
+    let again = run_secret(&other, &["secret", "export", "legacy", "a"], None);
+    assert!(
+        serde_json::from_slice::<serde_json::Value>(&again.stdout).unwrap()
+            == serde_json::from_str::<serde_json::Value>(payload).unwrap()
+    );
+    fixture_on(&ring.address, "present");
+}
+
+#[test]
 fn cutover_cleans_matches_and_never_revives_deletions() {
     let ring = keyring::raise("vault-migrate");
     let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
@@ -121,6 +220,13 @@ fn concurrent_writers_merge_and_the_encoded_limit_round_trips() {
     let create = |name, value| run_secret(&env, &["secret", "create", name], Some(value));
     let output = create("a", &full);
     assert!(output.status.success(), "{}", stderr_of(&output));
+    fixture_on(&ring.address, "full");
+    let overflow = run_secret(
+        &env,
+        &["secret", "import"],
+        Some(r#"{"version":1,"secrets":{"b":"overflow"}}"#),
+    );
+    assert!(!overflow.status.success() && stderr_of(&overflow).contains("64 KiB"));
     fixture_on(&ring.address, "full");
     assert!(!create("b", "overflow").status.success());
     fixture_on(&ring.address, "full");
