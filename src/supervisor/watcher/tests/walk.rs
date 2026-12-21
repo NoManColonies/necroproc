@@ -1,5 +1,45 @@
 use super::*;
 
+#[tokio::test]
+async fn gate_uses_the_applied_policy_without_raising_the_dependency() {
+    use super::super::walk::GateRefusal;
+    use super::super::walk::GateVerdict;
+    use super::super::walk::walk_gate;
+
+    let parent = metadata();
+    let registry = grimoire(parent.clone());
+    let dep = metadata();
+    let name = ProcessName::new("worker");
+    registry.metadata.write().insert(name.clone(), dep.clone());
+    parent.state.send_replace(State::Summoning);
+    dep.state.send_replace(State::DepsFailed);
+    dep.announce_selection(&dep.default_dep());
+    for deferred in [true, false] {
+        let mut next = dep.default_dep();
+        next.deferred = deferred;
+        let preset = next.preset.clone();
+        dep.sync_config(
+            &[(preset.clone(), next)].into(),
+            &preset,
+            &preset,
+            true,
+            vec![],
+        );
+        let verdict = walk_gate(
+            &registry,
+            &ProcessName::new(NAME),
+            &parent,
+            std::slice::from_ref(&name),
+            InFlight::Raise,
+        )
+        .await;
+        assert!(matches!(
+            (deferred, verdict),
+            (true, GateVerdict::Opened) | (false, GateVerdict::Refused(GateRefusal::Terminal))
+        ));
+    }
+}
+
 /// THE GHOST-NOTIFY LAW, the retry's own half: `abort_retry` on a
 /// non-command state bumps nothing (a refusal's notify IS a
 /// transition to every receiver — see the grimoire claims' test),

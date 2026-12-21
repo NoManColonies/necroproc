@@ -284,7 +284,7 @@ impl Grimoire {
     ///   continuous-check
     ///   change TURNS THE WATCH OVER (the continuous turnover); the
     ///   sync-only family
-    ///   (`stop_timeout`, `snapshot_file`, the latch check,
+    ///   (`deferred`, `stop_timeout`, `snapshot_file`, the latch check,
     ///   lifecycle hooks, `default_*_preset`) swaps
     ///   silently (config sync); `depends_on` arcs move under the
     ///   sole-holder latch (a solely-held dropped dep dies; a co-held
@@ -293,8 +293,8 @@ impl Grimoire {
     /// The TEMPO governs every kill these rules cause: the retiring
     /// attempt dies under the grace it was BORN under (the kill ladder
     /// reads the birth capture), and only the START half reads the new
-    /// config. The birth law stands: a sync never touches a live
-    /// attempt's selection.
+    /// config. Only dependency policy moves on a live selection:
+    /// `deferred` at sync, `depends_on` at rewire.
     ///
     /// THE REPLY DOES NOT WAIT THE WALKS (the batch rite's law): the
     /// classification, the installs, and the releases are synchronous —
@@ -514,14 +514,7 @@ impl Grimoire {
         // THE ANNOUNCE rides the decision — the selection rewrites at
         // the flip, the fresh body visible immediately (the SSE fan
         // carries it; the drive's own announce no-ops on it).
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(&next_body) {
-                *slot = Some(next_body.clone());
-                true
-            } else {
-                false
-            }
-        });
+        meta.announce_selection(&next_body);
         if vanished {
             // THE RECORD moves with the selection — its truth is what
             // is CHOSEN, not what runs (the swap voices' ruling, apply
@@ -565,8 +558,12 @@ impl Grimoire {
         reason: RaiseReason,
     ) {
         let restored = meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() == Some(incoming) && incoming != retiring {
-                *slot = Some(retiring.clone());
+            let mut announced = incoming.clone();
+            meta.refresh_deferred(&mut announced);
+            if slot.as_ref() == Some(&announced) && incoming != retiring {
+                let mut restored = retiring.clone();
+                meta.refresh_deferred(&mut restored);
+                *slot = Some(restored);
                 true
             } else {
                 false

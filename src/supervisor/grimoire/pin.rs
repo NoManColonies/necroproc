@@ -273,16 +273,7 @@ impl Grimoire {
                 continue;
             }
             let instruction = &plan.instructions[node];
-            let changed = self.metadata.read()[node]
-                .selection
-                .send_if_modified(|slot| {
-                    if slot.as_ref() != Some(instruction) {
-                        *slot = Some(instruction.clone());
-                        true
-                    } else {
-                        false
-                    }
-                });
+            let changed = self.metadata.read()[node].announce_selection(instruction);
             if changed {
                 touched.push(node.clone());
             }

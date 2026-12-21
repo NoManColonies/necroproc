@@ -333,6 +333,62 @@ async fn screen_reports_the_layered_geometry() {
 }
 
 #[tokio::test]
+async fn processes_reports_synced_deferred_for_the_selected_preset() {
+    let (grimoire, api) = shared();
+    let web = Arc::new(ProcessMetadata::new(
+        &ProcessName::new("web"),
+        HashMap::new(),
+        PresetName::new("fg"),
+        PresetName::new("fg"),
+        false,
+        NonZeroU16::new(24).unwrap(),
+        NonZeroU16::new(80).unwrap(),
+        crate::config::DEFAULT_SCROLLBACK_CAPACITY,
+    ));
+    grimoire
+        .metadata
+        .write()
+        .insert(ProcessName::new("web"), web.clone());
+    let mut implicit = api.default_pin();
+    let mut selected = instruction("web", "bg");
+    selected.implicit_default = false;
+    let fallback = instruction("web", "fg");
+    api.announce_selection(&implicit);
+    web.announce_selection(&selected);
+    let path = spawn_server(grimoire).await;
+    for deferred in [true, false] {
+        implicit.deferred = deferred;
+        selected.deferred = deferred;
+        api.sync_config(
+            &[(implicit.preset.clone(), implicit.clone())].into(),
+            &implicit.preset,
+            &implicit.preset,
+            true,
+            vec![],
+        );
+        web.sync_config(
+            &[
+                (selected.preset.clone(), selected.clone()),
+                (fallback.preset.clone(), fallback.clone()),
+            ]
+            .into(),
+            &fallback.preset,
+            &fallback.preset,
+            false,
+            vec![],
+        );
+        let (_, body) = get(&path, "/processes").await;
+        let snapshot: ProcessesSnapshot = serde_json::from_str(&body).unwrap();
+        let rows = snapshot.processes;
+        assert!(rows[0].presets.is_empty());
+        assert_eq!(rows[0].deferred, deferred);
+        assert_eq!(rows[1].deferred, deferred);
+        assert_eq!(rows[1].presets[0].deferred, deferred);
+        assert!(!rows[1].presets[1].deferred);
+    }
+}
+
+#[tokio::test]
 async fn processes_reports_every_configured_process() {
     let (grimoire, _meta) = shared();
     let path = spawn_server(grimoire).await;

@@ -72,7 +72,7 @@ impl Grimoire {
                 // command — the watchdog does the rest. A lost claim
                 // (a rival's flip won) retracts OUR token only.
                 let token = self.request_raise(name);
-                meta.selection.send_replace(Some(instruction.clone()));
+                meta.announce_selection(&instruction);
                 if let Err(err) = claim_spawn(&meta, name) {
                     self.retract_raise(name, &token);
                     return Err(err);
@@ -85,7 +85,7 @@ impl Grimoire {
                 // stands (the drive reads it). The seat must EXIST for
                 // the mark to ever be consumed — a birth-claimed node in
                 // a hand-built grimoire has none until this call.
-                meta.selection.send_replace(Some(instruction.clone()));
+                meta.announce_selection(&instruction);
                 self.ensure_watchdog(name, Arc::clone(&meta));
             }
             state => {
@@ -460,7 +460,7 @@ impl Grimoire {
         // the mark it raises under. Clients see what this node WILL run
         // while it is gated; the banner and the death edge speak the
         // right preset.
-        meta.selection.send_replace(Some(instruction.clone()));
+        meta.announce_selection(instruction);
         // THE BIRTH TOKEN, seated strictly before the flip — the waking
         // drive's license (a rite's claim seats none; the drive stands
         // down). Retracted on a lost race, OUR token only.

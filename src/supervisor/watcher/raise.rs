@@ -66,7 +66,7 @@ pub(super) async fn drive_raise(
             // by the selection populate (clients see what this node WILL
             // run before it runs).
             let derived = meta.default_pin();
-            meta.selection.send_replace(Some(derived.clone()));
+            meta.announce_selection(&derived);
             derived
         }
     };

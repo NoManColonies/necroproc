@@ -614,7 +614,9 @@ class gets its runtime action:
   turnover speaks `healthcheck turned over · <the new rule>`; a
   `depends_on` change moves the arcs under the sole-holder latch (a
   solely-held dropped dep dies; a co-held one survives; an added dep
-  is claimed or raised gated); everything else — `stop_timeout`,
+  is claimed or raised gated). A `deferred` change is CONFIG SYNC:
+  the selected preset's flag updates on `/processes` before the reply
+  and governs the next dependency gate and permit claim. Other edits — `stop_timeout`,
   `screen.clear_on_start`, `screen.preserve_scrollback`, `snapshot_file`,
   the latch check, `pre_spawn`, `postmortem`,
   `default_*_preset` — is CONFIG SYNC ONLY: the layers update, the

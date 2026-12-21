@@ -280,14 +280,7 @@ pub(super) async fn drive_retry(
     if !InFlight::Retry.holds(&meta.state.borrow()) {
         return;
     }
-    meta.selection.send_if_modified(|slot| {
-        if slot.as_ref() != Some(&fresh) {
-            *slot = Some(fresh.clone());
-            true
-        } else {
-            false
-        }
-    });
+    meta.announce_selection(&fresh);
     // THE HANDOFF DISCHARGE: from here the raise owns the mark
     // (`raise_attempt`'s guarded `RetryingDeps → Rising` on the
     // blocking thread) — the replay must never fight it. Only

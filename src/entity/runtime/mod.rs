@@ -257,20 +257,14 @@ pub struct ProcessMetadata {
     /// The chosen preset's instruction — `None` while unselected
     /// (`Idle`-but-selected is valid; `None` means unselected, not
     /// not-running). Retained through `Crashed` (the restart target).
-    /// THE BIRTH INSTRUCTION: resolved once at raise, never rewritten
-    /// under a live attempt's feet — a config-apply sync updates the
-    /// view below but skips this, so the death edge (kill grace,
-    /// postmortem walk) keeps speaking what the attempt was born
-    /// under until it retires. Every raise is a new birth.
+    /// The birth instruction, except for live dependency policy:
+    /// apply syncs `deferred` and rewires `depends_on`. Kill grace and
+    /// postmortem hooks stay with the attempt until it retires.
     pub selection: watch::Sender<Option<ProcessInstruction>>,
     /// The sync-only half of the catalog: the preset
     /// bodies and role defaults a raise re-derives from, behind one
     /// lock. A config apply swaps bodies IN PLACE here — same
-    /// metadata, same screens, same selections — while the selection
-    /// above stays the birth capture. Shape-stable by law: a sync
-    /// keeps every preset the view already holds (a preset the new
-    /// config dropped is carried as-is), updates only the bodies the
-    /// new config still declares, and never installs an added one.
+    /// metadata and screens, fresh preset vocabulary.
     pub config_view: RwLock<ConfigView>,
     /// Shared by all screens in this daemon, including idle ones.
     pub(crate) banner_zone: Arc<RwLock<jiff::tz::TimeZone>>,
@@ -525,6 +519,32 @@ impl ProcessMetadata {
         summaries
     }
 
+    /// Called under the selection write lock. A walk may have captured
+    /// its body before apply; whichever publishes last reads the live
+    /// policy. Removed presets await re-derivation by role.
+    pub(crate) fn refresh_deferred(&self, body: &mut ProcessInstruction) -> bool {
+        if let Some(current) = self.config_view.read().presets.get(&body.preset)
+            && body.deferred != current.deferred
+        {
+            body.deferred = current.deferred;
+            return true;
+        }
+        false
+    }
+
+    /// Publish a walk's selection without changing its own captured body.
+    pub(crate) fn announce_selection(&self, body: &ProcessInstruction) -> bool {
+        self.selection.send_if_modified(|slot| {
+            let mut next = body.clone();
+            self.refresh_deferred(&mut next);
+            if slot.as_ref() == Some(&next) {
+                return false;
+            }
+            *slot = Some(next);
+            true
+        })
+    }
+
     /// Whether this process is currently configured as a deferred
     /// dependency: reads the active selection's `deferred` flag, falling
     /// back to `default_dep().deferred` while unselected (`false` on a
@@ -618,8 +638,7 @@ impl ProcessMetadata {
     /// (a dangling one falls back at raise). The diff owns
     /// removals (RELEASED) and additions (INSTALLED) at the PROCESS
     /// level; within a kept process, the view is simply the new config's
-    /// vocabulary. The selection is untouched — the birth law: a live
-    /// attempt keeps its birth instruction until it retires.
+    /// vocabulary. Sync the selected preset's gate policy before replying.
     pub fn sync_config(
         &self,
         fresh_presets: &BTreeMap<PresetName, ProcessInstruction>,
@@ -638,6 +657,11 @@ impl ProcessMetadata {
         view.implicit_default = implicit_default;
         view.cyclic = cyclic.clone();
         drop(view);
+        // Selection writers take the view second, never the reverse.
+        self.selection.send_if_modified(|slot| {
+            slot.as_mut()
+                .is_some_and(|body| self.refresh_deferred(body))
+        });
         // Refresh the union-graph cyclic mark on any already-wired edges
         // so an existing live edge that enters or leaves a cycle across a
         // hot-reload never keeps a stale `is_cyclic` bit under restore.

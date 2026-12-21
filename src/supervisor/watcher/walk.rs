@@ -402,14 +402,7 @@ pub(super) async fn drive_restart(
     }
     let is_swap = matches!(mark, InFlight::Swap);
     if is_swap {
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(&fresh) {
-                *slot = Some(fresh.clone());
-                true
-            } else {
-                false
-            }
-        });
+        meta.announce_selection(&fresh);
     }
     let fresh_set: std::collections::HashSet<_> = fresh.depends_on.iter().cloned().collect();
     let retired: Vec<Arc<ProcessHandle>> = meta
@@ -556,14 +549,7 @@ pub(super) async fn drive_restart(
     // about to exist. (The swap voice announced at its entry — this
     // no-ops there, the slot already naming the fresh body.)
     if !is_swap {
-        meta.selection.send_if_modified(|slot| {
-            if slot.as_ref() != Some(&fresh) {
-                *slot = Some(fresh.clone());
-                true
-            } else {
-                false
-            }
-        });
+        meta.announce_selection(&fresh);
     }
 
     // THE SWAP'S CLOSURE STAGE — the merged `waiting-new-deps`, spoken

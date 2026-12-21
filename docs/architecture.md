@@ -1093,10 +1093,11 @@ the record's truth is what is CHOSEN),
 continuous watches turn over
 (the probe task's abort handle rides the handle's `probe` slot),
 `depends_on` arcs move under the sole-holder latch, and the
-sync-only family (`stop_timeout`, `screen.clear_on_start`, `screen.preserve_scrollback`,
+sync-only family (`deferred`, `stop_timeout`, `screen.clear_on_start`, `screen.preserve_scrollback`,
 `snapshot_file`, the latch check,
-the hooks, `default_*_preset`) swaps silently — the selection, the
-BIRTH INSTRUCTION, is never touched. The response and a
+the hooks, `default_*_preset`) updates without a restart. The selected
+preset's `deferred` flag moves on the live selection before apply replies.
+The running attempt keeps its birth hooks and stop timeout. The response and a
 `config_applied` event carry the same `{released, restarted, added}`
 diff — and the REPLY DOES NOT WAIT THE WALKS: classification,
 installs, and releases are synchronous; the walks KICK DETACHED (the
@@ -1195,6 +1196,9 @@ permits across planned closures before kicking roots, `pin` returns once
 the root settles without waiting on deferred deps, and the deferred
 process waits on its `DeferredGate` (no 30s timeout; preempted on `Dying`)
 alongside its own non-deferred dep gate before raising.
+The next gate decision and permit claim use the applied `deferred` value.
+A walk already in progress finishes with its captured body; announcing
+that body preserves the applied flag for subsequent walks.
 Unpinning releases — the
 process dies only when nothing else holds it (a dependency role held by
 another pinned process keeps it alive). When a pin ends and its auto-raised

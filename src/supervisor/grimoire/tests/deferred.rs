@@ -329,13 +329,9 @@ processes:
     cmd: /bin/sh
     args: [-c, 'sleep 30']
 ";
-    let after = "
-processes:
-  - name: worker
-    cmd: /bin/sh
-    args: [-c, 'sleep 30']
-    deferred: true
-";
+    let after = format!(
+        "{before}    deferred: true\n    stop_timeout: 9s\n    on_restart: [{{cmd: /bin/true}}]\n"
+    );
     let grimoire = Arc::new(grimoire_from_yaml(before));
     grimoire.relay_state_changes();
 
@@ -346,21 +342,96 @@ processes:
     assert_eq!(state_of(&grimoire, "worker"), State::Alive);
     let pid_before = pid_of(&grimoire, "worker");
 
-    let diff = grimoire.apply_diff(&resolved_from_yaml(after), GATE);
-    assert!(
-        diff.restarted.is_empty(),
-        "toggling `deferred` must be sync-only: {diff:?}"
-    );
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(pid_of(&grimoire, "worker"), pid_before, "same live pid");
     let worker_meta = grimoire.metadata(&ProcessName::new("worker")).unwrap();
-    assert!(
-        worker_meta.default_dep().deferred,
-        "config_view synced `deferred: true`"
-    );
+    let mut expected = worker_meta.selection.borrow().clone().unwrap();
+    for (yaml, deferred) in [(after.as_str(), true), (before, false)] {
+        let diff = grimoire.apply_diff(&resolved_from_yaml(yaml), GATE);
+        assert!(diff.restarted.is_empty(), "{diff:?}");
+        assert_eq!(pid_of(&grimoire, "worker"), pid_before);
+        assert_eq!(worker_meta.default_dep().deferred, deferred);
+        assert_eq!(worker_meta.is_deferred(), deferred);
+        expected.deferred = deferred;
+        assert_eq!(worker_meta.selection.borrow().as_ref(), Some(&expected));
+    }
 
     grimoire
         .unpin(&ProcessName::new("worker"))
         .await
         .expect("unpin");
+}
+
+#[tokio::test]
+async fn second_root_preclaims_the_synced_selection_only() {
+    let yaml = "
+processes:
+  - name: worker
+    presets:
+      - {name: main, cmd: /bin/true, deferred: false}
+      - {name: alt, cmd: /bin/true, deferred: false}
+  - {name: second, cmd: /bin/true, depends_on: [worker]}
+";
+    let grimoire = Arc::new(grimoire_from_yaml(yaml));
+    let worker = ProcessName::new("worker");
+    let second = ProcessName::new("second");
+    let dep = grimoire.metadata(&worker).unwrap();
+    let root = grimoire.metadata(&second).unwrap();
+    // A first walk has selected main and is still summoning it.
+    dep.announce_selection(&dep.preset(&PresetName::new("main")).unwrap());
+    dep.state.send_replace(State::Summoning);
+    let alt = yaml.replace(
+        "alt, cmd: /bin/true, deferred: false",
+        "alt, cmd: /bin/true, deferred: true",
+    );
+    let both = alt.replace("false", "true");
+    for (config, expected) in [(&alt, false), (&both, true), (&alt, false)] {
+        grimoire.apply_diff(&resolved_from_yaml(config), GATE);
+        assert_eq!(dep.is_deferred(), expected);
+        let plan =
+            crate::supervisor::forest::plan_closure(&grimoire.metadata.read(), &second, None)
+                .unwrap();
+        let _guard = grimoire.preclaim_deferred(&[(&plan, &second, false)]).await;
+        assert_eq!(root.holds_deferred(&worker, &dep.deferred_gate()), expected);
+        drop(root.release_deferred_holds());
+    }
+}
+
+#[tokio::test]
+async fn restart_announcing_after_apply_keeps_the_applied_gate_policy() {
+    let latch = write_temp("");
+    let entered = latch.with_extension("entered");
+    let yaml = format!(
+        "
+processes:
+  - name: app
+    cmd: /bin/sleep
+    args: ['60']
+    on_restart:
+      - cmd: /bin/sh
+        args: [-c, 'touch {}; while test -f {}; do sleep 0.02; done']
+",
+        entered.display(),
+        latch.display()
+    );
+    let grimoire = Arc::new(grimoire_from_yaml(&yaml));
+    let name = ProcessName::new("app");
+    grimoire.pin(&name, None, GATE, None).await.unwrap();
+    let meta = grimoire.metadata(&name).unwrap();
+    grimoire.restart(&name, None).unwrap();
+    wait_for_named("restart captured its body", || entered.exists()).await;
+    let after = format!("{yaml}    deferred: true\n    stop_timeout: 9s\n");
+    let captured = meta.selection.borrow().clone().unwrap();
+    let diff = grimoire.apply_diff(&resolved_from_yaml(&after), GATE);
+    assert!(diff.restarted.is_empty());
+    std::fs::remove_file(latch).unwrap();
+    wait_for_named("restart landed", || {
+        state_of(&grimoire, "app") == State::Alive
+    })
+    .await;
+    assert!(meta.is_deferred());
+    assert_eq!(
+        meta.selection.borrow().as_ref().unwrap().stop_timeout,
+        captured.stop_timeout
+    );
+    grimoire.unpin(&name).await.unwrap();
+    std::fs::remove_file(entered).unwrap();
 }

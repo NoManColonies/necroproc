@@ -19,7 +19,8 @@
 //! 7. `mid_raise_unpin_never_spawns_the_solely_held_deferred_dep`
 //! 8. `direct_pin_of_a_deferred_process_starts_immediately`
 //! 9. `deferred_rides_the_wire_status_and_describe`
-//! 10. `a_deferred_cycle_refuses_at_config_verify`
+//! 10. `config_apply_syncs_deferred_before_the_next_retry`
+//! 11. `a_deferred_cycle_refuses_at_config_verify`
 
 use std::path::Path;
 use std::path::PathBuf;
@@ -595,6 +596,100 @@ fn deferred_rides_the_wire_status_and_describe() {
         "non-deferred `app` and `worker / fg` omit the bullet: {md}"
     );
 
+    let _ = post_json(&socket, "/shutdown", "");
+}
+
+#[test]
+fn config_apply_syncs_deferred_before_the_next_retry() {
+    let dir = temp_e2e_dir("dfr-apply-");
+    let socket = dir.join(".necroproc/daemon.sock");
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
+    let config = dir.join("necroproc.yaml");
+    let flip = dir.join("ready");
+    std::fs::write(&flip, "").unwrap();
+    let app_port = free_port();
+    let mut dep_port = free_port();
+    while dep_port == app_port {
+        dep_port = free_port();
+    }
+    let write = |deferred| {
+        std::fs::write(
+            &config,
+            format!(
+                "{}{}{}",
+                header(&socket),
+                held_process(
+                    poltergeist,
+                    "app",
+                    app_port,
+                    &flip,
+                    "    depends_on: [dep]\n"
+                ),
+                held_process(
+                    poltergeist,
+                    "dep",
+                    dep_port,
+                    &flip,
+                    &format!("    deferred: {deferred}\n")
+                ),
+            ),
+        )
+        .unwrap();
+    };
+    write(false);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    pin_and_wait(&socket, &["app"]);
+
+    for deferred in [true, false] {
+        let before = processes(&socket);
+        write(deferred);
+        wait_for_pending(&socket);
+        let apply = run_cli(
+            &dir,
+            &["config", "apply", "--config", config.to_str().unwrap()],
+        );
+        assert!(apply.status.success(), "{apply:?}");
+        let after = processes(&socket);
+        for name in ["app", "dep"] {
+            assert_eq!(summary(&after, name)["pid"], summary(&before, name)["pid"]);
+        }
+        let dep = summary(&after, "dep");
+        assert_eq!(dep["deferred"], deferred);
+        for (args, marker) in [
+            (&["status", "--nerd-font"][..], "· deferred"),
+            (&["describe"][..], "- **Deferred:** true"),
+        ] {
+            let output = run_cli(&dir, args);
+            assert!(output.status.success(), "{output:?}");
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert_eq!(text.contains(marker), deferred, "{text}");
+        }
+
+        // Hold both checks closed. Only the first process can reach
+        // Rising; the other must stay behind its gate until the flip.
+        std::fs::remove_file(&flip).unwrap();
+        let pid = dep["pid"].as_i64().unwrap() as i32;
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+        let (head, body) = post_json(&socket, "/processes/app/restart", "{}");
+        assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
+        let (first, second) = if deferred {
+            ("app", "dep")
+        } else {
+            ("dep", "app")
+        };
+        wait_for_process(&socket, first, |p| p["state"] == "rising");
+        assert_eq!(
+            summary(&processes(&socket), second)["state"],
+            "retrying-deps"
+        );
+        std::fs::write(&flip, "").unwrap();
+        for name in [first, second] {
+            wait_for_process(&socket, name, |p| p["state"] == "alive");
+        }
+    }
     let _ = post_json(&socket, "/shutdown", "");
 }
 

@@ -641,8 +641,8 @@ pub struct ProcessInstruction {
     /// Whether this preset is a DEFERRED dependency: parents skip it in
     /// their dep gate, and this process waits on its [`DeferredGate`]
     /// until every dependee raising it resolves (regardless of outcome).
-    /// Sync-only on `config apply`: editing `deferred` never restarts an
-    /// already-running process.
+    /// CONFIG SYNC: apply updates the live selection for the next gate
+    /// decision without restarting the process.
     #[serde(default)]
     pub deferred: bool,
     /// Grace window between PTY Ctrl-C and SIGKILL.
