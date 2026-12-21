@@ -2594,7 +2594,7 @@
       "type": "object",
       "properties": {
         "clear_on_start": {
-          "description": "Clear the visible display and home the cursor before each spawn\nbanner. Saved scrollback is retained. Defaults to false.",
+          "description": "Move visible output into scrollback and home the cursor before\neach spawn banner. Defaults to false.",
           "type": "boolean"
         }
       },

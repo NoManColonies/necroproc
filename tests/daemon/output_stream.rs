@@ -137,7 +137,7 @@ fn spawn_clear_follows_the_incoming_policy_on_the_screen_and_live_tape() {
     let (mut tape, head) = open_octet(&socket, "/stream/app/output");
     assert!(head.contains("200"), "{head}");
     pin_and_wait(&socket, &["app"]);
-    let clear = "\x1b[2J\x1b[H\x1b[2m─── ";
+    let clear = "\x1b[22J\x1b[H\x1b[2m─── ";
     let first = String::from_utf8_lossy(tape.read_until(b"first-child"));
     let (hooks, birth) = first.split_once(clear).expect("clear before first spawn");
     assert!(hooks.contains("pre-spawn #1 ok"));
@@ -175,7 +175,12 @@ fn spawn_clear_follows_the_incoming_policy_on_the_screen_and_live_tape() {
             .1
             .contains("spawn #3 (manual-restart)")
     );
-    assert!(!viewport().contains("second-child"));
+    let screen = viewport();
+    assert!(screen.contains("third-child") && !screen.contains("second-child"));
+    let history = wait_for_dump(&socket, "app", "third-child");
+    assert_eq!(history.matches("second-child").count(), 1, "{history}");
+    let (previous, _) = history.split_once("spawn #3 (manual-restart)").unwrap();
+    assert!(previous.contains("second-child"), "{history}");
     std::fs::write(&marker, "fourth-child\n").unwrap();
     std::fs::write(&trigger, "changed").unwrap();
     let live = String::from_utf8_lossy(tape.read_until(b"fourth-child"));

@@ -665,9 +665,10 @@ An unselected edge — a resize boundary on an idle process — speaks the
 default-pin preset.
 
 With `screen.clear_on_start: true`, the daemon prefixes the spawn
-line with `\x1b[2J\x1b[H` (erase display, home cursor). The controls
+line with `\x1b[22J\x1b[H` (Ghostty ED 22, home cursor). The controls
 and stamped line reach the screen parser and live subscribers as one
-message before child output. Saved lines remain in scrollback. Other
+message before child output. ED 22 moves primary-screen rows through
+the last nonempty row into scrollback within the configured budget. Other
 banners never carry the prefix. The default is `false`.
 
 Bodies, all in the one vocabulary:

@@ -426,8 +426,8 @@ pub struct Server {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Screen {
-    /// Clear the visible display and home the cursor before each spawn
-    /// banner. Saved scrollback is retained. Defaults to false.
+    /// Move visible output into scrollback and home the cursor before
+    /// each spawn banner. Defaults to false.
     #[serde(
         default,
         deserialize_with = "screen_flag",

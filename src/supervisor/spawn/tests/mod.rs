@@ -111,7 +111,7 @@ fn spawn_clear_is_one_message_and_preserves_saved_lines() {
     let meta = metadata();
     let mut body = instruction("/bin/true", &[]);
     let old = format!("saved-marker\r\n{}visible-marker", "line\r\n".repeat(25));
-    assert!(meta.screen.feed(old.into_bytes()));
+    assert!(meta.screen.feed(old.as_bytes().to_vec()));
     let (mut rx, _) = meta.screen.subscribe_and_snapshot();
     assert!(meta.screen.text().contains("visible-marker"));
     assert!(!meta.screen.text().contains("saved-marker"));
@@ -121,7 +121,7 @@ fn spawn_clear_is_one_message_and_preserves_saved_lines() {
     assert_eq!(meta.screen.cursor(), (1, 0));
     let chunk = rx.try_recv().unwrap();
     let line = std::str::from_utf8(chunk.as_slice()).unwrap();
-    assert!(line.starts_with("\x1b[2J\x1b[H\x1b[2m─── "));
+    assert!(line.starts_with("\x1b[22J\x1b[H\x1b[2m─── "));
     assert!(line.ends_with(" · [fresh] · spawn #2 (preset-swap) ───\x1b[0m\r\n"));
     assert!(rx.is_empty());
     let text = meta.screen.text();
@@ -129,12 +129,36 @@ fn spawn_clear_is_one_message_and_preserves_saved_lines() {
         text.starts_with("─── ") && !text.contains("visible-marker"),
         "{text}"
     );
-    assert!(meta.screen.dump(true).contains("saved-marker"));
+    let history = meta.screen.dump(true);
+    for marker in ["saved-marker", "visible-marker", "spawn #2"] {
+        assert_eq!(history.matches(marker).count(), 1, "{history:?}");
+    }
+    assert!(history.starts_with(&format!("{old}\r\n")), "{history:?}");
+    assert!(history.ends_with(&meta.screen.dump(false)));
 
     body.clear_on_start = false;
     super::write_separator(&meta, &body, 3, RaiseReason::ManualRestart);
     assert!(meta.screen.text().contains("spawn #2"));
     assert!(rx.try_recv().unwrap().as_slice().starts_with(b"\x1b[2m"));
+}
+
+#[test]
+fn spawn_clear_saves_only_written_rows() {
+    let meta = metadata();
+    let mut body = instruction("/bin/true", &[]);
+    body.clear_on_start = true;
+    super::write_separator(&meta, &body, 1, RaiseReason::Spawn);
+    assert_eq!(meta.screen.dump(true), meta.screen.dump(false));
+
+    assert!(meta.screen.feed(b"one\r\n\r\ntwo\r\n".to_vec()));
+    super::write_separator(&meta, &body, 2, RaiseReason::ManualRestart);
+    let viewport = meta.screen.dump(false);
+    let history = meta.screen.dump(true);
+    let saved = history.strip_suffix(&viewport).unwrap();
+    assert!(saved.contains("spawn #1"));
+    assert!(saved.ends_with("one\r\n\r\ntwo\r\n"), "{saved:?}");
+    assert!(viewport.contains("spawn #2") && !viewport.contains("two"));
+    assert_eq!(meta.screen.cursor(), (1, 0));
 }
 
 #[test]

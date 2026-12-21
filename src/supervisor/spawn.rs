@@ -709,9 +709,9 @@ fn write_separator(
         &format!("spawn #{attempt} ({})", reason.as_str()),
     );
     if instruction.clear_on_start {
-        // Erase only the viewport, then home. Keep both controls and the
-        // banner in one message so subscribers see the same boundary.
-        line.insert_str(0, "\x1b[2J\x1b[H");
+        // Ghostty ED 22 scrolls through the last written row. Home and
+        // emit the banner in the same message for live subscribers.
+        line.insert_str(0, "\x1b[22J\x1b[H");
     }
     meta.screen.banner(line);
 }

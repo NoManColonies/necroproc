@@ -1288,8 +1288,10 @@ processes:
 An empty `screen: {}` inherits the process setting. The incoming preset
 controls the clear, including on a preset swap. A setting-only apply
 keeps the current PID and display; the next spawn uses the new setting.
-The daemon clears the visible display and homes the cursor after birth
-hooks, immediately before the spawn banner. Saved scrollback survives.
+After birth hooks, the daemon moves the primary screen's contents into
+scrollback through the last nonempty row. The spawn banner starts at
+the top left. Scroll up after a restart to see the previous output and
+older history, subject to `server.scrollback_capacity`.
 An attempt that fails before the banner leaves the display intact.
 
 The continuous watch is the
