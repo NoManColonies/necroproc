@@ -151,7 +151,7 @@ fn an_idle_referent_counts_testimony_under_all() {
             String::from("● api * · alive"),
             String::from("  ● postgres · alive"),
             String::from("◌ idler · idle"),
-            String::from("  ● postgres · alive"),
+            String::from("  ● postgres ↩ · alive"),
         ],
         "two referents shallow-stop the dep under both — the Idle's \
          hold testifies under All (the roots' order: the \
@@ -267,10 +267,10 @@ fn a_shared_owner_promotes_behind_the_separator() {
         text,
         vec![
             String::from("● a * · alive"),
-            String::from("  ● z · alive"),
+            String::from("  ● z ↩ · alive"),
             String::from("● b * · alive"),
-            String::from("  ● z · alive"),
-            String::from("─────────────"),
+            String::from("  ● z ↩ · alive"),
+            String::from("───────────────"),
             String::from("● z · alive"),
             String::from("  ● c · alive"),
         ],
@@ -314,7 +314,7 @@ fn a_pinned_child_stops_shallow_and_roots() {
         text,
         vec![
             String::from("● a * · alive"),
-            String::from("  ● z * · alive"),
+            String::from("  ● z ↩ * · alive"),
             String::from("● z * · alive"),
             String::from("  ● c · alive"),
         ],
@@ -381,7 +381,7 @@ fn a_pinned_leaf_shallow_under_its_parent_and_rooted() {
         text,
         vec![
             String::from("● z * · alive"),
-            String::from("  ● c * · alive"),
+            String::from("  ● c ↩ * · alive"),
             String::from("● c * · alive"),
         ],
         "the pinned leaf shallow under its parent, its own root row \
@@ -417,7 +417,7 @@ fn a_shared_leaf_stays_where_it_is_referenced() {
             String::from("● a * · alive"),
             String::from("  ● z · alive"),
             String::from("● b * · alive"),
-            String::from("  ● z · alive"),
+            String::from("  ● z ↩ · alive"),
         ],
         "the leaf referenced shallow under each parent — nothing \
          promoted, no separator"
@@ -452,10 +452,10 @@ fn an_idle_owner_promotes_under_all() {
         text,
         vec![
             String::from("● a · alive"),
-            String::from("  ◌ z · idle"),
+            String::from("  ◌ z ↩ · idle"),
             String::from("● b · alive"),
-            String::from("  ◌ z · idle"),
-            String::from("─────────────"),
+            String::from("  ◌ z ↩ · idle"),
+            String::from("──────────────"),
             String::from("◌ z · idle"),
             String::from("  ● c · alive"),
         ],
@@ -690,14 +690,14 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
         text,
         vec![
             String::from("● d * · alive"),
-            String::from("  ● a * · alive"),
+            String::from("  ● a ↩ * · alive"),
             String::from("● e * · alive"),
-            String::from("  ● a * · alive"),
+            String::from("  ● a ↩ * · alive"),
             String::from("  ● b · alive"),
             String::from("● f * · alive"),
             String::from("  ● g · alive"),
             String::from("● a * · alive"),
-            String::from("  ● b · alive"),
+            String::from("  ● b ↩ · alive"),
             String::from("  ● c · alive"),
         ],
         "the pinned shared owner roots once, closure and all — the \
@@ -711,7 +711,7 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
 
 /// CYCLIC BACK-EDGE IN THE DASHBOARD TREE: `a ↔ b` pinned at `a` —
 /// `a` roots, `b` nests full beneath it, and `b`'s cyclic return edge
-/// into already-walked `a` wears the dim `· (deduped)` tail.
+/// into already-walked `a` wears the dim suffix before the pin.
 #[test]
 fn a_cyclic_back_edge_speaks_deduped_in_the_dashboard_tree() {
     let mut a = summary("a", State::Alive);
@@ -736,21 +736,21 @@ fn a_cyclic_back_edge_speaks_deduped_in_the_dashboard_tree() {
         vec![
             String::from("● a * · alive"),
             String::from("  ● b · alive"),
-            String::from("    ● a * · alive · (deduped)"),
+            String::from("    ● a ↩ * · alive"),
         ],
-        "cyclic back-edge speaks (deduped) and stops: {text:?}"
+        "cyclic back-edge marks the name and stops: {text:?}"
     );
-    let last_span = lines[2].spans.last().expect("tail span");
-    assert_eq!(last_span.content.as_ref(), " · (deduped)");
+    let mark = &lines[2].spans[3];
+    assert_eq!(mark.content.as_ref(), " ↩");
     assert!(
-        last_span.style.add_modifier.contains(Modifier::DIM),
-        "deduped tail is dim"
+        mark.style.add_modifier.contains(Modifier::DIM),
+        "reference mark is dim"
     );
 }
 
 /// UNPINNED PURE CYCLE (e.g. dialogs under `Membership::All`):
 /// `member_roots` seeds the name-first node so the cycle still renders
-/// cleanly with `· (deduped)` on its return edge.
+/// cleanly with `↩` on its return edge.
 #[test]
 fn an_unpinned_pure_cycle_renders_with_deduped() {
     let mut a = summary("a", State::Idle);
@@ -776,7 +776,7 @@ fn an_unpinned_pure_cycle_renders_with_deduped() {
         vec![
             String::from("◌ a · idle"),
             String::from("  ◌ b · idle"),
-            String::from("    ◌ a · idle · (deduped)"),
+            String::from("    ◌ a ↩ · idle"),
         ],
         "unpinned cycle seeds deterministically and dedupes back-edge: {text:?}"
     );

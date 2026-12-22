@@ -216,10 +216,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   face: plain dim lines under a pipe; on a terminal the walk's tree on
   stderr — one throbber per validated target (nested per the dep edges
   among them), the dependency closure beneath as static rows fed by the
-  lifecycle hub, the stages annotating every bar together, and the
-  connect ritual's single throbber on the walk's own rolled face — the
-  two-stream mirror of the TUI
-  dialog, `indicatif` rendering the plan. The `secret` verbs keep the
+  lifecycle hub. A repeat is a frozen `name ↩` row; the bar or first
+  live row keeps the facts. An unknown dependency reads
+  `name · unknown process`. The stages annotate every bar together.
+  The connection throbber uses the walk's spinner. `indicatif` renders
+  the plan on stderr, mirroring the TUI dialog. The `secret` verbs keep the
   OS keychain behind local faces — the store installed at the verb's
   head, the value never on the wire — with the update's one
   daemon-bound tail: an overwrite probes the daemon (no summon), asks
@@ -642,7 +643,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   stopping shallow at a pinned or held-by-many child, the shared
   owners with a member closure of their own promoting to the top
   level behind a dim `─` separator, the walked set the cycle
-  defense) —, the tab strip,
+  defense). A reference wears a dim `↩` after the name, before the
+  pin if present (`db ↩ * · alive`). The root or promoted block head
+  stays clean even when a reference appears above it. A shared leaf
+  without a block stays clean on its first row in display order.
+  The tab strip,
   the per-half scroll, the table half's selection cursor, its click
   hit-test, the pointer's table hover riding the same hit-test, the
   net rule's gate on a running horde —, the halves' split
@@ -856,7 +861,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   progress dialog
   (the streamed verbs' rows — the dashboard's ownership tree over
   the affected set through the thin adapter, the dialogs' wider
-  membership riding — live from the synced summaries
+  membership riding — the same `↩` on reference rows, the same clean
+  block heads, live from the synced summaries
   throughout, the conclusion swapping the border title's throbber to
   the verdict's terminal glyph — one face rolled from the palette's
   spinner set per dialog-open, its cyan riding the glyph's span while

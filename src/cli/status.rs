@@ -24,17 +24,14 @@
 //! - an implicit-default process has no preset rows: its `depends_on`
 //!   nests directly beneath the row, and the `[active-preset]` tail
 //!   stays (the row's own fact);
-//! - STOP-AT-NAME: a dep renders fully only at its first occurrence;
-//!   every later occurrence is the bare one-liner (glyph, name, state
-//!   facts) with no children and no annotation — the `↪` glyph is
-//!   retired. A cyclic dep (in the owner's `cyclic` mark) that was
-//!   ALREADY RENDERED ABOVE adds a dim `· (deduped)` tail. An unknown
+//! - STOP-AT-NAME: a dep renders fully once; every reference row
+//!   carries a dim `↩` after its name, even above its block. An unknown
 //!   process renders its name with a dim `· unknown process` tail;
 //! - PROMOTION (the loosened dashboard law): a dep named by TWO OR
 //!   MORE rendering contexts (implicit-default `depends_on` lists and
 //!   preset rows — the lists the tree actually draws) that itself has
 //!   CONTENT (explicit presets or its own deps) never expands in
-//!   place: every occurrence is a bare one-liner, and the process's
+//!   place: every reference is a marked one-liner, and the process's
 //!   full block rises TOP-LEVEL behind the dim `─` separator, after
 //!   the strays, in snapshot order. A shared bare leaf never promotes
 //!   (it nests everywhere as one-liners); a pinned process never
@@ -77,7 +74,7 @@ type Index<'a> = HashMap<&'a ProcessName, &'a ProcessSummary>;
 /// Render the snapshot as the forest tree (plain language; glyphs
 /// from the palette, styles from the role table). Ends with a
 /// newline; never panics on shapes validation would reject (unknown or
-/// cyclic deps degrade to bare one-liners).
+/// cyclic returns stop at marked one-liners).
 pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) -> String {
     let processes = &snapshot.processes;
     if processes.is_empty() {
@@ -120,7 +117,7 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     // Pinned and promoted names are marked BEFORE any drawing: every
     // pin lands at root level exactly once, a promoted name never
     // expands under anyone (its block owns the bottom), and every dep
-    // edge into either becomes a bare one-liner.
+    // edge into either becomes a marked reference.
     let drawn: HashSet<&ProcessName> = processes
         .iter()
         .filter(|p| p.pinned || promoted.contains(&p.name))
@@ -158,7 +155,6 @@ pub fn render(snapshot: &ProcessesSnapshot, glyphs: &Glyphs, styles: &Styles) ->
     let mut walk = Walk {
         index,
         drawn,
-        rendered: HashSet::new(),
         promoted: &promoted,
     };
     for process in processes.iter().filter(|p| p.pinned) {
@@ -283,7 +279,6 @@ pub fn render_focused(
     let mut walk = Walk {
         index,
         drawn: promoted.clone(),
-        rendered: HashSet::new(),
         promoted: &promoted,
     };
     let mut out = String::new();
@@ -342,13 +337,11 @@ fn write_header(out: &mut String, processes: &[ProcessSummary], styles: &Styles)
 
 /// One walk's furniture: the snapshot index, the drawn set (the
 /// one-instantiation guard — pre-seeded with roots/promoted so they
-/// never expand in place), the rendered set (names ACTUALLY emitted
-/// above — gates the cyclic `· (deduped)` tail), and the promoted set
+/// never expand in place), and the promoted set
 /// — shared by every draw, the recursion's context as one.
 struct Walk<'a> {
     index: Index<'a>,
     drawn: HashSet<&'a ProcessName>,
-    rendered: HashSet<&'a ProcessName>,
     promoted: &'a HashSet<&'a ProcessName>,
 }
 
@@ -357,7 +350,7 @@ struct Walk<'a> {
 /// preset rows), the pin glyph on a root, the stray's `· unpinned`
 /// word (strays only — a promoted block is unpinned but speaks
 /// nothing), then the children — the preset rows or the direct deps.
-/// Marks the process drawn and rendered.
+/// Marks the process drawn.
 fn draw_block<'a>(
     out: &mut String,
     process: &'a ProcessSummary,
@@ -369,13 +362,7 @@ fn draw_block<'a>(
     if process.pinned {
         styled(out, styles.pin, glyphs.pin);
     }
-    describe(
-        out,
-        process,
-        styles,
-        process.presets.is_empty(),
-        process.presets.is_empty(),
-    );
+    describe(out, process, styles, Row::Block);
     if stray {
         // The one dim annotation — the explicit word alone (the
         // `pin would use […]` tail is retired: the preset rows' own
@@ -384,7 +371,6 @@ fn draw_block<'a>(
     }
     out.push('\n');
     walk.drawn.insert(&process.name);
-    walk.rendered.insert(&process.name);
     draw_children(out, process, glyphs, walk, &mut Vec::new(), styles);
 }
 
@@ -433,15 +419,12 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
 }
 
 /// The dependency edges under a drawn node: a full subtree for a
-/// not-yet-drawn, not-promoted dep; the bare one-liner for the rest —
-/// already-drawn names, pinned roots, and promoted owners alike (the
-/// `↪` glyph and its annotations are retired: the childless row
-/// speaks). `prefixes` carries one `is_last` bit per ancestor level
+/// not-yet-drawn, not-promoted dep; a marked reference for the rest.
+/// `prefixes` carries one `is_last` bit per ancestor level
 /// for the continuation glyphs; the box-drawing glyphs are dim tree
 /// glyphs.
 fn draw_deps<'a>(
     out: &mut String,
-    owner_cyclic: &[ProcessName],
     deps: &'a [ProcessName],
     glyphs: &Glyphs,
     walk: &mut Walk<'a>,
@@ -470,28 +453,15 @@ fn draw_deps<'a>(
                 if dep_process.pinned {
                     styled(out, styles.pin, glyphs.pin);
                 }
-                describe(
-                    out,
-                    dep_process,
-                    styles,
-                    true,
-                    dep_process.presets.is_empty(),
-                );
+                describe(out, dep_process, styles, Row::Nested);
                 out.push('\n');
                 walk.drawn.insert(dep);
-                walk.rendered.insert(dep);
                 prefixes.push(is_last);
                 draw_children(out, dep_process, glyphs, walk, prefixes, styles);
                 prefixes.pop();
             }
             Some(dep_process) => {
-                describe(out, dep_process, styles, true, true);
-                // Cyclic edge to an ALREADY-RENDERED target speaks the
-                // dim `· (deduped)` tail; non-cyclic repeats and
-                // not-yet-rendered targets keep the bare one-liner.
-                if owner_cyclic.contains(dep) && walk.rendered.contains(dep) {
-                    styled(out, styles.tree, " · (deduped)");
-                }
+                describe(out, dep_process, styles, Row::Reference);
                 out.push('\n');
             }
             None => {
@@ -517,15 +487,7 @@ fn draw_children<'a>(
     styles: &Styles,
 ) {
     if process.presets.is_empty() {
-        draw_deps(
-            out,
-            &process.cyclic,
-            &process.depends_on,
-            glyphs,
-            walk,
-            prefixes,
-            styles,
-        );
+        draw_deps(out, &process.depends_on, glyphs, walk, prefixes, styles);
         return;
     }
     let presets: &[PresetSummary] = &process.presets;
@@ -559,17 +521,15 @@ fn draw_children<'a>(
         }
         out.push('\n');
         prefixes.push(is_last);
-        draw_deps(
-            out,
-            &process.cyclic,
-            &preset.depends_on,
-            glyphs,
-            walk,
-            prefixes,
-            styles,
-        );
+        draw_deps(out, &preset.depends_on, glyphs, walk, prefixes, styles);
         prefixes.pop();
     }
+}
+
+enum Row {
+    Block,
+    Nested,
+    Reference,
 }
 
 /// One process's story line: glyph, name, state, and the live facts that
@@ -578,17 +538,13 @@ fn draw_children<'a>(
 /// share the state's class color (`for_state`: green success, yellow
 /// warning, red failure — the crashed law: a colored mark always means
 /// what its word says); names bold, facts dim, presets italic;
-/// separators plain. A FULL block of an explicit-preset process passes
-/// `with_active_preset = false` — the tail retires to the preset rows
-/// (`[development] · selected`); every other row (a bare one-liner, an
-/// implicit-default process) keeps it.
-fn describe(
-    out: &mut String,
-    process: &ProcessSummary,
-    styles: &Styles,
-    with_active_preset: bool,
-    with_deferred: bool,
-) {
+/// separators plain. An explicit-preset block moves the active preset
+/// to its preset rows (`[development] · selected`); nested processes
+/// and references keep it on the process row.
+fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles, row: Row) {
+    let reference = matches!(row, Row::Reference);
+    let with_active_preset = !matches!(row, Row::Block) || process.presets.is_empty();
+    let with_deferred = reference || process.presets.is_empty();
     // The glyph string carries its own trailing blank (the static
     // set's spacing law), so the styled span covers glyph and blank
     // in one write.
@@ -598,6 +554,9 @@ fn describe(
         crate::cli::glyphs::state_glyph(&process.state),
     );
     styled(out, styles.name, process.name.as_str());
+    if reference {
+        styled(out, styles.tree, crate::cli::glyphs::REFERENCE);
+    }
     out.push_str(" · ");
     styled(
         out,

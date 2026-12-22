@@ -4,7 +4,7 @@
 //! 1. `cyclic_pair_pins_rises_reports_mark_and_renders_deduped`:
 //!    `a ↔ b` pins without deadlocking, both rise `alive`, `/processes`
 //!    serves the union-graph `cyclic` mark, and `necroproc status`
-//!    renders the return edge with `· (deduped)`.
+//!    renders the return edge with `↩`.
 //! 2. `unpinning_the_last_pin_kills_the_whole_cycle`:
 //!    `a → b → c → a` pinned at `a`, then `unpin a` — every member walks
 //!    its full death path (`banished`, `last_death.reason == "unpin"`),
@@ -50,7 +50,7 @@ fn write_three_cycle_config(dir: &Path, socket: &Path) -> PathBuf {
 }
 
 /// Real `a ↔ b` config pins without deadlocking, serves `cyclic` marks
-/// on `GET /processes`, and renders `· (deduped)` in `necroproc status`.
+/// on `GET /processes`, and renders `↩` in `necroproc status`.
 #[test]
 fn cyclic_pair_pins_rises_reports_mark_and_renders_deduped() {
     let dir = temp_e2e_dir("necroproc-e2e-cyc-pair-");
@@ -106,8 +106,8 @@ fn cyclic_pair_pins_rises_reports_mark_and_renders_deduped() {
     assert!(stdout.contains("● alpha · alive"), "{stdout}");
     assert!(stdout.contains("└─ ● beta · alive"), "{stdout}");
     assert!(
-        stdout.contains("   └─ ● alpha · alive") && stdout.contains("· (deduped)"),
-        "return edge speaks (deduped): {stdout}"
+        stdout.contains("   └─ ● alpha ↩ · alive"),
+        "marked return edge: {stdout}"
     );
 }
 
@@ -233,7 +233,7 @@ fn pinned_survivor_and_rotation_keep_the_cycle_alive_until_last_unpin() {
 /// Interlocking 5-node cyclic topology:
 /// `A3 -> B3`, `B3 -> C3 & D3`, `C3 -> A3 & E3`, `D3 -> A3`, `E3 -> B3`.
 /// Pins cleanly, renders the focused status tree with promoted `B3` and
-/// `· (deduped)` return edges, and unpins cleanly to `banished`.
+/// `↩` return edges, and unpins cleanly to `banished`.
 #[test]
 fn interlocking_five_node_cycle_pins_and_unpins_without_deadlock() {
     let dir = temp_e2e_dir("necroproc-e2e-cyc-a3-");
@@ -287,7 +287,7 @@ fn interlocking_five_node_cycle_pins_and_unpins_without_deadlock() {
     let stdout = String::from_utf8_lossy(&status_after.stdout);
     assert!(stdout.contains("A3 · alive"), "{stdout}");
     assert!(stdout.contains("B3 · alive"), "{stdout}");
-    assert!(stdout.contains("· (deduped)"), "{stdout}");
+    assert!(stdout.contains("B3 ↩ · alive"), "{stdout}");
 
     let (head, body) = post_json(&socket, "/unpin", r#"{"names":["A3"]}"#);
     assert!(head.starts_with("HTTP/1.1 2"), "{head} {body}");
@@ -541,7 +541,7 @@ fn config_apply_inits_new_dep_and_re_inits_removed_dep_without_restart() {
 /// 2. Remove `a -> b` (`a: []`, `b -> c -> a`): `b` and `c` banish,
 ///    `a.depends_on` clears, `status a` renders only `a`.
 /// 3. Re-add full cycle (`a -> b`, `c -> a`): `b` and `c` auto-init without
-///    restarting `a`, `status a` renders `a -> b -> c -> a · (deduped)`,
+///    restarting `a`, `status a` renders `a -> b -> c -> a ↩`,
 ///    and `unpin a` banishes all three cleanly.
 #[test]
 fn config_apply_drops_removed_cyclic_dep_and_re_adds_cyclic_edge_cleanly() {
@@ -641,8 +641,8 @@ fn config_apply_drops_removed_cyclic_dep_and_re_adds_cyclic_edge_cleanly() {
     assert!(out.status.success(), "{:?}", out.status);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("· (deduped)"),
-        "restored cycle renders (deduped): {stdout}"
+        stdout.contains("a ↩ · alive"),
+        "restored cycle marks its return: {stdout}"
     );
 
     // Unpinning `a` after hot-reloaded cycle restoration must still banish all 3.

@@ -8,6 +8,60 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn status_marks_only_references_in_both_themes() {
+    let dir = temp_e2e_dir("necroproc-e2e-references-");
+    let socket = dir.join(".necroproc").join("daemon.sock");
+    std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+    let config = dir.join("necroproc.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server:
+  socket: {}
+processes:
+  - {{name: a, cmd: x, depends_on: [d]}}
+  - {{name: b, cmd: x, depends_on: [d]}}
+  - {{name: d, cmd: x}}
+  - {{name: p, cmd: x, depends_on: [z]}}
+  - {{name: q, cmd: x, depends_on: [z]}}
+  - {{name: z, cmd: x, depends_on: [c]}}
+  - {{name: c, cmd: x}}
+  - {{name: x, cmd: x, depends_on: [y]}}
+  - {{name: y, cmd: x, depends_on: [x]}}
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    for args in [&["status"][..], &["status", "--nerd-font"]] {
+        let output = run_cli(&dir, args);
+        assert!(output.status.success(), "{output:?}");
+        let tree = String::from_utf8(output.stdout).unwrap();
+        let marks: Vec<_> = tree.lines().filter(|row| row.contains('↩')).collect();
+        assert_eq!(marks.len(), 4, "{tree}");
+        for (name, count) in [("d", 1), ("z", 2), ("x", 1)] {
+            assert_eq!(
+                tree.matches(&format!("◌ {name} ↩ · idle")).count(),
+                count,
+                "{tree}"
+            );
+            assert_eq!(
+                tree.matches(&format!("◌ {name} · idle")).count(),
+                1,
+                "{tree}"
+            );
+        }
+        assert!(
+            tree.contains("◌ a · idle · unpinned\n└─ ◌ d · idle"),
+            "{tree}"
+        );
+    }
+}
+
+#[test]
 fn status_renders_the_forest_tree() {
     let dir = temp_e2e_dir("necroproc-e2e-cli-status-");
     // The CLI never reads the config: it probes the home-anchored

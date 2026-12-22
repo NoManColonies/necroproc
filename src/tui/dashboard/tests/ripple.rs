@@ -370,9 +370,9 @@ fn the_tints_follow_the_state_families() {
 
 /// THE WASH TINTS ONLY THE BACKDROP OF ITS ROW: the tree body 80
 /// wide over the shared world — api's text twenty-one columns,
-/// centered from column 29, rippling red at frame 4 (the swell's
-/// peak) from its LEFT edge — column 29 the 600‰ peak, 30 at 410‰,
-/// 31 at 220‰, 32 at 30‰, 33 on nothing, the air at 28 and 50 still
+/// centered from column 28, rippling red at frame 4 (the swell's
+/// peak) from its LEFT edge — column 28 the 600‰ peak, 29 at 410‰,
+/// 30 at 220‰, 31 at 30‰, 32 on nothing, the air at 27 and 49 still
 /// on the page's wash; the glyph's fg untouched; the separator
 /// (nobody's line) and the rows above and below on the page's wash.
 #[test]
@@ -432,28 +432,28 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
         t0 + Duration::from_millis(64),
     );
 
-    // The geometry: the widest row 22 (db's nested row), the pad 29,
-    // api's text twenty-one columns — 29..49, its left edge 29; one
+    // The geometry: the widest row 24 (db's reference), the pad 28,
+    // api's text twenty-one columns — 28..48, its left edge 28; one
     // row of air above (the block floating mid-glass).
     let page = theme::page();
     let red = theme::crashed_backdrop();
     let at = |x: u16, y: u16| buf[(x, y)].bg;
     assert_eq!(
-        at(29, 1),
+        at(28, 1),
         theme::mix(page, red, 600),
         "the text's left edge, the 0.6 peak"
     );
-    assert_eq!(at(29, 1), Color::Rgb(169, 68, 73), "600‰'s own bytes");
-    assert_eq!(at(30, 1), Color::Rgb(128, 60, 67), "410‰ beside it");
-    assert_eq!(at(31, 1), Color::Rgb(87, 51, 61), "220‰ two out");
-    assert_eq!(at(32, 1), Color::Rgb(46, 43, 55), "30‰ three out");
-    for x in [33u16, 34, 38, 42, 48, 49] {
+    assert_eq!(at(28, 1), Color::Rgb(169, 68, 73), "600‰'s own bytes");
+    assert_eq!(at(29, 1), Color::Rgb(128, 60, 67), "410‰ beside it");
+    assert_eq!(at(30, 1), Color::Rgb(87, 51, 61), "220‰ two out");
+    assert_eq!(at(31, 1), Color::Rgb(46, 43, 55), "30‰ three out");
+    for x in [32u16, 33, 37, 41, 47, 48] {
         assert_eq!(at(x, 1), page, "beyond the tent nothing at {x}");
     }
-    assert_eq!(at(28, 1), page, "the pad's air untouched");
-    assert_eq!(at(50, 1), page, "past the text's end untouched");
+    assert_eq!(at(27, 1), page, "the pad's air untouched");
+    assert_eq!(at(49, 1), page, "past the text's end untouched");
     assert_eq!(
-        buf[(29, 1)].fg,
+        buf[(28, 1)].fg,
         Color::Green,
         "the glyph's fg untouched — only the bg moves"
     );
@@ -739,9 +739,8 @@ fn every_line_of_a_shared_owner_ripples() {
 
     // The walk: api (depth 0), db shallow under it (depth 1), web
     // (depth 0), db shallow under web (depth 1). Two rows of air
-    // open the view. db's lines share one extent — the indent plus
-    // the twenty-column text from column 31, the sweep born at that
-    // left edge — and BOTH wash.
+    // open the view. Both start at column 30; the second line's
+    // two extra cells change the slope of its wash.
     let air = (9 - rows.len()) / 2;
     let db_rows: Vec<u16> = (0..owners.len())
         .filter(|i| {
@@ -754,15 +753,15 @@ fn every_line_of_a_shared_owner_ripples() {
     assert_eq!(db_rows.len(), 2, "db renders shallow under each referent");
     let red = theme::crashed_backdrop();
     let page = theme::page();
-    for y in &db_rows {
+    for (y, rung) in db_rows.iter().zip([400, 420]) {
         assert_eq!(
-            buf[(31, *y)].bg,
+            buf[(30, *y)].bg,
             theme::mix(page, red, 600),
             "db's line washes from its own left edge at {y}"
         );
         assert_eq!(
-            buf[(32, *y)].bg,
-            theme::mix(page, red, 400),
+            buf[(31, *y)].bg,
+            theme::mix(page, red, rung),
             "the first falling rung at {y}"
         );
         assert_eq!(

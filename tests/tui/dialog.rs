@@ -8,6 +8,86 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+#[test]
+fn references_in_the_dialog_dashboard_and_bare_tree() {
+    let dir = temp_dir("tree-references");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server:
+  socket: {}
+processes:
+  - {{name: app, cmd: /bin/sleep, args: ['60'], depends_on: [a, b, pin]}}
+  - {{name: a, cmd: /bin/sleep, args: ['60'], depends_on: [shared]}}
+  - {{name: b, cmd: /bin/sleep, args: ['60'], depends_on: [shared]}}
+  - {{name: shared, cmd: /bin/sleep, args: ['60'], depends_on: [leaf]}}
+  - {{name: leaf, cmd: /bin/sleep, args: ['60']}}
+  - {{name: pin, cmd: /bin/sleep, args: ['60']}}
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "app"], &[]);
+    wait_until(&captured, &["app · idle", "q quit"]);
+    let mut writer = master.take_writer().unwrap();
+    writer.write_all(b"p").unwrap();
+    wait_until(&captured, &["pin \"app\"?"]);
+    writer.write_all(b"\x1b[A").unwrap();
+    wait_until(&captured, &["> confirm"]);
+    writer.write_all(b"\r").unwrap();
+    // Only app is in the dialog's affected set. Its two branches
+    // share a dependency, so the first expands and the second stops.
+    wait_until(
+        &captured,
+        &["pin · app", "● app *", "● shared ↩ ·", "● shared ·"],
+    );
+    writer.write_all(b"\x1b").unwrap();
+    wait_until_gone(&captured, "pin · app");
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+
+    pin_alive_all(&dir, &socket, &["pin"]);
+    for bare in [true, false] {
+        let Window {
+            mut child,
+            captured,
+            master,
+            reader_thread,
+        } = if bare {
+            spawn_tree(&dir, &[], &[])
+        } else {
+            spawn_tui(&dir, &[], &[])
+        };
+        let mut writer = master.take_writer().unwrap();
+        if !bare {
+            wait_until(&captured, &["[1] dashboard"]);
+            writer.write_all(b"\t").unwrap();
+        }
+        wait_until(
+            &captured,
+            &["● pin ↩ * ·", "● pin * ·", "● shared ·", "● shared ↩ ·"],
+        );
+        let screen = screen_text(&captured);
+        assert_eq!(screen.matches("● shared ↩ ·").count(), 2, "{screen}");
+        assert_eq!(screen.matches('↩').count(), 3, "{screen}");
+        writer.write_all(b"q").unwrap();
+        wait_for_exit(&mut child, &captured);
+        reader_thread.join().unwrap();
+    }
+}
+
 /// The verb progress dialog (the pin family, the TREE shape): `p`
 /// streams the walk and the dialog rises at `validated` — the title
 /// naming the verb and the target, the throbber riding the border

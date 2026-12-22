@@ -605,7 +605,7 @@ fn the_row_facts_speak_the_bracket_template() {
     api.pid = Some(4211);
     api.active_preset = Some(PresetName::new("production"));
 
-    let text = name(&summary_row(&api, 0, &Glyphs::ASCII, 0));
+    let text = name(&summary_row(&api, 0, &Glyphs::ASCII, 0, false));
     assert!(
         text.contains("api * · [production] · alive"),
         "the pinned row's fact wears brackets: {text:?}"
@@ -742,7 +742,7 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
 fn summary_row_marks_deferred_processes_in_dim() {
     let mut sidecar = summary("sidecar", State::Alive);
     sidecar.deferred = true;
-    let line = super::summary_row(&sidecar, 0, &Glyphs::ASCII, 0);
+    let line = super::summary_row(&sidecar, 0, &Glyphs::ASCII, 0, false);
     let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
     assert_eq!(text, "● sidecar · alive · deferred");
     let deferred_span = line

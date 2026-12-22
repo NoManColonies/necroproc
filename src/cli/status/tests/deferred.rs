@@ -73,7 +73,7 @@ fn explicit_preset_renders_deferred_on_preset_row_and_bare_one_liner() {
         "2 processes — 2 healthy\n\
          \n\
          * ● app · alive\n\
-         └─ ● worker · alive · [bg] · deferred\n\
+         └─ ● worker ↩ · alive · [bg] · deferred\n\
          * ● worker · alive\n\
          ├─ [bg] · selected · default · deferred\n\
          └─ [fg]\n",

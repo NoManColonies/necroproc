@@ -1,13 +1,14 @@
 //! The status face's pins, byte-exact per shape: the header digest,
 //! the forest walk (pinned roots, strays, the preset rows with their
 //! `· selected`/`· default` markers, every preset's own deps), the
-//! stop-at-name law (bare one-liners, no annotation — the `↪` glyph
-//! retired), the loosened promotion law (shared content-ful deps rise
+//! stop-at-name law (marked references),
+//! the loosened promotion law (shared content-ful deps rise
 //! behind the dim separator; shared bare leaves stay nested), the
 //! unknown-process tail, the marker roles in styled bytes, and the
 //! shared vocabulary (`state_text`, the humanize family) — pure
 //! functions, plain bytes.
 
+use super::Row;
 use super::describe;
 use super::humanize_bytes;
 use super::humanize_pair;
@@ -94,19 +95,19 @@ fn the_row_suffixes_the_health_fact_only_when_it_is_news() {
     api.pid = Some(4211);
     api.health = crate::entity::Health::Pending;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true, true);
+    describe(&mut out, &api, &Styles::PLAIN, Row::Nested);
     assert_eq!(out, "● api · alive · pid 4211 · pending", "{out:?}");
 
     // Healthy is the latch's good news — the row stays clean.
     api.health = crate::entity::Health::Healthy;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true, true);
+    describe(&mut out, &api, &Styles::PLAIN, Row::Nested);
     assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
 
     // No check configured: nothing to say.
     api.health = crate::entity::Health::None;
     let mut out = String::new();
-    describe(&mut out, &api, &Styles::PLAIN, true, true);
+    describe(&mut out, &api, &Styles::PLAIN, Row::Nested);
     assert_eq!(out, "● api · alive · pid 4211", "{out:?}");
 }
 
@@ -202,7 +203,7 @@ fn a_pinned_dep_is_its_own_root_never_a_nested_copy() {
         "2 processes — 2 healthy\n\
          \n\
          \u{f08d} ● api · alive\n\
-         └─ ● postgres · alive\n\
+         └─ ● postgres ↩ · alive\n\
          \u{f08d} ● postgres · alive\n"
     );
 }
@@ -232,7 +233,7 @@ fn a_shared_leaf_stays_nested_everywhere() {
          \u{f08d} ● first · alive\n\
          └─ ● cache · alive\n\
          \u{f08d} ● second · alive\n\
-         └─ ● cache · alive\n"
+         └─ ● cache ↩ · alive\n"
     );
 }
 
@@ -251,7 +252,7 @@ fn a_cycle_terminates_as_one_liners() {
          \n\
          \u{f08d} ◌ alpha · idle\n\
          └─ ◌ beta · idle\n\
-         \x20  └─ ◌ alpha · idle\n"
+         \x20  └─ ◌ alpha ↩ · idle\n"
     );
 }
 
@@ -388,7 +389,7 @@ fn a_stray_edge_into_a_pinned_root_is_a_one_liner() {
          \u{f08d} ● web · alive\n\
          └─ ● cache · alive\n\
          ● api · alive · unpinned\n\
-         └─ ● cache · alive\n"
+         └─ ● cache ↩ · alive\n"
     );
 }
 
@@ -415,7 +416,7 @@ fn a_stray_nested_in_a_stray_is_not_re_rooted() {
          ● api · alive · unpinned\n\
          ├─ ◌ postgres · idle\n\
          │  └─ ◌ redis · idle\n\
-         └─ ◌ redis · idle\n"
+         └─ ◌ redis ↩ · idle\n"
     );
 }
 
@@ -593,9 +594,9 @@ fn the_promoted_block_rises_behind_the_separator() {
         "4 processes — 3 healthy · 1 not running\n\
          \n\
          ● alpha · alive · unpinned\n\
-         └─ ● gamma · alive\n\
+         └─ ● gamma ↩ · alive\n\
          ● beta · alive · unpinned\n\
-         └─ ● gamma · alive\n\
+         └─ ● gamma ↩ · alive\n\
          ─\n\
          ● gamma · alive\n\
          └─ ◌ delta · idle\n"
@@ -796,9 +797,9 @@ fn promotion_counts_only_the_closures_contexts() {
         "4 processes — 3 healthy · 1 not running\n\
          \n\
          ● alpha · alive\n\
-         ├─ ● gamma · alive\n\
+         ├─ ● gamma ↩ · alive\n\
          └─ ● delta · alive\n\
-         \x20  └─ ● gamma · alive\n\
+         \x20  └─ ● gamma ↩ · alive\n\
          ─\n\
          ● gamma · alive\n\
          └─ ◌ epsilon · idle\n"
@@ -923,7 +924,7 @@ fn stop_at_name_rows_take_the_dep_state_roles() {
          \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
          \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
          \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-         \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n"
+         \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m\u{1b}[2m ↩\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n"
     );
 }
 

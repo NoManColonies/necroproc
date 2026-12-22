@@ -36,6 +36,36 @@ fn rows(world: &[ProcessSummary], filter: &BTreeSet<ProcessName>) -> Vec<String>
     .collect()
 }
 
+#[test]
+fn sorted_blocks_keep_the_expanded_owner_but_choose_the_first_visible_leaf() {
+    // y and z promote a in the next round. Its block sorts before z,
+    // but z already expanded x. The filter drops a's testimony.
+    let node = |name, deps: &[&str]| {
+        let mut node = summary(name, State::Alive);
+        node.depends_on = deps.iter().map(|dep| ProcessName::new(*dep)).collect();
+        node
+    };
+    let world = [
+        node("p", &["y", "z"]),
+        node("q", &["y", "z"]),
+        node("y", &["a"]),
+        node("z", &["a", "leaf", "x"]),
+        node("a", &["leaf", "x"]),
+        node("x", &["child"]),
+        node("leaf", &[]),
+        node("child", &[]),
+    ];
+    let text = rows(&world, &seated(&["p", "q", "y", "z"])).join("\n");
+    assert!(
+        text.contains("● a · alive\n  ● leaf · alive\n  ● x ↩ · alive"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  ● leaf ↩ · alive\n  ● x · alive\n    ● child · alive"),
+        "{text}"
+    );
+}
+
 /// A pinned dependent over a shared dep: `a`→`b`←`c`, all alive —
 /// scenario 1's world (a holds cat 1, b cat 2, c cats 2 and 3 — the
 /// categories live on the wire; here the SET is the truth).
@@ -114,7 +144,7 @@ fn a_filter_that_keeps_every_pin_renders_the_unfiltered_tree() {
             String::from("● a * · alive"),
             String::from("  ● b · alive"),
             String::from("● c * · alive"),
-            String::from("  ● b · alive"),
+            String::from("  ● b ↩ · alive"),
         ],
         "the shared leaf rides shallow under both pins, no separator"
     );
@@ -148,10 +178,10 @@ fn a_filter_that_keeps_every_pin_renders_the_unfiltered_tree() {
         unfiltered,
         vec![
             String::from("● a * · alive"),
-            String::from("  ● b · alive"),
+            String::from("  ● b ↩ · alive"),
             String::from("● c * · alive"),
-            String::from("  ● b · alive"),
-            String::from("─────────────"),
+            String::from("  ● b ↩ · alive"),
+            String::from("───────────────"),
             String::from("● b · alive"),
             String::from("  ● d · alive"),
         ],
@@ -366,13 +396,13 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
         text,
         vec![
             String::from("● d * · alive"),
-            String::from("  ● a · alive"),
+            String::from("  ● a ↩ · alive"),
             String::from("● e * · alive"),
-            String::from("  ● a · alive"),
+            String::from("  ● a ↩ · alive"),
             String::from("  ● b · alive"),
-            String::from("─────────────"),
+            String::from("───────────────"),
             String::from("● a · alive"),
-            String::from("  ● b · alive"),
+            String::from("  ● b ↩ · alive"),
             String::from("  ● c · alive"),
         ],
         "the re-reached dep renders in the block: the guard blocked \
@@ -394,15 +424,15 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
         text,
         vec![
             String::from("● d * · alive"),
-            String::from("  ● a · alive"),
+            String::from("  ● a ↩ · alive"),
             String::from("● e * · alive"),
-            String::from("  ● a · alive"),
+            String::from("  ● a ↩ · alive"),
             String::from("  ● b · alive"),
             String::from("● f * · alive"),
             String::from("  ● g · alive"),
-            String::from("─────────────"),
+            String::from("───────────────"),
             String::from("● a · alive"),
-            String::from("  ● b · alive"),
+            String::from("  ● b ↩ · alive"),
             String::from("  ● c · alive"),
         ],
         "the reference face: nothing filtered, nothing moved"

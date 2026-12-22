@@ -23,7 +23,7 @@
 //! is only the knock, the refetch of `/processes` is the truth, and
 //! a hub that goes dark freezes the garnish without ever touching the
 //! verdict. The rows speak the status tree's own dialect (the `├─`
-//! branches, the `↪` references, the fact chain) so the two never
+//! branches, the `↩` references, the fact chain) so the two never
 //! drift.
 //!
 //! Nothing prints on either stdout stream while the bars own the
@@ -385,7 +385,7 @@ fn push_line(
     } else {
         let (text, live) = match summary {
             Some(summary) => (row_text(summary), true),
-            None => (reference(name, "unknown process"), false),
+            None => (format!("{name} · unknown process"), false),
         };
         lines.push(PlanLine {
             bar: false,
@@ -404,15 +404,10 @@ fn push_line(
     for (position, dep) in deps.iter().enumerate() {
         let is_last = position + 1 == count;
         if seen.contains(dep) {
-            let text = if summary.cyclic.contains(dep) {
-                format!("{dep} · (deduped)")
-            } else {
-                reference(dep, "already drawn")
-            };
             lines.push(PlanLine {
                 bar: false,
                 prefix: tree_prefix(&deeper, Some(is_last)),
-                text,
+                text: format!("{dep}{}", crate::cli::glyphs::REFERENCE),
                 name: dep.clone(),
                 live: false,
             });
@@ -473,12 +468,6 @@ fn row_text(summary: &ProcessSummary) -> String {
         text.push_str(" · deferred");
     }
     text
-}
-
-/// A reference row: the name drawn elsewhere (the status tree's own
-/// dialect), never a second copy of the truth.
-fn reference(name: &ProcessName, why: &str) -> String {
-    format!("↪ {name} ({why})")
 }
 
 /// The bar's word for a verb — the -ing form the tree speaks
@@ -586,7 +575,7 @@ fn rise(
                 .push((line.name.clone(), line.prefix.clone(), bar));
         } else {
             let row = multi.add(ProgressBar::hidden());
-            row.set_style(row_style(&line.prefix));
+            row.set_style(row_style(&line.prefix, line.live));
             row.set_message(line.text);
             if line.live {
                 tree.live.push((line.name, row));
@@ -645,8 +634,9 @@ fn spinner_style(
 
 /// A row's face: the prefix and the message, no tick — the line moves
 /// only when the hub knocks.
-fn row_style(prefix: &str) -> ProgressStyle {
-    ProgressStyle::with_template(&format!("{prefix}{{msg}}")).expect("the row template is static")
+fn row_style(prefix: &str, live: bool) -> ProgressStyle {
+    let message = if live { "{msg}" } else { "{msg:.dim}" };
+    ProgressStyle::with_template(&format!("{prefix}{message}")).expect("the row template is static")
 }
 
 /// The stage's word — the wire's hyphenated vocabulary, verbatim.
@@ -804,11 +794,7 @@ mod tests {
                 (true, "".to_owned(), "restarting api".to_owned()),
                 (false, "   └─ ".to_owned(), "redis · alive".to_owned()),
                 (true, "".to_owned(), "restarting web".to_owned()),
-                (
-                    false,
-                    "   └─ ".to_owned(),
-                    "↪ redis (already drawn)".to_owned()
-                ),
+                (false, "   └─ ".to_owned(), "redis ↩".to_owned()),
             ],
             "each process exactly once; the rest reference: {lines:?}"
         );
@@ -831,11 +817,7 @@ mod tests {
             vec![
                 (true, "".to_owned(), "restarting postgres".to_owned()),
                 (true, "".to_owned(), "restarting api".to_owned()),
-                (
-                    false,
-                    "   └─ ".to_owned(),
-                    "↪ postgres (already drawn)".to_owned()
-                ),
+                (false, "   └─ ".to_owned(), "postgres ↩".to_owned()),
             ],
             "the root keeps its own level: {lines:?}"
         );
@@ -854,7 +836,7 @@ mod tests {
                 (
                     false,
                     "   └─ ".to_owned(),
-                    "↪ ghost (unknown process)".to_owned()
+                    "ghost · unknown process".to_owned()
                 ),
             ],
             "the unknown dep is named, not drawn: {lines:?}"
@@ -949,8 +931,7 @@ mod tests {
         assert_eq!(verb_ing("batch revive"), "restarting");
     }
 
-    /// A cyclic return edge already seen above speaks `name · (deduped)`
-    /// (distinct from a non-cyclic repeat's `already drawn`).
+    /// Cyclic returns use the same suffix as shared dependencies.
     #[test]
     fn a_cyclic_back_edge_speaks_deduped() {
         let mut a = dep("a", &["b"]);
@@ -963,9 +944,9 @@ mod tests {
             vec![
                 (true, "".to_owned(), "pinning a".to_owned()),
                 (false, "   └─ ".to_owned(), "b · alive".to_owned()),
-                (false, "      └─ ".to_owned(), "a · (deduped)".to_owned()),
+                (false, "      └─ ".to_owned(), "a ↩".to_owned()),
             ],
-            "cyclic back-edge speaks (deduped): {lines:?}"
+            "cyclic reference: {lines:?}"
         );
     }
 }

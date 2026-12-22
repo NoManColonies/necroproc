@@ -86,7 +86,7 @@ fn row_text(buf: &Buffer, y: u16, from: u16, len: usize) -> String {
 
 /// A summary's row face — the text the walk speaks for it.
 fn face_of(of: &crate::wire::ProcessSummary) -> String {
-    crate::tui::progress::summary_row(of, 0, &Glyphs::ASCII, 0).to_string()
+    crate::tui::progress::summary_row(of, 0, &Glyphs::ASCII, 0, false).to_string()
 }
 
 /// THE BACKSPACE'S STEP IS FIVE MILLISECONDS AND THE FLIGHT IS THE
@@ -138,7 +138,7 @@ fn the_backspace_step_is_five_milliseconds_and_the_flight_is_the_row() {
 #[test]
 fn one_cell_falls_each_step_from_the_right() {
     let (api, _) = the_pair();
-    let row = crate::tui::progress::summary_row(&api, 0, &Glyphs::ASCII, 0);
+    let row = crate::tui::progress::summary_row(&api, 0, &Glyphs::ASCII, 0, false);
     assert_eq!(row.width(), 21, "the sketch's own row");
     let area = Rect::new(29, 0, 21, 1);
     let mut buf = Buffer::empty(Rect::new(0, 0, 60, 1));
@@ -653,6 +653,11 @@ fn a_shared_owner_keeps_its_first_line_and_leaves_the_rest() {
     // db's FIRST line survives; the rest leave; the separator gone.
     let slots: Vec<usize> = leavers.flying().iter().map(|ghost| ghost.slot).collect();
     assert_eq!(slots, vec![2, 3, 5], "web's line and db's other two");
+    let ghosts = leavers.flying();
+    let cells = |i: usize| ghosts[i].line.width() - ghosts[i].lead as usize;
+    assert_eq!(ghosts[1].line, rows_old[3]);
+    assert!(ghosts[1].line.to_string().contains("db ↩"));
+    assert_eq!(cells(1), cells(2) + 2, "the suffix takes two extra steps");
     assert_eq!(held.len(), 6, "the new tree with the ghosts standing");
     assert_eq!(
         held.iter()

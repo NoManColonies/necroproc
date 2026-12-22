@@ -272,21 +272,19 @@ pub(in crate::tui) fn tree_rows_named(
         walked: HashSet::new(),
         refs: &refs,
         summaries,
-        glyphs,
-        throb,
         filter,
         membership,
     };
-    let mut lines: Vec<NamedRow> = Vec::new();
+    let mut lines = Vec::new();
     for root in member_roots(summaries, filter, membership) {
-        walk.visit(&mut lines, &root.name, 0, false);
+        walk.visit(&mut lines, &root.name, 0);
     }
     // THE PROMOTED BLOCK: each shared owner walked once, its block
     // recorded — a walk may promote a further owner (a shared owner
     // holding another), so the rounds run until the set settles; the
     // shallow law keeps every walk total (a promoted name is never
     // deep-walked under anyone).
-    let mut blocks: Vec<(ProcessName, Vec<NamedRow>)> = Vec::new();
+    let mut blocks = Vec::new();
     let mut done = BTreeSet::new();
     loop {
         let pending: Vec<ProcessName> = walk.promoted.difference(&done).cloned().collect();
@@ -298,24 +296,40 @@ pub(in crate::tui) fn tree_rows_named(
         }
         for name in pending {
             let mut block = Vec::new();
-            walk.visit(&mut block, &name, 0, false);
+            walk.visit(&mut block, &name, 0);
             blocks.push((name, block));
         }
     }
-    if !blocks.is_empty() {
-        blocks.sort_by(|a, b| a.0.cmp(&b.0));
-        let width = lines
-            .iter()
-            .chain(blocks.iter().flat_map(|(_, block)| block.iter()))
-            .map(|(row, _)| row.width())
-            .max()
-            .unwrap_or(0);
-        lines.push((separator(width), None));
-        for (_, block) in blocks {
-            lines.extend(block);
+    let split = lines.len();
+    blocks.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, block) in blocks {
+        lines.extend(block);
+    }
+    // Sorting promoted blocks can put a reference above the nested
+    // row that owns its children. Prefer roots, then expanded rows.
+    // Only a leaf takes its first occurrence in display order.
+    let mut masters = HashMap::new();
+    for (i, (summary, depth)) in lines.iter().enumerate() {
+        let expanded = lines.get(i + 1).is_some_and(|(_, next)| next > depth);
+        let master = masters.entry(&summary.name).or_insert(i);
+        if *depth == 0 || (expanded && lines[*master].1 != 0) {
+            *master = i;
         }
     }
-    lines
+    let mut rows: Vec<NamedRow> = lines
+        .into_iter()
+        .enumerate()
+        .map(|(i, (summary, depth))| {
+            let reference = masters[&summary.name] != i;
+            let row = progress::summary_row(summary, depth, glyphs, throb, reference);
+            (row, Some(summary.name.clone()))
+        })
+        .collect();
+    if split < rows.len() {
+        let width = rows.iter().map(|(row, _)| row.width()).max().unwrap_or(0);
+        rows.insert(split, (separator(width), None));
+    }
+    rows
 }
 
 /// One walk's furniture: the promoted names rising behind the
@@ -328,8 +342,6 @@ struct Walk<'a> {
     walked: HashSet<ProcessName>,
     refs: &'a HashMap<&'a ProcessName, usize>,
     summaries: &'a [ProcessSummary],
-    glyphs: &'a Glyphs,
-    throb: usize,
     filter: Option<&'a BTreeSet<ProcessName>>,
     membership: Membership,
 }
@@ -359,10 +371,9 @@ impl<'a> Walk<'a> {
     /// defense, and a closure already walked whole elsewhere).
     fn visit(
         &mut self,
-        lines: &mut Vec<NamedRow>,
+        lines: &mut Vec<(&'a ProcessSummary, usize)>,
         name: &ProcessName,
         depth: usize,
-        cyclic_edge: bool,
     ) {
         let walked = !self.walked.insert(name.clone());
         let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
@@ -371,12 +382,7 @@ impl<'a> Walk<'a> {
         if !is_member(&summary.state, self.membership) {
             return;
         }
-        let row = if walked && cyclic_edge {
-            progress::deduped_row(summary, depth, self.glyphs, self.throb)
-        } else {
-            progress::summary_row(summary, depth, self.glyphs, self.throb)
-        };
-        lines.push((row, Some(name.clone())));
+        lines.push((summary, depth));
         if walked {
             return;
         }
@@ -390,15 +396,9 @@ impl<'a> Walk<'a> {
             if !is_member(&child_summary.state, self.membership) {
                 continue;
             }
-            let is_cyclic = summary.cyclic.contains(&child);
             let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
             if (child_summary.pinned && selected(child_summary, self.filter)) || shared {
-                let row = if is_cyclic && self.walked.contains(&child) {
-                    progress::deduped_row(child_summary, depth + 1, self.glyphs, self.throb)
-                } else {
-                    progress::summary_row(child_summary, depth + 1, self.glyphs, self.throb)
-                };
-                lines.push((row, Some(child.clone())));
+                lines.push((child_summary, depth + 1));
                 // THE PROMOTION GATE: a SELECTED PIN never rises — a
                 // pinned process is already a tree-root (the roots'
                 // own law), its closure living in its own root row,
@@ -418,7 +418,7 @@ impl<'a> Walk<'a> {
                     self.promoted.insert(child);
                 }
             } else {
-                self.visit(lines, &child, depth + 1, is_cyclic);
+                self.visit(lines, &child, depth + 1);
             }
         }
     }

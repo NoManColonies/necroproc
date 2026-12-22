@@ -46,9 +46,8 @@ use crate::entity::State;
 ///   digest word: yellow;
 /// - `fact` — the pid / up / attempt facts: dim;
 /// - `preset` — preset names, chosen or would-be: italic;
-/// - `tree` — the tree glyphs (`└─ ├─ │ ↪`) and the annotations
-///   (`(pinned root)`, `(already drawn)`, `(unknown process)`, a
-///   stray's hypothetical tail): dim;
+/// - `tree` — the tree glyphs (`└─ ├─ │ ↩`) and the annotations
+///   (`unknown process`, `unpinned`): dim;
 /// - `error` — the stderr error line, glyph + message in one span:
 ///   red + bold;
 /// - `header_count` — the header's process count: bold;

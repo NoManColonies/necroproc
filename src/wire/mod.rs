@@ -96,9 +96,8 @@ pub struct ProcessSummary {
     pub depends_on: Vec<ProcessName>,
     /// Direct dependencies of this process that participate in a cycle
     /// in the catalog's UNION dependency graph (top-level shorthand +
-    /// every preset's `depends_on`), sorted by name. Clients read this
-    /// mark to render `· (deduped)` on already-drawn cyclic back-edges
-    /// without re-deriving cycles client-side.
+    /// every preset's `depends_on`), sorted by name. This is a graph
+    /// fact independent of how a client displays repeated names.
     #[serde(default)]
     pub cyclic: Vec<ProcessName>,
     /// Whether the active (or default-pin when unselected) preset is a

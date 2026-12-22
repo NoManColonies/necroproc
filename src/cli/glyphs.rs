@@ -145,6 +145,9 @@ pub const DEPS_FAILED: &str = "◉ "; // U+25C9 — the same stoppage, held
 pub const BANISHED: &str = "○ "; // U+25CB — the hollow rest
 pub const IDLE: &str = "◌ "; // U+25CC — the dotted never-was
 
+/// A tree reference suffix, including its leading space in every theme.
+pub const REFERENCE: &str = " ↩";
+
 /// The in-flight throbber's two frames — the resting hollow and the
 /// beating fisheye, alternating on the beat ([`throb_glyph`]). The
 /// static surfaces speak [`THROB_REST`]; an animated surface walks
@@ -537,6 +540,11 @@ mod tests {
     /// deserves its exactness.
     #[test]
     fn the_static_set_is_single_width_and_exact() {
+        assert_eq!(super::REFERENCE, " \u{21a9}");
+        assert_eq!(
+            unicode_width::UnicodeWidthStr::width(super::REFERENCE.trim()),
+            1
+        );
         assert_eq!(super::ALIVE, "\u{25cf} ");
         assert_eq!(super::DEGRADED, "\u{25cf} ");
         assert_eq!(super::CRASHED, "\u{25c9} ");

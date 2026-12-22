@@ -43,8 +43,11 @@ fn preset_swap_shows_the_named_peer_wait_in_the_footer() {
     wait_process(&socket, "app", |p| {
         p["active_preset"] == "solo" && p["state"] == "alive"
     });
+    // The live output can already be visible behind the dialog.
+    // Wait for Esc to dismiss it before sending the next key.
+    wait_until(&captured, &["pin · app", "SOLO-LIVE"]);
     writer.write_all(b"\x1b").unwrap();
-    wait_until(&captured, &["SOLO-LIVE"]);
+    wait_until_gone(&captured, "pin · app");
     writer.write_all(b"q").unwrap();
     wait_for_exit(&mut child, &captured);
     reader_thread.join().unwrap();

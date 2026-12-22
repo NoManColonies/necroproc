@@ -494,11 +494,10 @@ fn the_pinned_dependency_roots_beside_its_parent() {
     let tree = loop {
         let (tree, _table) = wait_halves(&captured);
         let joined = tree.join("\n");
-        let postgres_rows = tree
-            .iter()
-            .filter(|row| row.contains("postgres * · [default] · alive · pid "))
-            .count();
-        if joined.contains("api * · [default] · alive") && postgres_rows >= 2 {
+        if joined.contains("api * · [default] · alive")
+            && joined.contains("postgres ↩ * · [default] · alive · pid ")
+            && joined.contains("postgres * · [default] · alive · pid ")
+        {
             break tree;
         }
         assert!(
@@ -515,7 +514,7 @@ fn the_pinned_dependency_roots_beside_its_parent() {
         .expect("api's root row");
     let postgres_leads: Vec<usize> = tree
         .iter()
-        .filter(|row| row.contains("postgres * · [default] · alive · pid "))
+        .filter(|row| row.contains("postgres "))
         .map(|row| lead(row))
         .collect();
     assert_eq!(
