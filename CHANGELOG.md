@@ -1,5 +1,226 @@
 # Changelog
 
+## 0.5.0 — 2026-12-22
+
+The fourth tagged release — the secrets release. A secret lives in
+the OS keychain behind a `secret` verb family and reaches a process,
+a preset or a hook through one `secrets` list, read fresh on every
+attempt; the environment chain gains a file `prefix`, a name
+whitelist and a prefix cut; and the client gets a face of its own —
+a theme roster with light and dark modes, a settings file with its
+own page, a log page, and a report to a Herdr pane. The daemon's
+dependency gate learns to speak, to count a degraded dependency as
+ready, and to stay out of an in-place restart's way; processes can
+declare each other exclusive with `conflict_with`; banners wear a
+time zone; and a screen clear no longer has to cost the scrollback.
+
+### Breaking changes
+
+- The process and preset key `watchs` is renamed `watches`. The old
+  spelling still reads, as an alias; both spellings in one mapping
+  are a duplicate field error. Only `watches` is written back.
+- An `env_files` entry table now refuses unknown keys: a typo in
+  `optional` or `prefix` fails the parse, naming the key and the
+  line, where it was silently ignored before. A table without
+  `path`, or an entry of neither shape, refuses too.
+- `POST /pin` answers 409 where it used to report success. A
+  process mid-walk refuses before anything is declared (`app is
+  swapping to b — ask again when the walk lands`), and a swap whose
+  `on_restart` hook fails answers `pin failed: …` instead of
+  streaming a success frame.
+- `status` and the streamed verb trees mark a deduped row with a `↩`
+  suffix on its name. The old `· (deduped)` and `↪ … (already drawn)`
+  dialects are gone; output parsers must move.
+- `last_death.reason` can read `deps-failed`; a client that does not
+  know the word fails that summary.
+- The TUI retires two keys: `D` (the log modal — the log is a page
+  now) and `t` (the theme dialog — themes are edited on the setting
+  page).
+
+### Secrets
+
+- `necroproc secret` is a new verb family, local to the machine: no
+  daemon, no socket, no state file. `create NAME` takes the value
+  from a hidden terminal prompt (typed once; the buffer is wiped
+  when the command ends) or from a pipe, read to EOF. An existing
+  name asks before an overwrite at a terminal and needs `--force`
+  from a pipe; `--restart` then batch-restarts the living processes
+  that read the secret, after the daemon is asked who they are.
+  `delete`, `list`, `export`, `import` and `migrate` complete the
+  family.
+- The store is one versioned JSON credential in the OS keychain —
+  the login Keychain on macOS, the Secret Service on Linux — with a
+  64 KiB ceiling and a per-user file lock around every write. Values
+  ride in zeroizing buffers and never appear in a log, an error or a
+  wire frame. `secret migrate` folds the entries of an older layout
+  into the vault.
+- `secrets` is a new list on processes, presets and the `pre_spawn`
+  and `before_init` hook entries: `{ name, env }` pairs. The value
+  is read from the keychain at every raise, as the last stroke of
+  the environment chain, so a rotated value is picked up without a
+  restart of the daemon. A missing secret refuses the raise and the
+  banner names it. A hook reads only its own secrets — and only
+  those two hook lists take any: `on_restart`, `on_healthy` and the
+  teardown hooks refuse the key at load.
+- `secret export` writes the chosen secrets as plaintext vault
+  JSON: bare, it opens a picker; `--export NAME...` skips it.
+  `secret import` reads stdin or `--file`, validates the whole
+  document, then merges once under the lock — `--force` replaces
+  without asking (required from a pipe), `--restart` restarts the
+  readers of what changed.
+- On macOS, device owner authentication (Touch ID or the system
+  password) guards every secret overwrite and export, and every
+  daemon restart of a process that consumes a secret: a config
+  apply, a manual restart, a revive, a preset swap. The prompt is
+  decided from the declared references, never by reading the vault;
+  an operation that touches no secret consumer stays silent, and a
+  mixed batch asks once.
+
+### Config
+
+- An `env_files` entry can take a `prefix`: `{ path, optional,
+  prefix }`. Every variable the file defines joins the environment
+  as the prefix plus its own name, and under no other; the prefix is
+  literal.
+- `env_whitelist` is a new list on processes, presets and every hook
+  list: regular expressions a delivered name must match whole. The
+  gate sits between the env files and the `env` map — a bequeathed
+  name, a name the same-level `env` map declares, or a secret rides
+  past it. Absent or null means no gate; `[]` delivers nothing.
+  Process and preset lists are a union.
+- `strip_env_prefixes` cuts a prefix off a delivered name: the
+  longest listed prefix the name begins with comes off, once. Names
+  the same-level `env` maps declare stand whole, and the whitelist
+  reads the name before the cut.
+- `conflict_with` declares a process or preset exclusive with
+  others; one declaration blocks both start orders. New starts and
+  preset swaps refuse with 409 (`conflict_with: api (prod) blocked
+  by local, proxy`). `?force=true` skips the guard for that one
+  request; a running coexistence is never rechecked.
+- `screen.clear_on_start` (process and preset, default `false`)
+  moves the visible output into scrollback before every spawn
+  banner instead of erasing it. `screen.preserve_scrollback`
+  (default `false`, independent) does the same for the child's own
+  full screen clears, and drops its scrollback erase on the primary
+  screen.
+- `server.timezone` names an IANA zone for the daemon's screen
+  banners; the stamps read RFC 3339 at second precision. The default
+  is UTC; an unknown zone refuses.
+- `on_restart` and `on_healthy` are new preset-owned hook lists.
+  `on_restart` runs on the incoming instruction before anything is
+  retired and streams both channels to the screen; a hook that
+  fails, exits non-zero or times out refuses the whole restart and
+  the old child stays. `on_healthy` runs once per attempt at the
+  first ready landing, without holding the state.
+- `deferred` syncs through `config apply`: a change to the flag
+  alone restarts nothing and takes effect at the next gate decision.
+  An edit to `conflict_with`, `screen`, `server.timezone`, the two
+  hook lists, or a hook's `secrets`, `env_whitelist` or
+  `strip_env_prefixes` is a sync in the same way.
+- `[ui.theme]` joins the yaml's `[ui]` — `light` and `dark` naming
+  a theme, `default` picking `light`, `dark` or `system` — as the
+  legacy seat; the client's settings file (under The TUI) is the
+  live one.
+- `[integration.herdr]` and `[integration.herdr.app]`, each with an
+  `enabled` switch (default off; a root-only section), turn on the
+  TUI's report to a Herdr pane or a Herdr App core: one rollup —
+  `idle`, `working` (anything in flight, a background operation
+  included) or `blocked` (a crashed or `deps-failed` process).
+
+### The wire
+
+- `GET /secrets/{name}/references` answers who reads a secret: flat
+  `{ process, preset, state }` rows, the state read at query time.
+  An unknown name answers an empty list, never a refusal.
+- `POST /secrets/{name}/approve` grants a single-use token for a
+  secret's living readers; `POST /secrets/{name}/restart` takes it
+  as the body and answers the restart batch's receipt. The value
+  never crosses the socket.
+- Every refused dependency gate leaves exactly one line on the
+  process's own screen: `stopped #N (deps-failed)` when an attempt
+  died for it, `spawn #M (reason) refused (landing)` when none did.
+- The dependency gate counts a dependency ready when its attempt is
+  live — `alive` or `degraded`, by either cause — instead of asking
+  for its health; a still-rising dependency is bounded by a 30 s
+  timeout. The gate rides the closure voices alone: `spawn`,
+  `respawn`, a preset swap and a drifted config apply re-kick a
+  crashed or held dependency and wait for it, while a manual
+  restart, a revive, a file-change restart and an apply's execution
+  change start at once and land `degraded deps` over a dead one.
+- A retry refused with a live child in its frame lands back on
+  `degraded deps` — same pid, uptime unbroken — instead of the
+  `deps-failed` hold.
+- `describe` lists a process's and a preset's secret names.
+- The committed `necroproc.schema.json` speaks every field this
+  release adds, and lists `watchs` and `env_filters` as deprecated
+  aliases.
+
+### The CLI
+
+- `necroproc secret create`, `delete`, `list`, `migrate`, `export`
+  and `import` (see Secrets).
+- `--setting PATH` (or `NECROPROC_SETTING`) points the client at a
+  settings file; the default is `necroproc-setting.toml` beside the
+  resolved config.
+- `status` marks a deduped row `name ↩`; the progress tree freezes
+  `name ↩` too, and names an unknown process in words.
+- `config verify` warns while the yaml still carries a `[ui]`
+  section and no settings file exists.
+
+### The TUI
+
+- Four pages: `1` dashboard, `2` monitor, `3` log, `4` setting;
+  `H` / `L` cycle them. The log is a page, not a modal —
+  severity-styled rows, live at the tail, `↑/↓` and PgUp/PgDn to
+  walk back, `G` to return. A filter strip of four boxes (Debug,
+  Info, Warning, Error) rides above it: `←/→` walk, `space` toggles,
+  a click does both. The view filters; the ring stays whole.
+- The client owns a settings file, `necroproc-setting.toml`, beside
+  the config: `glyphs`, `ring_capacity`, `skip_intro` and a
+  `[theme]` table. Its presence is the whole switch — while it
+  exists the yaml's `[ui]` is ignored, and a boot that finds a yaml
+  `[ui]` and no file offers the migration after the first paint.
+  The full window watches the file and applies each field live,
+  with no dialog; a bad edit keeps the last good face and names the
+  error in the footer. Flags and environment variables still win
+  over it.
+- The setting page edits that file: `↑/↓` select, `space`
+  interact, `r` reset, `enter` save. A theme row opens a selector
+  pane to the right whose walked option is previewed over the whole
+  frame; `←` or `h` closes it. The mode row picks light, dark or
+  system.
+- Themes: nine per mode, `dracula` and `dracula-light` at their
+  heads. `0` and the corner icon flip the mode and write the file
+  directly — a first flip from a yaml `[ui]` carries the resolved
+  values into the new file. `system` follows the machine's
+  appearance, read once at boot.
+- `s` locks the window: the shutdown page drains the living tree as
+  each process rests, every key is dead but ctrl-c, and the window
+  closes when the last one rests.
+- With the Herdr integration enabled the TUI reports its rollup to
+  the pane it runs in (through the `herdr` CLI) and to a Herdr App
+  core (OSC 7501 on stdout), and releases the pane on quit.
+
+### Under the hood
+
+- One dependency gate: the second, unreached copy under the forest
+  is gone, with its poller.
+- Approval and the conflict check project the incoming edges over
+  the live forest, so a dependency the request itself retires no
+  longer blocks it.
+- A bounded VT filter rewrites a child's screen clears before they
+  are parsed, when `screen.preserve_scrollback` is on.
+- The stop path writes Ctrl-C (`0x03`) to the retiring attempt's
+  PTY master, as a terminal does; a failed write logs a warning and
+  sends no substitute signal.
+- New dependencies: `keyring-core` with the platform stores,
+  `objc2-local-authentication`, `dialoguer`, `zeroize`, `regex`,
+  `dark-light` and `toml`.
+- The dev container gains a Secret Service (`just keyring-unlock`
+  rebuilds its bus and keyring), and its cargo and rustup homes
+  move under the repository's `.cache/` — recreate the container
+  once (`docker rm -f necroproc-dev`, then `just dev`).
+
 ## 0.4.0 — 2026-12-17
 
 The third tagged release — the environment release. A process's
