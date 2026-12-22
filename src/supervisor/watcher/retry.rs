@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use crate::entity::AttemptPump;
 use crate::entity::DeferredWait;
+use crate::entity::DegradedReason;
 use crate::entity::DependencyEdge;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
@@ -42,8 +43,8 @@ use super::walk::walk_gate;
 ///    hold is never stuck refusing on a dep it can re-raise.
 /// 3. THE GATE: the shared walk gate accepts degraded deps too.
 ///    A dep in a terminal state refuses NOW (the burn wave —
-///    every ancestor's gate lands here too, the whole chain back to
-///    `deps-failed` within one poll of the refusal); the window is
+///    childless nodes return to `deps-failed`, but a live re-kick
+///    returns to dependency degradation); the window is
 ///    bounded by [`GATE_TIMEOUT`]. The node's own mark is re-checked
 ///    every beat: a kill in flight (the unpin's `dying` claim) aborts
 ///    the retry before any raise — the queued kill owns the flow.
@@ -53,7 +54,7 @@ use super::walk::walk_gate;
 ///    deps-retry voice, the standard machinery. A raise failure lands
 ///    `crashed` — the preset kept, awaiting manual restart.
 ///
-/// THE ALWAYS-LANDS WORD: the hold is the retry's landing, seated
+/// THE ALWAYS-LANDS WORD: the hold is the retry's fallback, seated
 /// before anything else — an unwind or a task-drop mid-gate replays it
 /// through the guard; the happy path DISCHARGES it before the dispatch
 /// (from there the raise owns the mark — `raise_attempt`'s guarded
@@ -236,27 +237,33 @@ pub(super) async fn drive_retry(
         GateVerdict::Opened => {}
         GateVerdict::Preempted => return,
         GateVerdict::Refused(_) => {
-            if !InFlight::Retry.land(meta, State::DepsFailed) {
+            // Only a dependency-degraded re-kick can bring a live child.
+            // try_wait caches an exit for the next death poll; leave its
+            // child and pump together and let that poll speak alone.
+            let live = child.as_mut().is_some_and(|slot| {
+                slot.try_wait()
+                    .expect("try_wait on our own child")
+                    .is_none()
+            });
+            let landing = if live {
+                State::Degraded(DegradedReason::Dependency)
+            } else {
+                State::DepsFailed
+            };
+            if !InFlight::Retry.land(meta, landing.clone()) {
                 return;
             }
             *word.lock().expect("the landing word's lock") = None;
-            tracing::info!(%name, "the retry's gate refused — back to the hold");
+            tracing::info!(%name, ?landing, "the retry's gate refused");
             drop(meta.release_deferred_holds());
-            // An exit during the drive belongs to the next death poll.
-            // try_wait caches its status; leave the child and pump together.
-            if let Some(slot) = child.as_mut() {
-                if slot
-                    .try_wait()
-                    .expect("try_wait on our own child")
-                    .is_some()
-                {
-                    return;
-                }
-            } else if pump.is_some() {
-                super::death::gate_death(name, meta, pump.take());
+            if child.is_some() && !live {
                 return;
             }
-            super::walk::refusal_notice(meta, RaiseReason::DepsRetry, &State::DepsFailed);
+            if !live && pump.is_some() {
+                super::death::gate_death(name, meta, pump.take());
+            } else {
+                super::walk::refusal_notice(meta, RaiseReason::DepsRetry, &landing);
+            }
             return;
         }
     }
@@ -309,7 +316,7 @@ pub(super) async fn drive_retry(
     );
 }
 
-/// The retry's refusal path: the command mark reverts to the hold —
+/// Missing selection or handle: the command mark reverts to the hold —
 /// atomically, never overwriting a rival's `Dying`/`Banished` claim
 /// (a kill in flight owns the state; the queued kill owns the flow).
 /// send_if_modified: a lost revert bumps nothing (the ghost-notify

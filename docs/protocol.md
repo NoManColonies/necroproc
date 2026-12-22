@@ -370,7 +370,10 @@ back — no verb touches the parents, the recovery IS the watchdog.
 The single `restart` verb gains one entry row: a
 `degraded(dependency)` target follows the `deps-failed` shape — the
 retry cascade flips the dead direct deps into their own walks (the
-re-kick), awaits the gate, raises. One verb, the whole closure up.
+re-kick), awaits the gate, raises. If the gate refuses while the child
+is still running, the target returns to `degraded(dependency)` with
+the same PID and uninterrupted uptime. The notice reads
+`spawn #M (deps-retry) refused (degraded deps)`.
 
 ### Geometry and the resize seat
 

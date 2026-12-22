@@ -60,7 +60,8 @@ impl Grimoire {
             // THE RETRY SHAPE — the hold, and (since the degrade) the
             // dependency-degraded mark too: the retry cascade IS its
             // re-kick (flip the dead direct deps into their own
-            // walks, await the gate, raise). A check-degraded mark
+            // walks, await the gate, raise). A refused gate restores
+            // this mark if the child is still live. A check-degraded mark
             // stays the walk shape — a manual restart of an unwell
             // child is a restart, not a dep re-kick.
             State::DepsFailed | State::Degraded(DegradedReason::Dependency) => {

@@ -1043,10 +1043,11 @@ meeting a dep mid-`dying` (an old shape's prune still walking its
 ladder) waits the ladder out (bounded) and re-raises it fresh. Then
 the gate (ready `alive` or `degraded`, terminal deps refusing fast), then the
 raise via the standard machinery (dispatched onto the runtime — the
-evaluators need it). A gate refusal or a raise
-failure burns the node back to `deps-failed` (the leaf) or `crashed`;
-every ancestor's gate lands on the same refusal, so the burn wave
-reverts the whole chain — no timers, no auto-retry: the watchable
+evaluators need it). A refused gate restores `degraded deps` if the
+original child is still running. Its PID and uptime survive, and the
+watchdog can clear the mark when its dependencies recover. Otherwise
+the gate lands `deps-failed`; a failed raise lands `crashed`. These
+terminal states propagate refusal up the chain — no timers, no auto-retry: the watchable
 states are the only command channel, and a kill (the unpin's `Dying`
 claim) preempts a running cascade before any raise. Crash reasons: `exited
 (code)` (any self-exit; no auto-respawn), `spawn-failed` (bad env file, cmd

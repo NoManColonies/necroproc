@@ -47,6 +47,7 @@ pub(super) fn refusal_notice(meta: &Arc<ProcessMetadata>, reason: RaiseReason, l
     let words = match landing {
         State::Crashed(cause) => cause.as_text(),
         State::DepsFailed => "deps-failed".to_owned(),
+        State::Degraded(crate::entity::DegradedReason::Dependency) => "degraded deps".to_owned(),
         _ => unreachable!("unexpected gate landing"),
     };
     meta.write_banner(&format!(

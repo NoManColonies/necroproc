@@ -253,10 +253,11 @@ fn refused_revive_keeps_the_original_crash_record() {
     assert_eq!(summary(&processes(&socket), "app")["last_death"], original);
 }
 
-fn retry_with_failing_probe(dir: &Path) -> (Daemon, PathBuf) {
+fn retry_with_failing_probe(dir: &Path) -> (Daemon, PathBuf, serde_json::Value) {
     let probe = dir.join("probe");
     let listener = UnixListener::bind(&probe).unwrap();
     let exit = dir.join("exit");
+    // Config expansion turns $$$$ into the shell's $$ (its own PID).
     let (daemon, socket) = start(
         dir,
         &format!(
@@ -268,7 +269,7 @@ fn retry_with_failing_probe(dir: &Path) -> (Daemon, PathBuf) {
       uds: {{path: {}, timeout: 2s}}
   - name: app
     cmd: /bin/sh
-    args: [-c, 'until test -f {}; do sleep 0.05; done; exit 3']
+    args: [-c, 'until test -f {}; do sleep 0.05; done; echo still-running-$$$$; exit 3']
     depends_on: [dep]
 "#,
             probe.display(),
@@ -280,31 +281,42 @@ fn retry_with_failing_probe(dir: &Path) -> (Daemon, PathBuf) {
     drop(listener);
     necroproc::util::signal::signal_group(pid(&socket, "dep"), libc::SIGKILL);
     wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+    let before = summary(&processes(&socket), "app").clone();
     restart(&socket);
     wait_for_process(&socket, "dep", |p| p["state"] == "rising");
-    (daemon, socket)
+    (daemon, socket, before)
 }
 
 #[test]
 fn retry_refusal_with_a_live_child_writes_only_a_notice() {
     let dir = temp_e2e_dir("np-gate-live-");
-    let (_daemon, socket) = retry_with_failing_probe(&dir);
+    let (_daemon, socket, before) = retry_with_failing_probe(&dir);
     let dump = wait_for_dump(
         &socket,
         "app",
-        "spawn #2 (deps-retry) refused (deps-failed)",
+        "spawn #2 (deps-retry) refused (degraded deps)",
     );
     assert_eq!(dump.matches("refused (").count(), 1);
-    assert!(summary(&processes(&socket), "app")["last_death"].is_null());
+    let snapshot = processes(&socket);
+    let app = summary(&snapshot, "app");
+    assert!(is_degraded(app, "dependency"));
+    let original = before["pid"].as_u64().unwrap();
+    assert_eq!(app["pid"], original);
+    assert!(app["uptime_ms"].as_u64().unwrap() > before["uptime_ms"].as_u64().unwrap());
+    assert!(app["last_death"].is_null());
     // The original attempt still owns the PTY and can exit normally.
     std::fs::write(dir.join("exit"), "").unwrap();
-    wait_for_dump(&socket, "app", "crashed #1 (exited (code 3))");
+    let dump = wait_for_dump(&socket, "app", "crashed #1 (exited (code 3))");
+    assert!(
+        dump.contains(&format!("still-running-{original}")),
+        "{dump}"
+    );
 }
 
 #[test]
 fn self_exit_during_a_refused_retry_gets_only_the_crash_line() {
     let dir = temp_e2e_dir("np-gate-exit-");
-    let (_daemon, socket) = retry_with_failing_probe(&dir);
+    let (_daemon, socket, _) = retry_with_failing_probe(&dir);
     std::fs::write(dir.join("exit"), "").unwrap();
     let dump = wait_for_dump(&socket, "app", "crashed #1 (exited (code 3))");
     assert_eq!(dump.matches("crashed #").count(), 1);
