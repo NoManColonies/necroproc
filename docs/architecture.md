@@ -905,7 +905,7 @@ One `ProcessMetadata` per configured process. It holds:
 - `attempts`: the completed-attempt counter (restarts).
 - `last_death`: the ending the daemon witnessed, in the banner's own
   vocabulary — the twin record of the death banner (a revive does not erase
-  it; the history is the point).
+  it; a refusal notice without an ending does not replace it).
 - `deferred_gate` + `deferred_permits`: per-incarnation `Semaphore` +
   `Notify` barrier holding a `deferred: true` process until every dependee
   raising it resolves (reset on `banish()`), plus the dependee's ledger of
@@ -1057,9 +1057,11 @@ the walk runs before every raise, plain-pipe, own process group, its
 banners on the process's screen; a flagged hook's stdout is the env
 bequest, its deltas overlaying the config env layers, never
 displacing them). THE POSTMORTEM WALK: every witnessed death (a crash,
-a kill ladder's ending, a healthcheck verdict — never a transition: a
-restart or a preset swap does not run postmortem) runs
-the dead attempt's `postmortem` liturgy right after its death banner,
+a kill ladder's ending, a healthcheck verdict, or a dependency gate
+refusal after retirement) runs the selected preset's `postmortem` hooks
+right after its death banner. A refused swap uses the new preset over
+the old attempt with `NECROPROC_DEATH_REASON=deps-failed`. A restart
+that reaches its raise skips postmortem. The banner's reason travels as
 `NECROPROC_DEATH_REASON` in the hook env; a hook failure warns and
 the walk continues — the lifecycle state is untouched. At shutdown
 the walks sit inside the settle (ladders → walks → at-rest →

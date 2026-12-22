@@ -23,7 +23,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-int]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 100\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: dep\n    cmd: {poltergeist}\n    args: [--stdout-text, dep-up, --stdout-every, \"200\"]\n  - name: root\n    cmd: {poltergeist}\n    args: [--ignore-int]\n    depends_on: [dep]\n    stop_timeout: 1500ms\n    postmortem:\n      - cmd: /bin/sh\n        args: [-c, 'echo ending=\"$NECROPROC_DEATH_REASON\"']\n",
             socket.display()
         ),
     )
@@ -62,8 +62,18 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
     wait_for_process(&socket, "dep", |p| {
         p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
     });
+    let dump = wait_for_dump(&socket, "root", "postmortem #1 ok");
+    let death = "stopped #1 (deps-failed)";
+    assert_eq!(dump.matches(death).count(), 1, "{dump}");
+    assert!(dump.find(death).unwrap() < dump.find("postmortem #1:").unwrap());
+    assert!(dump.contains("ending=deps-failed"), "{dump}");
+    assert!(!dump.contains("refused ("), "{dump}");
     let snapshot = processes(&socket);
     let held = summary(&snapshot, "root");
+    assert_eq!(
+        held["last_death"],
+        serde_json::json!({"attempt":1,"reason":"deps-failed"})
+    );
     // NO RAISE EVER SPOKE: the walk killed the live attempt (the old
     // child is gone, pid null) and the gate refused before any raise —
     // the counter still says one lived attempt.

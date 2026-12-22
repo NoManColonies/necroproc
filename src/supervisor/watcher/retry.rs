@@ -78,14 +78,7 @@ pub(super) async fn drive_retry(
             .ok()
             .flatten()
         {
-            landing_meta.state.send_if_modified(|state| {
-                if matches!(state, State::RetryingDeps) {
-                    *state = w.clone();
-                    true
-                } else {
-                    false
-                }
-            });
+            InFlight::Retry.land(&landing_meta, w);
         }
     });
     // THE STREAM'S SLOT, consumed first: a streamed walk installed an
@@ -243,9 +236,27 @@ pub(super) async fn drive_retry(
         GateVerdict::Opened => {}
         GateVerdict::Preempted => return,
         GateVerdict::Refused(_) => {
+            if !InFlight::Retry.land(meta, State::DepsFailed) {
+                return;
+            }
+            *word.lock().expect("the landing word's lock") = None;
             tracing::info!(%name, "the retry's gate refused — back to the hold");
-            abort_retry(meta);
             drop(meta.release_deferred_holds());
+            // An exit during the drive belongs to the next death poll.
+            // try_wait caches its status; leave the child and pump together.
+            if let Some(slot) = child.as_mut() {
+                if slot
+                    .try_wait()
+                    .expect("try_wait on our own child")
+                    .is_some()
+                {
+                    return;
+                }
+            } else if pump.is_some() {
+                super::death::gate_death(name, meta, pump.take());
+                return;
+            }
+            super::walk::refusal_notice(meta, RaiseReason::DepsRetry, &State::DepsFailed);
             return;
         }
     }
@@ -304,12 +315,5 @@ pub(super) async fn drive_retry(
 /// send_if_modified: a lost revert bumps nothing (the ghost-notify
 /// wedge — see [`claim_spawn`]).
 pub(super) fn abort_retry(meta: &ProcessMetadata) {
-    meta.state.send_if_modified(|state| {
-        if matches!(state, State::RetryingDeps) {
-            *state = State::DepsFailed;
-            true
-        } else {
-            false
-        }
-    });
+    InFlight::Retry.land(meta, State::DepsFailed);
 }

@@ -119,9 +119,8 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
         "the hold keeps its closure — the failed dep included"
     );
     let _ = handle;
-    assert!(
-        !screen_text(&meta).contains("spawn #1"),
-        "no attempt ever executed: {text:?}",
-        text = screen_text(&meta)
-    );
+    wait_for_async(|| screen_text(&meta).contains("spawn #1 (spawn) refused (deps-failed)")).await;
+    assert_eq!(screen_text(&meta).lines().count(), 1);
+    assert_eq!(*meta.last_death.lock(), None);
+    assert_eq!(meta.attempts.load(std::sync::atomic::Ordering::Relaxed), 0);
 }

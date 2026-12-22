@@ -72,6 +72,9 @@ pub enum DeathReason {
     Crashed(CrashReason),
     /// The kill ladder owned the ending (unpin drop / pruned dep).
     Unpin,
+    /// The walk ended an attempt but its dependency gate refused.
+    #[serde(rename = "deps-failed")]
+    DepsFailed,
 }
 
 impl DeathReason {
@@ -82,6 +85,7 @@ impl DeathReason {
         match self {
             Self::Crashed(reason) => format!("crashed #{attempt} ({})", reason.as_text()),
             Self::Unpin => format!("stopped #{attempt} (unpin)"),
+            Self::DepsFailed => format!("stopped #{attempt} (deps-failed)"),
         }
     }
 
@@ -94,6 +98,7 @@ impl DeathReason {
         match self {
             Self::Crashed(reason) => reason.as_text(),
             Self::Unpin => String::from("unpin"),
+            Self::DepsFailed => String::from("deps-failed"),
         }
     }
 }
@@ -101,10 +106,9 @@ impl DeathReason {
 /// The daemon's record of the last ending it WITNESSED: the
 /// summary row's `last death` fact. Written exactly where
 /// `write_death_banner` speaks (the two are one law — the row can
-/// never disagree with the pane's banner), so a restart or a preset
-/// swap — a transition, not a death — records NOTHING: the fresh
-/// attempt's raise banner owns that boundary. A failed raise, silent
-/// today, records nothing either. Persists across later attempts: a
+/// never disagree with the pane's banner). A restart that reaches
+/// its raise records nothing; a gate refusal after retirement records
+/// the ending. Persists across later attempts: a
 /// revived process stays honest about what killed it before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

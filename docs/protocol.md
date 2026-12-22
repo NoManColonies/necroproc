@@ -223,7 +223,8 @@ A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 configured, the implicit default — `pending`, `healthy`, `failed`),
 `pid` + `uptime_ms` (the live states only: `alive` and `degraded`),
 `restarts`, `last_death` (the witnessed
-ending, in the banner's vocabulary), `pinned`, `active_preset`,
+ending, including `{"attempt":1,"reason":"deps-failed"}` when the
+gate refused after ending attempt 1), `pinned`, `active_preset`,
 `default_pin_preset`, `default_dep_preset`, `presets` (the picker's
 catalog — each `PresetSummary { name, depends_on, deferred }`), `depends_on`,
 `cyclic` (the direct deps participating in a cycle in the catalog's union
@@ -594,7 +595,7 @@ restart classification, verbatim: a settled edit to a file feeding the SELECTED 
 RUNNING process restarts in place under the `file-change` voice (the
 fresh attempt re-reads the file at raise — env resolution is
 spawn-time — so new values flow with no further machinery; the
-retiring attempt writes no death banner and records nothing in
+retiring attempt that reaches the next raise records nothing in
 `LastDeath`); a file feeding only UNSELECTED presets does nothing —
 the next swap or summon reads it naturally. Rapid successive edits
 fold to ONE restart (the debounce), and a DELETED file restarts
@@ -623,7 +624,7 @@ class gets its runtime action:
 - **Kept**: the view syncs (the new config's vocabulary), then the
   classification runs — an execution change (`cmd`, `cwd`, `args`,
   `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`) in the selected-and-running preset RESTARTS
-  IN-PLACE (`spawn #N (config-apply)`, no death banner, no
+  IN-PLACE (on reaching `spawn #N (config-apply)`, no death banner, no
   `LastDeath`; the screen persists, the tail stays, the pin survives);
   a vanished running preset re-derives BY ROLE (the pin default for a
   pinned root, the dep default for an unpinned one) and restarts; a
@@ -680,9 +681,8 @@ The middle token is the attempt's PRESET — the same selection the summary
 row carries, so the line cannot disagree with it. The raise separator
 speaks the preset the attempt was raised under (after a preset swap, the
 NEW one — selection strictly precedes the separator). A death banner
-speaks the preset the dying attempt ran under (a swap or a restart
-writes no death banner — a transition's only banner is its fresh
-raise — so an old preset's name never leaks onto a new attempt's edge).
+names the current selection. If a swap stops the old attempt but its
+dependency gate refuses, the banner names the new preset.
 An unselected edge — a resize boundary on an idle process — speaks the
 default-pin preset.
 
@@ -706,7 +706,7 @@ Bodies, all in the one vocabulary:
   attempt exists, and its attempt number (`config-apply`: a config
   apply's in-place restart — an execution change in the
   selected-and-running preset, or a vanished running preset's role
-  re-derivation; no death banner rides it — the raise banner IS the
+  re-derivation; when reached, the raise banner is the sole
   boundary. `deps-retry`: the raise the retry cascade performs — a
   `deps-failed` hold's deps came up and the gate opened; one token
   for every raise the cascade executes, the triggering verb's own and
@@ -717,7 +717,10 @@ Bodies, all in the one vocabulary:
   watchable family, the separator does not distinguish which file
   kind tripped it).
 - Death, witnessed: `crashed #N (<crash words>)`, `stopped #N (unpin)`,
-  `killed by signal` — the same words the summary's `last_death` carries.
+  or `stopped #N (deps-failed)` — the same ending as `last_death`.
+- Refused dependency gate without a death: `spawn #M (<reason>) refused
+  (<landing word>)`. M is the expected next attempt, not consumed by
+  the refusal. This notice neither changes `last_death` nor runs hooks.
 - Geometry: `resized to R×C` — spoken on the new grid, right after it takes
   effect, in the boot line's rows×cols order.
 - Continuous transitions (the mid-attempt exception): `degraded` when a
@@ -747,9 +750,10 @@ Bodies, all in the one vocabulary:
   snapshot` at T1, `restored from snapshot` at T2 — stacking honestly
   across further cycles.
 
-A process that dies by its own hand while the daemon watches gets exactly
-one banner; a restart's fresh raise banner is the boundary the retiring
-attempt leaves (two daemon lines back-to-back is noise).
+A restart that reaches its raise uses the raise banner alone. If the
+gate refuses after retirement, the state lands first, then the death
+banner, then the selected preset's postmortem hooks. A self-exit still
+awaiting the death poll during a retry gets only its own crash banner.
 
 ## Geometry rules
 

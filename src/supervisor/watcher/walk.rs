@@ -28,6 +28,33 @@ use super::POLL;
 use super::Teardown;
 use super::kill::teardown_with_grace;
 
+impl InFlight {
+    /// Only the walk that still owns its mark may announce a refusal.
+    pub(super) fn land(self, meta: &ProcessMetadata, landing: State) -> bool {
+        meta.state.send_if_modified(|state| {
+            if !self.holds(state) {
+                return false;
+            }
+            *state = landing;
+            true
+        })
+    }
+}
+
+/// No ending to record: name the attempt the verb expected.
+pub(super) fn refusal_notice(meta: &Arc<ProcessMetadata>, reason: RaiseReason, landing: &State) {
+    let attempt = meta.attempts.load(std::sync::atomic::Ordering::Relaxed) + 1;
+    let words = match landing {
+        State::Crashed(cause) => cause.as_text(),
+        State::DepsFailed => "deps-failed".to_owned(),
+        _ => unreachable!("unexpected gate landing"),
+    };
+    meta.write_banner(&format!(
+        "spawn #{attempt} ({}) refused ({words})",
+        reason.as_str()
+    ));
+}
+
 /// The walk's transient handle upgrade, bounded: the claim constructed
 /// the handle a few statements after its flip — this waits that gap out
 /// (the claimer's Arc is the guarantee the upgrade eventually succeeds).
@@ -267,7 +294,8 @@ pub(super) fn dispatch_walk_raise(
 ///    the verdict, and the frame's birth-preset capture re-arms at the
 ///    dispatch.
 /// 6. GATE REFUSED — the landing word per the table, the removed
-///    edges' refs dropped after the mark.
+///    edges' refs dropped after the mark. Record a witnessed ending
+///    and run postmortem, or write only a notice for a childless walk.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn drive_restart(
     name: &ProcessName,
@@ -306,14 +334,7 @@ pub(super) async fn drive_restart(
             .ok()
             .flatten()
         {
-            landing_meta.state.send_if_modified(|state| {
-                if mark.holds(state) {
-                    *state = w.clone();
-                    true
-                } else {
-                    false
-                }
-            });
+            mark.land(&landing_meta, w);
         }
     });
     // THE STREAM'S SLOT, consumed first: the verb seated an emitter
@@ -334,7 +355,7 @@ pub(super) async fn drive_restart(
         State::Crashed(_) => State::Crashed(crate::entity::CrashReason::RestartFailed),
         _ => State::DepsFailed,
     };
-    *word.lock().expect("the landing word's lock") = Some(gate_refusal);
+    *word.lock().expect("the landing word's lock") = Some(gate_refusal.clone());
 
     // THE BIRTH GRACE rides the seat: the retiring attempt dies under
     // the grace it was born under — captured at the SEAT (the apply
@@ -494,8 +515,7 @@ pub(super) async fn drive_restart(
     // 3. THE KILL-IF-LIVE — the child dies BEFORE the gate (the
     //    previously-pinned stage order). A live attempt takes the
     //    ladder under the birth grace; a corpse takes the quiet pass.
-    //    No death banner: the fresh attempt's raise banner IS the
-    //    boundary.
+    //    Defer the death banner: only a refused gate needs it.
     let was_live = matches!(prior, State::Alive | State::Degraded(_));
     if was_live && let Some(emitter) = &progress {
         emitter.waiting_kill();
@@ -615,15 +635,25 @@ pub(super) async fn drive_restart(
 
     // 4. THE GATE — the shared walk gate checks readiness and
     //    re-checks the node's own mark each beat. A refusal
-    //    lands the table's row (the seated word replays through the
-    //    guard) and the removed edges prune only after the mark.
+    //    claims the table's row before speaking; removed edges prune
+    //    only after the mark.
     match walk_gate(grimoire, name, meta, &fresh.depends_on, mark).await {
         GateVerdict::Opened => {}
         GateVerdict::Preempted => return,
         GateVerdict::Refused(_) => {
+            let landed = mark.land(meta, gate_refusal.clone());
+            *word.lock().expect("the landing word's lock") = None;
             drop(landing_guard);
             prune_retired(grimoire, name, retired);
             drop(meta.release_deferred_holds());
+            if !landed {
+                return;
+            }
+            if witnessed {
+                super::death::gate_death(name, meta, None);
+            } else {
+                refusal_notice(meta, reason, &gate_refusal);
+            }
             tracing::warn!(
                 %name,
                 "the walk's gate refused — the prior shape stands per the refusal table"

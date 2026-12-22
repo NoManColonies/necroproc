@@ -618,7 +618,8 @@ pub struct Process {
     /// preset's list watches nothing. Paths are env-resolvable (inline
     /// `$VAR` / `${VAR}` references expand against the daemon env and
     /// the process's own env layers at watch time). Changes ride the
-    /// `file-change` voice — no death banner, no `last_death` record.
+    /// `file-change` voice — reaching the raise writes no death
+    /// banner or `last_death` record.
     /// Watching is robustness, not liveness: a missing path never
     /// fails the boot or a spawn — the watcher watches what exists
     /// (each path's parent directory too, so a file created later
@@ -695,8 +696,9 @@ pub struct Process {
     #[serde(default)]
     pub pre_spawn: Vec<crate::entity::HookScript>,
     /// Hook scripts run in order after EVERY witnessed death of this
-    /// process (a crash, a kill, a healthcheck verdict — never a
-    /// retire). Failure is warn-and-continue: the lifecycle state is
+    /// process (a crash, a kill, a healthcheck verdict, or a refused
+    /// dependency gate after retirement). Failure is warn-and-continue:
+    /// the lifecycle state is
     /// untouched. `NECROPROC_DEATH_REASON` names the ending. THE
     /// IMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these
     /// are the implicit default preset's hooks; beside explicit
@@ -936,8 +938,9 @@ pub struct Preset {
     #[serde(default)]
     pub pre_spawn: Vec<crate::entity::HookScript>,
     /// THIS preset's postmortem hook scripts, run in order after every
-    /// WITNESSED death while this preset held the slot (a crash, a
-    /// kill, a healthcheck verdict — never a retire). Failure is
+    /// WITNESSED death while this preset is selected (a crash, a
+    /// kill, a healthcheck verdict, or a refused dependency gate
+    /// after retirement). A refused swap runs the new preset's hooks. Failure is
     /// warn-and-continue: the lifecycle state is untouched.
     /// `NECROPROC_DEATH_REASON` names the ending. A preset swap swaps
     /// the liturgy.

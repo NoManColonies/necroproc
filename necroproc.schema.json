@@ -2010,7 +2010,7 @@
           }
         },
         "postmortem": {
-          "description": "THIS preset's postmortem hook scripts, run in order after every\nWITNESSED death while this preset held the slot (a crash, a\nkill, a healthcheck verdict — never a retire). Failure is\nwarn-and-continue: the lifecycle state is untouched.\n`NECROPROC_DEATH_REASON` names the ending. A preset swap swaps\nthe liturgy.",
+          "description": "THIS preset's postmortem hook scripts, run in order after every\nWITNESSED death while this preset is selected (a crash, a\nkill, a healthcheck verdict, or a refused dependency gate\nafter retirement). A refused swap runs the new preset's hooks. Failure is\nwarn-and-continue: the lifecycle state is untouched.\n`NECROPROC_DEATH_REASON` names the ending. A preset swap swaps\nthe liturgy.",
           "type": "array",
           "default": [],
           "items": {
@@ -2316,7 +2316,7 @@
           }
         },
         "postmortem": {
-          "description": "Hook scripts run in order after EVERY witnessed death of this\nprocess (a crash, a kill, a healthcheck verdict — never a\nretire). Failure is warn-and-continue: the lifecycle state is\nuntouched. `NECROPROC_DEATH_REASON` names the ending. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these\nare the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",
+          "description": "Hook scripts run in order after EVERY witnessed death of this\nprocess (a crash, a kill, a healthcheck verdict, or a refused\ndependency gate after retirement). Failure is warn-and-continue:\nthe lifecycle state is\nuntouched. `NECROPROC_DEATH_REASON` names the ending. THE\nIMPLICIT-DEFAULT SHORTHAND: without explicit `presets` these\nare the implicit default preset's hooks; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks.",
           "type": "array",
           "default": [],
           "items": {
@@ -2392,7 +2392,7 @@
           ]
         },
         "watches": {
-          "description": "File paths whose settled changes RESTART this process's running\nattempt in place — the dev loop's declaration (\"watch my app's\nconfig; the app restarts when it changes\"). A path that IS A\nDIRECTORY is watched whole: every file under it, at any depth,\njoins the watch, and a change anywhere under it — an edit, a\nchild's coming or going — restarts, while a no-op rewrite and\nan empty directory restart nothing; nothing is excluded, so a\nprocess writing into its own watched tree restart-loops. Every\nrelative path — file or directory — anchors against the\nprocess's effective `cwd` (the declared one as the spawn\nresolves it; undeclared, the chain's `PWD` — the config's own\ndirectory unless a layer above wrote it). The effective set is\nTHIS list ⊕ the SELECTED preset's `watches`; an unselected\npreset's list watches nothing. Paths are env-resolvable (inline\n`$VAR` / `${VAR}` references expand against the daemon env and\nthe process's own env layers at watch time). Changes ride the\n`file-change` voice — no death banner, no `last_death` record.\nWatching is robustness, not liveness: a missing path never\nfails the boot or a spawn — the watcher watches what exists\n(each path's parent directory too, so a file created later\njoins the watch; a tree takes one kernel watch per directory\nunder it). Editing this field is a CONFIG SYNC:\nno restart; the watcher re-targets onto the fresh set.\nPart of the implicit `default` preset.",
+          "description": "File paths whose settled changes RESTART this process's running\nattempt in place — the dev loop's declaration (\"watch my app's\nconfig; the app restarts when it changes\"). A path that IS A\nDIRECTORY is watched whole: every file under it, at any depth,\njoins the watch, and a change anywhere under it — an edit, a\nchild's coming or going — restarts, while a no-op rewrite and\nan empty directory restart nothing; nothing is excluded, so a\nprocess writing into its own watched tree restart-loops. Every\nrelative path — file or directory — anchors against the\nprocess's effective `cwd` (the declared one as the spawn\nresolves it; undeclared, the chain's `PWD` — the config's own\ndirectory unless a layer above wrote it). The effective set is\nTHIS list ⊕ the SELECTED preset's `watches`; an unselected\npreset's list watches nothing. Paths are env-resolvable (inline\n`$VAR` / `${VAR}` references expand against the daemon env and\nthe process's own env layers at watch time). Changes ride the\n`file-change` voice — reaching the raise writes no death\nbanner or `last_death` record.\nWatching is robustness, not liveness: a missing path never\nfails the boot or a spawn — the watcher watches what exists\n(each path's parent directory too, so a file created later\njoins the watch; a tree takes one kernel watch per directory\nunder it). Editing this field is a CONFIG SYNC:\nno restart; the watcher re-targets onto the fresh set.\nPart of the implicit `default` preset.",
           "type": "array",
           "default": [],
           "items": {

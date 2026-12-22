@@ -687,6 +687,9 @@ fn the_r_key_walks_an_unchosen_corpse_and_the_refusal_speaks() {
     writer.write_all(b"\x1b").expect("tap escape");
     wait_process(&socket, "web", |row| row["state"] == "alive");
     wait_until_gone(&captured, "◉ 1 crashed");
+    // The crashed count disappears while the revive is still in progress.
+    // Wait for the terminal to render the daemon's settled state.
+    wait_until(&captured, &["● 1 alive · ○ 1 idle"]);
     let settled = screen_text(&captured);
     assert!(
         settled.contains("api · idle") && !settled.contains("crashed"),

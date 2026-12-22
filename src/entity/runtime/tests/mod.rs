@@ -265,6 +265,8 @@ fn death_banners_speak_the_ending_in_the_shared_vocabulary() {
     // family — the last holder's drop and the prune cascade's
     // released deps arrive as the same `Kill` event.
     assert_eq!(DeathReason::Unpin.body(1), "stopped #1 (unpin)");
+    assert_eq!(DeathReason::DepsFailed.body(1), "stopped #1 (deps-failed)");
+    assert_eq!(DeathReason::DepsFailed.as_words(), "deps-failed");
     // The record composes the same words — the summary row rides
     // the banner's text verbatim.
     let death = LastDeath {
@@ -287,7 +289,15 @@ fn the_death_record_round_trips_the_wire() {
         attempt: 5,
         reason: DeathReason::Unpin,
     };
-    for death in [crashed, stopped] {
+    let refused = LastDeath {
+        attempt: 3,
+        reason: DeathReason::DepsFailed,
+    };
+    assert_eq!(
+        serde_json::to_value(refused).unwrap(),
+        serde_json::json!({"attempt":3,"reason":"deps-failed"})
+    );
+    for death in [crashed, stopped, refused] {
         let json = serde_json::to_value(death).expect("the record serializes");
         let back: LastDeath = serde_json::from_value(json).expect("the record parses");
         assert_eq!(back, death, "the round trip preserves the fact");

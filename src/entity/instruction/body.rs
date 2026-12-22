@@ -672,7 +672,8 @@ pub struct ProcessInstruction {
     /// THIS preset's `postmortem` hook scripts, run in order after
     /// EVERY WITNESSED death (the exact set that gets death banners —
     /// a crash the death poll reaps, a kill ladder's ending, a
-    /// healthcheck verdict; never a retire). AFTER the death banner,
+    /// healthcheck verdict, or a refused dependency gate after
+    /// retirement). AFTER the death banner,
     /// with the state already landed — nothing a hook does can move
     /// it. Failure is warn-and-continue: the lifecycle state is
     /// untouched. `NECROPROC_DEATH_REASON` names the ending. Ad-hoc:

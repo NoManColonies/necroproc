@@ -287,6 +287,12 @@ fn a_failed_retry_burns_back_to_deps_failed() {
         Duration::from_secs(10),
         &[("root", "deps-failed")],
     );
+    let dump = wait_for_dump(
+        &socket,
+        "root",
+        "spawn #1 (deps-retry) refused (deps-failed)",
+    );
+    assert_eq!(dump.matches("refused (deps-failed)").count(), 2, "{dump}");
     // THE FLIP WAVE runs down the chain in one burst — the per-node
     // relay on the hub is scheduling-raced (presence, not order).
     // THE DESCENT is causal — the leaf's burn reverts each ancestor's

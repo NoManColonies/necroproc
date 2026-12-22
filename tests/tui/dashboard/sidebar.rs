@@ -151,6 +151,8 @@ fn the_sidebar_seats_the_filter_and_the_halves_narrow() {
 
     // THE COLUMN: its rule, the default seat, the registry's rows.
     wait_sidebar_line(&captured, cols, "<no filter>", "> <no filter>");
+    // The sidebar can arrive before the PTY reader reaches the last root.
+    crate::screen::wait_screen_at(&captured, 42, cols, "● solo *");
     let screen = screen_text_at(&captured, 42, cols);
     assert!(
         screen.contains(" categories ")

@@ -2,8 +2,8 @@
 //! own little scripts, exec'd on the process's screen between the
 //! daemon's stamped separators. The `pre_spawn` walk runs before the
 //! command on EVERY raise; the `postmortem` walk runs after every
-//! WITNESSED death (exactly the set that gets death banners — never a
-//! retire). The book-ends flank the pair: the `before_init` walk is
+//! WITNESSED death (including a retirement followed by a refused
+//! deps gate). The book-ends flank the pair: the `before_init` walk is
 //! the BIRTH GATE (the body's init speech inside the raise, before
 //! the pre-spawn stage, on the birth voices — the preset swap's raise
 //! among them — a failure crashes the whole birth as
@@ -83,8 +83,8 @@
 //! `failure_mode` is `abort`, which lands the failure banner, speaks
 //! one walk-abort separator, and stops the HOOK list (the lifecycle
 //! state is untouched either way). Its context vars gain
-//! `NECROPROC_DEATH_REASON` — the hook that fires on a crash knows it
-//! is a crash. THE BOOK-ENDS inherit both
+//! `NECROPROC_DEATH_REASON`, including `deps-failed` when the gate
+//! refused after retirement. THE BOOK-ENDS inherit both
 //! postures by their stage: a `before_init` walk runs mid-raise (the
 //! `Rising` abort watches it; a failure crashes the birth) with no
 //! death reason in its env, and a `post_cleanup` walk runs mid-banish
@@ -429,7 +429,7 @@ pub(super) fn run_postmortem(
     daemon_env: &BTreeMap<String, String>,
     daemon_cwd: Option<&Path>,
 ) {
-    // The dead attempt's instruction — the selection survives the
+    // The current selection (the new body after a swap) survives the
     // death at every walk site (a corpse keeps its revive target; a
     // kill clears it only in `banish`, after this walk).
     let Some(instruction) = meta.selection.borrow().clone() else {

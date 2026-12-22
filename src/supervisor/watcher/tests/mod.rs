@@ -28,6 +28,7 @@ use crate::wire::LifecycleEvent;
 mod cleanup;
 mod death;
 mod dep;
+mod gate;
 mod kill;
 mod postmortem;
 mod raise;

@@ -43,17 +43,16 @@
 //! ladders (a dead group ignores the signal, a reaped pid confirms it).
 //!
 //! The daemon also SPEAKS each ending it witnesses — the death
-//! banner (`crashed #N (detail)` / `stopped #N (unpin)`) lands
+//! banner (`crashed #N (detail)` / `stopped #N (reason)`) lands
 //! AFTER the pump drains, so it sits below the last child byte in the
 //! continuous history. Exactly one banner per death: `detect_death`
 //! speaks the self-exits (only when the state lands `Crashed` — under
 //! `Dying` the kill owns the ending), the kill drive speaks the
-//! kill-owned endings, and `Resize` stays silent (the boundary's own
-//! line already spoke; a transition — restart, preset swap — is owned
-//! by its drive and speaks no death banner at all: the fresh attempt's
-//! raise banner is the boundary).
+//! kill-owned endings, and `Resize` stays silent. A restart or swap
+//! uses the raise banner alone unless its gate refuses after retirement:
+//! then the drive reports `stopped #N (deps-failed)`.
 //!
-//! And each witnessed death is WALKED: the dead attempt's `postmortem`
+//! And each witnessed death is WALKED: the selected preset's `postmortem`
 //! hooks run right after the banner they belong to (the
 //! same sites, the same once-per-death partition; a transition speaks
 //! no banner AND walks nothing). The kill drive's walk runs BEFORE

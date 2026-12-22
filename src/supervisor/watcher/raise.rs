@@ -162,8 +162,12 @@ pub(super) async fn drive_raise(
         return;
     }
 
-    // 1. THE GATE — the shared walk gate; the refusal lands the
-    //    initial-raise hold.
+    let reason = if meta.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0 {
+        RaiseReason::Spawn
+    } else {
+        RaiseReason::Respawn
+    };
+    // A refused birth announces the expected attempt without counting it.
     match walk_gate(
         grimoire,
         name,
@@ -181,7 +185,7 @@ pub(super) async fn drive_raise(
                 GateRefusal::Terminal => "a dep cannot become ready",
                 GateRefusal::Timeout => "the deps gate timed out",
             };
-            land_raise_hold(name, meta, grimoire, &instruction, detail).await;
+            land_raise_hold(name, meta, grimoire, &instruction, detail, reason);
             return;
         }
     }
@@ -204,11 +208,6 @@ pub(super) async fn drive_raise(
     //    the exec: a kill in flight claims the fresh child HERE (group
     //    SIGKILL; the master/pump die with the handle refs the banish
     //    released).
-    let reason = if meta.attempts.load(std::sync::atomic::Ordering::Relaxed) == 0 {
-        RaiseReason::Spawn
-    } else {
-        RaiseReason::Respawn
-    };
     dispatch_walk_raise(
         handle,
         Arc::clone(meta),
@@ -226,14 +225,15 @@ pub(super) async fn drive_raise(
 /// the way out. Nothing reverts: the announced selection stands. A kill
 /// racing the refusal (the state no longer `summoning`) is stood down —
 /// the queued kill owns the flow.
-async fn land_raise_hold(
+fn land_raise_hold(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
     grimoire: &Arc<Grimoire>,
     instruction: &crate::entity::ProcessInstruction,
     detail: &str,
+    reason: RaiseReason,
 ) {
-    if !matches!(*meta.state.borrow(), State::Summoning) {
+    if !InFlight::Raise.land(meta, State::DepsFailed) {
         tracing::debug!(%name, "the hold landing was preempted — the kill owns the flow");
         return;
     }
@@ -249,7 +249,7 @@ async fn land_raise_hold(
             );
         }
     }
-    meta.state.send_replace(State::DepsFailed);
+    super::walk::refusal_notice(meta, reason, &State::DepsFailed);
     drop(meta.release_deferred_holds());
     tracing::warn!(
         name = %name.as_str(),

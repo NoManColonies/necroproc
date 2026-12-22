@@ -488,18 +488,19 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
     assert_eq!(
         meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
         0,
-        "the walk killed the live attempt and never raised — the hold is the landing"
+        "the synthetic live mark has no child and the gate never raised"
     );
     assert_eq!(
         meta.deps.lock().len(),
         1,
         "the fresh closure stays wired — the failed dep included"
     );
-    assert!(
-        !screen_text(&meta).contains("spawn #"),
-        "no attempt spoke: {text:?}",
-        text = screen_text(&meta)
-    );
+    // The seat says Alive, but there was no actual attempt in the frame.
+    wait_for_async(|| {
+        screen_text(&meta).contains("spawn #1 (manual-restart) refused (deps-failed)")
+    })
+    .await;
+    assert_eq!(*meta.last_death.lock(), None);
     let _ = tx;
 }
 

@@ -74,36 +74,49 @@ pub(super) fn detect_death(
         if let Some(pump) = pump.take() {
             join_pump_blocking(pump);
         }
-        write_death_banner(
-            meta,
-            meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-            DeathReason::Crashed(reason),
-        );
-        // The walk after the banner — adjacency pinned, the state
-        // already landed `Crashed`. THE BASE (122): the daemon env
-        // (inherited, then the server layer) resolved fresh for this
-        // walk; a failed layer speaks the walk's own ending — the
-        // walk is skipped, warned, and the death stands complete.
-        match crate::supervisor::spawn::daemon_env() {
-            Ok(daemon_env) => {
-                let daemon_cwd = std::env::current_dir().ok();
-                run_postmortem(
-                    name,
-                    meta,
-                    meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                    DeathReason::Crashed(reason),
-                    &daemon_env,
-                    daemon_cwd.as_deref(),
-                );
-            }
-            Err(error) => {
-                meta.write_banner(&format!("postmortem failed ({error})"));
-                tracing::warn!(
-                    %name,
-                    "the daemon env layer failed to resolve — the \
-                     postmortem walk is skipped: {error}"
-                );
-            }
+        report_death(name, meta, DeathReason::Crashed(reason));
+    }
+}
+
+/// A refused retry can inherit the pump of a child the poll already
+/// reaped. Drain it before reporting the ending, just as for a crash.
+pub(super) fn gate_death(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    pump: Option<AttemptPump>,
+) {
+    if let Some(pump) = pump {
+        join_pump_blocking(pump);
+    }
+    report_death(name, meta, DeathReason::DepsFailed);
+}
+
+fn report_death(name: &ProcessName, meta: &Arc<ProcessMetadata>, reason: DeathReason) {
+    let attempt = meta.attempts.load(std::sync::atomic::Ordering::Relaxed);
+    write_death_banner(meta, attempt, reason);
+    // The state has landed and the pump drained. The daemon env
+    // (inherited, then the server layer) resolved fresh for this
+    // walk; a failed layer speaks the walk's own ending — the
+    // walk is skipped, warned, and the death stands complete.
+    match crate::supervisor::spawn::daemon_env() {
+        Ok(daemon_env) => {
+            let daemon_cwd = std::env::current_dir().ok();
+            run_postmortem(
+                name,
+                meta,
+                attempt,
+                reason,
+                &daemon_env,
+                daemon_cwd.as_deref(),
+            );
+        }
+        Err(error) => {
+            meta.write_banner(&format!("postmortem failed ({error})"));
+            tracing::warn!(
+                %name,
+                "the daemon env layer failed to resolve — the \
+                 postmortem walk is skipped: {error}"
+            );
         }
     }
 }

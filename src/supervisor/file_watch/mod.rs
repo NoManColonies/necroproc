@@ -82,8 +82,8 @@
 //!   raise (env resolution is spawn-time) and re-execs fresh code for
 //!   the watches family, so new state flows with no further machinery;
 //!   the retiring attempt dies under the grace it was born under,
-//!   writes no death banner, and records nothing in `LastDeath` — the
-//!   `(file-change)` raise banner IS the boundary.
+//!   and when the walk reaches its raise, the `(file-change)` banner
+//!   alone marks the boundary.
 //! - ONE EDIT = ONE CLASSIFICATION: editors write through rename-over
 //!   and in pieces — the parent directory is watched alongside each
 //!   file and the debounce settles the storm (the config watcher's

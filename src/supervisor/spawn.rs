@@ -91,9 +91,8 @@ pub enum RaiseReason {
     /// an `env_files` entry (or a `watches` entry) feeding the
     /// SELECTED preset of a RUNNING process was edited. ONE token for
     /// the whole watchable family — the separator does not
-    /// distinguish which file kind tripped it. The retire ruling
-    /// holds: the retiring attempt writes no death banner and records
-    /// nothing in `LastDeath` — this raise banner IS the boundary.
+    /// distinguish which file kind tripped it. Reaching the raise
+    /// makes its banner the sole boundary.
     /// Screen content only: `RaiseReason` never rides the wire.
     FileChange,
 }
@@ -744,13 +743,9 @@ fn write_spawn_failed_banner(
 /// it WITNESSED ending. Same dim line, same feed path, same message —
 /// `attach` and the TUI see it with zero protocol change. The caller
 /// owns the ordering — the pump is JOINED first, so the banner lands
-/// after the last child byte — and the two sites partition every death
-/// ([`crate::supervisor::watcher`]'s `detect_death` speaks the
-/// self-exits, its `Kill` arm the kill-owned endings), so exactly ONE
-/// banner lands per death. A restart or a preset swap — a transition,
-/// not a death — writes NOTHING here: the fresh attempt's raise banner
-/// is the boundary, and two daemon lines back-to-back is noise. The
-/// banner's twin
+/// after the last child byte. A restart or swap that reaches its raise
+/// uses the raise banner alone. If its gate refuses after retirement,
+/// the walk owns the ending and records `deps-failed`. The banner's twin
 /// record — [`LastDeath`] on the metadata — is written by this same
 /// stroke, so the summary row's `last death` fact is the banner the
 /// operator saw, never a rival telling.
