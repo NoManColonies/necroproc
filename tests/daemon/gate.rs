@@ -163,12 +163,145 @@ fn swap(socket: &Path, preset: &str) {
 }
 
 #[test]
+fn cold_pin_swap_and_repin_repair_failed_nodes_but_keep_live_attempts() {
+    let dir = temp_e2e_dir("np-gate-repair-");
+    let (_daemon, socket) = start(
+        &dir,
+        r#"
+  - {name: dep, cmd: /bin/sleep, args: ['60']}
+  - name: app
+    presets:
+      - {name: first, cmd: /bin/sleep, args: ['60'], depends_on: [dep]}
+      - {name: next, cmd: /bin/sleep, args: ['60'], depends_on: [dep]}
+"#,
+    );
+    let crash = |name: &str| {
+        necroproc::util::signal::signal_group(pid(&socket, name), libc::SIGKILL);
+        wait_for_process(&socket, name, |p| p["state"].get("crashed").is_some());
+    };
+    pin(&socket, "dep");
+    for (index, preset) in ["first", "next"].into_iter().enumerate() {
+        crash("dep");
+        swap(&socket, preset);
+        let snapshot = processes(&socket);
+        assert_eq!(summary(&snapshot, "dep")["state"], "alive");
+        assert_eq!(summary(&snapshot, "dep")["restarts"], index + 1);
+        assert_eq!(summary(&snapshot, "app")["state"], "alive");
+        assert_eq!(summary(&snapshot, "app")["active_preset"], preset);
+    }
+    crash("app");
+    pin(&socket, "app");
+    let original = pid(&socket, "app");
+    wait_for_dump(&socket, "app", "spawn #3 (deps-retry)");
+    swap(&socket, "next");
+    assert_eq!(pid(&socket, "app"), original);
+    assert_eq!(summary(&processes(&socket), "app")["restarts"], 2);
+    post_json(&socket, "/unpin", r#"{"names":["dep"]}"#);
+    crash("dep");
+    pin(&socket, "dep");
+    assert_eq!(summary(&processes(&socket), "dep")["state"], "alive");
+    wait_for_process(&socket, "app", |p| p["state"] == "alive");
+    assert_eq!(pid(&socket, "app"), original);
+}
+
+#[test]
+fn manual_and_batch_bounces_start_without_the_failed_dependency() {
+    let dir = temp_e2e_dir("np-gate-bounce-");
+    let release = dir.join("release");
+    let (_daemon, socket) = start(
+        &dir,
+        &format!(
+            r#"
+  - name: dep
+    cmd: /bin/sleep
+    args: ['60']
+    on_restart: [{{cmd: /bin/false}}]
+  - name: app
+    cmd: /bin/sleep
+    args: ['60']
+    depends_on: [dep]
+    on_restart:
+      - cmd: /bin/sh
+        args: [-c, 'until test -f {}; do sleep 0.02; done']
+"#,
+            release.display()
+        ),
+    );
+    pin(&socket, "app");
+    let original = pid(&socket, "app");
+    // Claim the ordinary restart before the watchdog sees a dead dep:
+    // after degradation the same verb would correctly command a retry.
+    let since = Instant::now();
+    restart(&socket);
+    necroproc::util::signal::signal_group(pid(&socket, "dep"), libc::SIGKILL);
+    wait_for_process(&socket, "dep", |p| p["state"].get("crashed").is_some());
+    std::fs::write(release, "").unwrap();
+    wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+    assert!(since.elapsed() < Duration::from_secs(1));
+    let replacement = pid(&socket, "app");
+    assert_ne!(original, replacement);
+    wait_for_dump(&socket, "app", "spawn #2 (manual-restart)");
+
+    // The sweep tries both corpses. The dep's hook refuses; app still runs.
+    necroproc::util::signal::signal_group(replacement, libc::SIGKILL);
+    wait_for_process(&socket, "app", |p| p["state"].get("crashed").is_some());
+    let since = Instant::now();
+    let (head, body) = post_json(&socket, "/processes/revive", "");
+    assert!(head.contains("200"), "{head}: {body}");
+    wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+    assert!(since.elapsed() < Duration::from_secs(1));
+    assert_ne!(pid(&socket, "app"), replacement);
+    wait_for_dump(&socket, "app", "spawn #3 (revive)");
+    assert_eq!(summary(&processes(&socket), "dep")["restarts"], 0);
+}
+
+#[test]
+fn file_change_and_execution_edit_bounce_over_a_crashed_dep() {
+    let dir = temp_e2e_dir("np-gate-file-");
+    let trigger = dir.join("trigger");
+    std::fs::write(&trigger, "before").unwrap();
+    let (_daemon, socket) = start(
+        &dir,
+        r#"
+  - {name: dep, cmd: /bin/sleep, args: ['60']}
+  - {name: app, cmd: /bin/sleep, args: ['59'], watches: [./trigger], depends_on: [dep]}
+"#,
+    );
+    pin(&socket, "app");
+    necroproc::util::signal::signal_group(pid(&socket, "dep"), libc::SIGKILL);
+    wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+    let mut previous = pid(&socket, "app");
+    for (i, reason) in ["file-change", "config-apply"].into_iter().enumerate() {
+        if i == 0 {
+            std::fs::write(&trigger, "after").unwrap();
+        } else {
+            let config = dir.join("necroproc.yaml");
+            let next = std::fs::read_to_string(&config)
+                .unwrap()
+                .replace("'59'", "'58'");
+            std::fs::write(config, next).unwrap();
+            wait_for_pending(&socket);
+            let (head, body) = post_json(&socket, "/config/apply", "");
+            assert!(head.contains("200"), "{head}: {body}");
+        }
+        wait_for_dump(&socket, "app", &format!("spawn #{} ({reason})", i + 2));
+        wait_for_process(&socket, "app", |p| {
+            is_degraded(p, "dependency") && p["restarts"] == i + 1
+        });
+        let current = pid(&socket, "app");
+        assert_ne!(previous, current);
+        previous = current;
+        assert_eq!(summary(&processes(&socket), "dep")["restarts"], 0);
+    }
+}
+
+#[test]
 fn a_refused_swap_records_the_old_attempt_under_the_new_preset() {
     let dir = temp_e2e_dir("np-gate-swap-");
     let (_daemon, socket) = start(
         &dir,
         r#"
-  - {name: broken, cmd: /bin/false}
+  - {name: broken, cmd: /nonexistent/necroproc-gate}
   - name: app
     presets:
       - {name: old, cmd: /bin/sh, args: [-c, 'echo old-output; exec sleep 60']}
@@ -212,7 +345,7 @@ fn cold_pin_retry_and_childless_swap_each_leave_one_notice() {
     );
     swap(&socket, "first");
     wait_for_dump(&socket, "app", "spawn #1 (spawn) refused (deps-failed)");
-    restart(&socket);
+    swap(&socket, "first");
     wait_for_dump(
         &socket,
         "app",
@@ -233,23 +366,35 @@ fn cold_pin_retry_and_childless_swap_each_leave_one_notice() {
 }
 
 #[test]
-fn refused_revive_keeps_the_original_crash_record() {
+fn a_corpse_revives_over_a_dead_dependency_without_repairing_it() {
     let dir = temp_e2e_dir("np-gate-revive-");
     let (_daemon, socket) = start(
         &dir,
-        r#"
-  - {name: dep, cmd: /bin/sleep, args: ['60']}
-  - {name: app, cmd: /bin/sh, args: [-c, 'exit 3'], depends_on: [dep]}
+        &format!(
+            r#"
+  - {{name: dep, cmd: /bin/sleep, args: ['60']}}
+  - {{name: app, cmd: /bin/sh, args: [-c, 'test -f {} || exit 3; exec sleep 60'], depends_on: [dep]}}
 "#,
+            dir.join("ready").display()
+        ),
     );
     pin(&socket, "app");
     wait_for_dump(&socket, "app", "crashed #1 (exited (code 3))");
     let original = summary(&processes(&socket), "app")["last_death"].clone();
     necroproc::util::signal::signal_group(pid(&socket, "dep"), libc::SIGKILL);
     wait_for_process(&socket, "dep", |p| p["state"].get("crashed").is_some());
+    std::fs::write(dir.join("ready"), "").unwrap();
+    let since = Instant::now();
     restart(&socket);
-    let dump = wait_for_dump(&socket, "app", "spawn #2 (revive) refused (restart failed)");
-    assert_eq!(dump.matches("refused (").count(), 1);
+    wait_for_process(&socket, "app", |p| is_degraded(p, "dependency"));
+    assert!(since.elapsed() < Duration::from_secs(1));
+    assert!(pid(&socket, "app") > 0);
+    wait_for_dump(&socket, "app", "spawn #2 (revive)");
+    assert!(
+        summary(&processes(&socket), "dep")["state"]
+            .get("crashed")
+            .is_some()
+    );
     assert_eq!(summary(&processes(&socket), "app")["last_death"], original);
 }
 

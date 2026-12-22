@@ -963,7 +963,7 @@ transient kill-in-flight. THE RETENTION LAW adds the failed shape:
 selection and its closure's deps, marked and retryable, until unpin,
 exactly like a corpse. The clause covers a refused birth AND a killed
 life: a pin whose closure could not come up, and a preset swap (or a
-config apply) whose walk killed the live attempt under the birth grace
+config apply replacing a vanished preset) whose walk killed the live attempt under the birth grace
 and then found the fresh closure refusing — the old attempt is gone,
 the hold stands in its place, and the retry cascade is the way out.
 
@@ -987,7 +987,7 @@ pin's keep-alive claim must be physically true the instant
 last strong ref and the Arc's drop IS the kill: a pinned node would
 die mid-swap, its closure cascading free behind it). A handle the
 walk CONSTRUCTS (the fresh raise) fills the slot at the landing; an
-idle, crashed, or banished root needs no keep-alive. An identical
+idle or banished root needs no keep-alive. An identical
 re-pin reads the
 early record and no-ops mid-walk instead of racing a second walk. A
 kill landing `banished` before the pin completes — an unpin racing the
@@ -1032,6 +1032,12 @@ the wait; the single 60-second limit logs a warning and lets the walk
 continue. A quiet `depends_on` edit follows the same order without
 stopping the parent. Without a named retirement, dependency startup
 can still overlap shutdown.
+
+Fresh raises (including dependencies), swaps and preset drift retry
+each crashed or held direct dependency on its existing handle before
+waiting for readiness. A same-preset pin on a crashed or held root
+commands that root's retry, whether or not it already has a pin.
+Live dependencies, including degraded ones, are reused.
 
 THE RETRY CASCADE: the `retrying-deps` mark drives it — flip ONLY the
 unsatisfied direct deps (`crashed`/`deps-failed`; healthy ones are
@@ -1107,7 +1113,13 @@ the restart hook passes. Both capture the old grace before rewriting.
 The walk replaces the keep-alive edges, even for an empty closure.
 It normally starts missing dependencies before killing the old attempt;
 the named-peer wait defers those starts until after cleanup and pruning.
-The gate accepts ready `alive` or `degraded` dependencies. The fresh attempt starts with
+Only a swap or preset drift waits at the dependency gate, which accepts
+ready `alive` or `degraded` dependencies. A standing preset's execution
+edit, file change, manual bounce or corpse revival starts missing
+dependencies but neither retries failed ones nor waits for readiness.
+The new child can therefore run as `degraded(dependency)`. The reverse
+`deferred` wait still applies. Preset drift compares names, independently
+of the `before_init` hook comparison. The fresh attempt starts with
 the grace from the synced instruction.
 After the restart hook passes, landings follow the retention table:
 the gate refused — the new deps are KEPT (the deps vec is the
@@ -1247,12 +1259,11 @@ restore promotes.
 Restart is in-place — the `restarting` mark,
 the node's own walk consuming it: kill-if-live under the birth grace,
 then a fresh attempt with a new attempt number; from `Crashed` it
-revives — and from `Degraded` it bounces exactly as from `Alive`; from
-`deps-failed` the verb is the
+revives — and from `degraded(check)` it bounces exactly as from `Alive`; from
+`deps-failed` or `degraded(dependency)` the verb is the
 RETRY COMMAND — an atomic flip to `retrying-deps`, and the process's own
 watchdog running the cascade
-(re-acquire the closure first — the banished-dep law — then flip the
-unsatisfied deps, gate, raise); the plain face replies at the
+(flip unsatisfied deps, re-acquire the closure, gate, raise); the plain face replies at the
 flip, while the streamed face seats its emitter in the grimoire's
 per-name slot before the flip and settles on the hold's state watch —
 the landed state the verdict, the emitter speaking the cascade's stages. The batch rite sweeps every

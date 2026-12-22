@@ -209,11 +209,7 @@ async fn unpin_cascades_the_auto_raised_closure() {
 }
 
 #[tokio::test]
-async fn a_pin_over_a_crashed_dependency_holds_and_marks_deps_failed() {
-    // A third root that also needs postgres: pinning it while
-    // postgres is a HELD corpse does NOT refuse — the pin always
-    // succeeds, and the retention law lands web `deps-failed`
-    // holding the crashed dep (restart is the retry verb).
+async fn a_pin_over_a_crashed_dependency_repairs_it_before_raising() {
     let yaml = format!(
         "{FOREST}\n  - name: web\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [postgres]\n"
     );
@@ -235,34 +231,20 @@ async fn a_pin_over_a_crashed_dependency_holds_and_marks_deps_failed() {
     })
     .await;
 
-    // THE PIN OVER THE CORPSE LANDS THE HOLD — the retention law:
-    // the gate refuses on the corpse and web keeps its selection,
-    // holding the crashed dep (restart is the retry verb).
     grimoire
         .pin(&ProcessName::new("web"), None, GATE, None)
         .await
-        .expect("the hold lands");
+        .expect("web pin");
     let web_handle = grimoire
         .handle(&ProcessName::new("web"))
-        .expect("the hold materialized the handle");
-    assert_eq!(
-        *web_handle.state.borrow(),
-        State::DepsFailed,
-        "the failed gate is a hold, not a revert"
-    );
-    // The selection is kept (the retry's raise target) and the
-    // crashed dep is HELD (the deps vec is the keep-alive — no
-    // cascade touched the corpse).
+        .expect("web handle");
     let web_meta = grimoire
         .metadata(&ProcessName::new("web"))
         .expect("cataloged");
-    assert!(
-        web_meta.selection.borrow().is_some(),
-        "the hold keeps its raise target"
-    );
-    assert_eq!(web_meta.deps.lock().len(), 1, "the hold keeps its closure");
-    assert_eq!(*web_handle.state.borrow(), State::DepsFailed);
-    assert!(matches!(state_of(&grimoire, "postgres"), State::Crashed(_)));
+    assert!(web_meta.selection.borrow().is_some());
+    assert_eq!(web_meta.deps.lock().len(), 1);
+    assert_eq!(*web_handle.state.borrow(), State::Alive);
+    assert_eq!(state_of(&grimoire, "postgres"), State::Alive);
 }
 
 #[tokio::test]

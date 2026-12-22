@@ -53,9 +53,12 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
     // hold — the claim's handle keeps its closure's deps wired
     // (the keep-alive, the failed dep included), the state marks
     // `deps-failed`, and nothing reverts.
+    let dep = ProcessName::new("ghost-dep");
+    let mut broken = instruction("/nonexistent/necroproc-dep");
+    broken.process = dep.clone();
     let dep_meta = Arc::new(ProcessMetadata::new(
-        &ProcessName::new("dep"),
-        HashMap::new(),
+        &dep,
+        HashMap::from([(broken.preset.clone(), broken)]),
         PresetName::new("default"),
         PresetName::new("default"),
         false,
@@ -63,22 +66,9 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
         std::num::NonZeroU16::new(80).unwrap(),
         crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
-    dep_meta
-        .state
-        .send_replace(State::Crashed(CrashReason::Exited(Some(1))));
-    let dep_handle = Arc::new(ProcessHandle {
-        name: ProcessName::new("ghost-dep"),
-        state: dep_meta.state.clone(),
-        pid: std::sync::atomic::AtomicU32::new(0),
-        spawned_at_ms: std::sync::atomic::AtomicU64::new(0),
-        master: parking_lot::Mutex::new(None),
-        kill_tx: tokio::sync::mpsc::unbounded_channel().0,
-        state_lock: parking_lot::Mutex::new(()),
-        probe: parking_lot::Mutex::new(None),
-    });
     // The birth body declares the dep edge.
     let mut with_dep = instruction("/usr/bin/true");
-    with_dep.depends_on = vec![ProcessName::new("ghost-dep")];
+    with_dep.depends_on = vec![dep.clone()];
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
     let meta = Arc::new(ProcessMetadata::new(
@@ -92,14 +82,7 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
         crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let registry = Arc::new(grimoire(Arc::clone(&meta)));
-    registry
-        .metadata
-        .write()
-        .insert(ProcessName::new("ghost-dep"), Arc::clone(&dep_meta));
-    registry
-        .handles
-        .write()
-        .insert(ProcessName::new("ghost-dep"), Arc::downgrade(&dep_handle));
+    registry.metadata.write().insert(dep, Arc::clone(&dep_meta));
     let name = ProcessName::new(NAME);
 
     // THE REGISTRY LAW'S STAGING: token, mark, seat, construct —
@@ -109,6 +92,10 @@ async fn a_birth_gate_refusal_lands_the_initial_hold() {
     registry.ensure_watchdog(&name, Arc::clone(&meta));
     let _keep = registry.ensure_handle(&name, &meta);
     wait_for_async(|| matches!(*meta.state.borrow(), State::DepsFailed)).await;
+    assert_eq!(
+        *dep_meta.state.borrow(),
+        State::Crashed(CrashReason::SpawnFailed)
+    );
 
     let handle = registry
         .handle(&name)

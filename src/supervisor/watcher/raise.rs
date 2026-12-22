@@ -78,9 +78,8 @@ pub(super) async fn drive_raise(
     //    construct seats the dep's OWN watchdog, whose drive recursively
     //    acquires ITS closure, and the forest rises breadth-parallel,
     //    ordered by the health gate below, never by a walk's topo steps.
-    //    REUSE never re-claims: an alive dep is the instantiation; a
-    //    corpse or a hold stands for the gate to judge; a rival's
-    //    in-flight claim is awaited by the same gate.
+    //    Reuse a live dep, retry a corpse or hold on its existing
+    //    handle, and let the gate wait for any in-flight claim.
     //    THE KEEP-ALIVE WIRES AT ACQUISITION: every edge this attempt
     //    claims holds its Arc from the first beat (the catalog entry's
     //    vec, replaced wholesale in edge order) — a preempted root's
@@ -108,7 +107,7 @@ pub(super) async fn drive_raise(
             let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&caller, &dep).await;
+                let acquired = grimoire.acquire(&caller, &dep, true).await;
                 (dep, acquired)
             });
         }

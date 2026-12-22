@@ -323,9 +323,10 @@ async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
         matches!(state_of(&grimoire, "postgres"), State::Crashed(_))
     })
     .await;
-    // THE HOLD: api's pin walks and its gate refuses on the corpse
-    // — the hold lands (the pin verb adds nothing to a hold
-    // afterwards; the walk itself carried the claim).
+    // Make the pin's re-kick fail before exec, leaving attempt 2
+    // available to the manual revive below.
+    let broken = FOREST.replacen("/bin/sh", "/nonexistent/necroproc-postgres", 1);
+    grimoire.apply_diff(&resolved_from_yaml(&broken), GATE);
     grimoire
         .pin(&api, None, GATE, None)
         .await
@@ -334,6 +335,7 @@ async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
         state_of(&grimoire, "api") == State::DepsFailed
     })
     .await;
+    grimoire.apply_diff(&resolved_from_yaml(FOREST), GATE);
 
     // THE CORPSE SHAPE: the flip lands (the receipt predicts the
     // attempt) and the walk on the watchdog CONSUMES the seat —
@@ -408,37 +410,19 @@ async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
 /// revived world's cast shrinks to the root alone.
 #[tokio::test]
 async fn the_retry_closure_names_the_affected_cast() {
-    let grimoire = Arc::new(grimoire_from_yaml(
-        "processes:\n  - name: leaf\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: middle\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [leaf]\n  - name: root\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [middle]\n",
-    ));
+    let yaml = r#"
+processes:
+  - {name: leaf, cmd: /bin/sleep, args: ['30']}
+  - {name: middle, cmd: /bin/sleep, args: ['30'], depends_on: [leaf]}
+  - {name: root, cmd: /bin/sleep, args: ['30'], depends_on: [middle]}
+"#;
+    let broken = yaml.replacen("/bin/sleep", "/nonexistent/necroproc-leaf", 1);
+    let grimoire = Arc::new(grimoire_from_yaml(&broken));
     let leaf = ProcessName::new("leaf");
     let middle = ProcessName::new("middle");
     let root = ProcessName::new("root");
 
-    // The corpse and the holds: leaf rises and dies, middle holds
-    // over it, root holds over middle — each hold selected (the
-    // pin populated it) and never risen.
-    grimoire
-        .pin(&leaf, None, GATE, None)
-        .await
-        .expect("the leaf rises");
-    wait_for_named("leaf alive", || state_of(&grimoire, "leaf") == State::Alive).await;
-    crate::util::signal::signal_group(pid_of(&grimoire, "leaf"), libc::SIGKILL);
-    wait_for_named("leaf crashed", || {
-        matches!(state_of(&grimoire, "leaf"), State::Crashed(_))
-    })
-    .await;
-    // THE HOLDS come from real walks now: pin middle — its gate
-    // refuses on the leaf's corpse and lands the hold — then pin
-    // root, whose gate refuses on middle's hold.
-    grimoire
-        .pin(&middle, None, GATE, None)
-        .await
-        .expect("middle's hold lands");
-    wait_for_named("middle hold", || {
-        state_of(&grimoire, "middle") == State::DepsFailed
-    })
-    .await;
+    // The leaf fails inside the root's closure, leaving two holds.
     grimoire
         .pin(&root, None, GATE, None)
         .await
@@ -447,6 +431,8 @@ async fn the_retry_closure_names_the_affected_cast() {
         state_of(&grimoire, "root") == State::DepsFailed
     })
     .await;
+    assert_eq!(state_of(&grimoire, "middle"), State::DepsFailed);
+    assert!(matches!(state_of(&grimoire, "leaf"), State::Crashed(_)));
 
     assert_eq!(
         grimoire.retry_closure(&root),
@@ -458,6 +444,7 @@ async fn the_retry_closure_names_the_affected_cast() {
     // middle's flip cascade raises it (its own parked watchdog) —
     // and root's cast shrinks to itself: the alive middle is
     // traversed for its edges, collected by nobody.
+    grimoire.apply_diff(&resolved_from_yaml(yaml), GATE);
     grimoire.restart(&leaf, None).expect("the leaf's revive");
     wait_for_named("leaf alive", || state_of(&grimoire, "leaf") == State::Alive).await;
     grimoire.restart(&middle, None).expect("the middle's flip");

@@ -81,7 +81,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
-| `POST /processes/{name}/restart` | — | `RestartResponse` — kill, then a fresh attempt; on a `deps-failed` hold the verb is the RETRY COMMAND: an atomic flip to `retrying-deps`, the process's own watchdog raising it (the plain face replies at the flip — the attempt number the cascade is expected to start; the streamed face settles on the hold's state watch, the receipt the verdict) |
+| `POST /processes/{name}/restart` | — | `RestartResponse` — restart in place without waiting for dependencies, killing the old child if live. On `deps-failed` or `degraded(dependency)`, flip to `retrying-deps` and repair the closure first. The plain reply predicts the next attempt; the stream reports the settled verdict. |
 | `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
 | `GET /secrets/{name}/references` | — | `SecretReferencesResponse` — the rotated secret's readers: one flat row per (process, preset) whose instruction's top-level `secrets` list declares the name, each row `{ process, preset, state }` carrying the process's CURRENT state, read at query time (a multi-preset process yields one row per referencing preset), the rows sorted preset-major, name-sorted within. The hooks never answer — they live outside the forest, their secrets read at their own run; a name nobody declares is an empty list, never a refusal (the keychain's truth is not the daemon's to check) |
 | `POST /pin` | `PinRequest { names, preset?, categories? }` — names and categories are exclusive (both non-empty refuses); `categories` names entries of the respected config's registry, each resolving to its member processes in the catalog's name order, an unknown category AND a declared-but-unmembered one refusing the verb with the category named. The explicit `preset` seats ONLY on the single-name aim — a multi-name or category pin drops it (no single preset can be known to fit every process), and the arming sweep resolves every targeted name its own preset instead: a pinned name keeps its armed preset (a bare re-pin never re-configures it — the explicit single-name `--preset` is the only preset-change gesture), an unpinned name arms its `default_pin_preset`, duplicates dedupe; an unknown preset on the aimed name refuses whole before anything arms | `PinResponse` — per-name outcomes (the RESOLVED set); the armed walks run CONCURRENTLY and RIDE TO END: a walk's refusal never stops its peers, the landed staying pinned (the pin declaration's own law), and the verb fails only when something refused — the aggregate naming every refused root with its verdict. Pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
@@ -103,7 +103,9 @@ daemon's own words.
 
 ### Start conflicts
 
-`POST /pin` keeps an identical pin even mid-walk. Other requests refuse
+`POST /pin` keeps an identical live or in-flight pin. A same-preset pin
+on a crashed or `deps-failed` root starts a retry, whether already pinned
+or held by another process. A different preset starts a swap. Other requests refuse
 while a root restarts, swaps or dies. A summoning, rising or retrying
 root accepts only its raise target. Both faces return plain HTTP 409
 before approval or registration: `app is swapping to b — ask again when
@@ -367,7 +369,16 @@ degraded dependent drops out AUTOMATICALLY, and the mass-revival
 story is restored for free: the sweep re-kicks the corpse, the
 corpse lands `alive`, and every dependent's watchdog flips the mark
 back — no verb touches the parents, the recovery IS the watchdog.
-The single `restart` verb gains one entry row: a
+Fresh pins, dependencies raised for a parent, preset swaps and config
+applies that replace a vanished preset retry crashed or held direct
+dependencies before waiting for readiness. A failed retry can leave
+the parent `deps-failed`. An in-place restart or corpse revival instead
+starts missing dependencies without waiting and leaves existing failed
+dependencies alone. A successful child over a dead dependency runs as
+`degraded(dependency)`. Batch revive handles each corpse this way and
+retries each hold.
+
+For `restart`, a
 `degraded(dependency)` target follows the `deps-failed` shape — the
 retry cascade flips the dead direct deps into their own walks (the
 re-kick), awaits the gate, raises. If the gate refuses while the child
@@ -595,7 +606,8 @@ apply that moves a resolved path re-watches the new set), and the same for the
 config levels (a preset swap re-targets the watcher onto the new
 selection's set; an unselected preset's list watches nothing). The
 restart classification, verbatim: a settled edit to a file feeding the SELECTED preset of a
-RUNNING process restarts in place under the `file-change` voice (the
+RUNNING process restarts in place without retrying or waiting for dependencies
+under the `file-change` voice (the
 fresh attempt re-reads the file at raise — env resolution is
 spawn-time — so new values flow with no further machinery; the
 retiring attempt that reaches the next raise records nothing in
@@ -627,10 +639,11 @@ class gets its runtime action:
 - **Kept**: the view syncs (the new config's vocabulary), then the
   classification runs — an execution change (`cmd`, `cwd`, `args`,
   `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`) in the selected-and-running preset RESTARTS
-  IN-PLACE (on reaching `spawn #N (config-apply)`, no death banner, no
+  IN-PLACE without a dependency gate (on reaching `spawn #N (config-apply)`, no death banner, no
   `LastDeath`; the screen persists, the tail stays, the pin survives);
   a vanished running preset re-derives BY ROLE (the pin default for a
-  pinned root, the dep default for an unpinned one) and restarts; a
+  pinned root, the dep default for an unpinned one), retries failed
+  dependencies and waits for readiness before raising; a
   continuous-rule change (`frequency` on http/port/uds) TURNS THE
   WATCH OVER — the attempt is byte-identical, a Degraded latch clears
   to `Alive` (the new rule never made the old verdict), and the

@@ -571,6 +571,34 @@ async fn pin_checks_only_the_destination_preset() {
 }
 
 #[tokio::test]
+async fn failed_secret_consumers_require_approval_only_when_retried() {
+    let config = CONFIG
+        .replacen(
+            "secrets: [{name: token, env: TOKEN}]",
+            "depends_on: [web]",
+            1,
+        )
+        .replace("name: idle", "name: idle\n    depends_on: [web]");
+    let f = Fixture::configured(&config, |_, _| false).await;
+    f.handles[1]
+        .state
+        .send_replace(State::Crashed(crate::entity::CrashReason::SpawnFailed));
+    f.api
+        .approve(
+            f.api.config.current(),
+            "Restart",
+            &[ProcessName::new("api")],
+            Scope::Restart,
+        )
+        .await
+        .unwrap();
+    f.request("/pin", r#"{"names":["idle"]}"#, "403").await;
+    f.request("/pin", r#"{"names":["web"]}"#, "403").await;
+    assert!(f.api.grimoire.pins.read().is_empty());
+    assert!(f.api.grimoire.pending_restarts.lock().is_empty());
+}
+
+#[tokio::test]
 async fn observed_dependencies_are_silent_but_still_guard_the_plan() {
     let config = CONFIG.replacen(
         "secrets: [{name: token, env: TOKEN}]",

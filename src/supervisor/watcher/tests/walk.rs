@@ -400,14 +400,10 @@ async fn one_mark_one_drive_the_in_flight_seat_holds_until_the_handoff() {
     );
 }
 
-/// THE REFUSAL TABLE, the live row: a live prior whose dep-gate
-/// refuses lands `deps-failed` — the node was KILLED by its own
-/// walk (stage 3 precedes the gate), the fresh closure stays wired
-/// (the failed dep included), and the retry cascade is the way
-/// out. No raise ever spoke.
 #[tokio::test]
-async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
-    let mut with_dep = instruction("/usr/bin/true");
+async fn a_live_bounce_over_a_dead_dep_raises_without_repairing_it() {
+    let mut with_dep = instruction("/bin/sleep");
+    with_dep.args.push("60".into());
     with_dep.depends_on = vec![ProcessName::new("dep")];
     let mut presets = HashMap::new();
     presets.insert(PresetName::new("default"), with_dep);
@@ -422,7 +418,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
         crate::config::DEFAULT_SCROLLBACK_CAPACITY,
     ));
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
-    // The dep is a CORPSE: the gate refuses fast, no window burned.
+    // A failed dependency still owns its handle.
     let dep_meta = Arc::new(ProcessMetadata::new(
         &ProcessName::new("dep"),
         {
@@ -484,22 +480,21 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
         .clone();
     meta.state.send_replace(State::Restarting);
 
-    wait_for_async(|| matches!(*meta.state.borrow(), State::DepsFailed)).await;
-    assert_eq!(
-        meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-        0,
-        "the synthetic live mark has no child and the gate never raised"
-    );
+    wait_for_async(|| {
+        matches!(
+            *meta.state.borrow(),
+            State::Degraded(crate::entity::DegradedReason::Dependency)
+        )
+    })
+    .await;
+    assert_eq!(meta.attempts.load(std::sync::atomic::Ordering::Relaxed), 1,);
+    assert!(matches!(*dep_meta.state.borrow(), State::Crashed(_)));
     assert_eq!(
         meta.deps.lock().len(),
         1,
         "the fresh closure stays wired — the failed dep included"
     );
-    // The seat says Alive, but there was no actual attempt in the frame.
-    wait_for_async(|| {
-        screen_text(&meta).contains("spawn #1 (manual-restart) refused (deps-failed)")
-    })
-    .await;
+    assert!(screen_text(&meta).contains("spawn #1 (manual-restart)"));
     assert_eq!(*meta.last_death.lock(), None);
     let _ = tx;
 }
@@ -509,7 +504,7 @@ async fn a_live_bounce_over_a_dead_dep_lands_the_hold() {
 /// revivable shape. The quiet pass took nothing (no child was in
 /// the frame to kill).
 #[tokio::test]
-async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
+async fn a_corpse_swap_over_an_unavailable_dep_stands_restart_failed() {
     let mut with_dep = instruction("/usr/bin/true");
     with_dep.depends_on = vec![ProcessName::new("dep")];
     let mut presets = HashMap::new();
@@ -550,7 +545,7 @@ async fn a_corpse_restart_over_a_dead_dep_stands_restart_failed() {
         &ProcessName::new(NAME),
         Arc::new(crate::supervisor::grimoire::RestartPlan {
             prior: State::Crashed(CrashReason::Exited(Some(9))),
-            reason: crate::supervisor::spawn::RaiseReason::Revive,
+            reason: crate::supervisor::spawn::RaiseReason::PresetSwap,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
@@ -664,8 +659,7 @@ async fn a_spawn_failure_lands_the_spawn_row() {
 /// THE GATE'S SELF-SEQUENCING: a dep mid-`restarting` (a rival
 /// walk owns it) is unsatisfied-but-never-terminal — the
 /// dependent's gate WAITS OUT the dep's real verdict instead of
-/// failing fast on the mark, and the walk never flips the dep
-/// (the restart's dep policy: gate current health, never flip).
+/// failing fast on the mark. The swap never flips an in-flight dep.
 #[tokio::test]
 async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
     let mut with_dep = instruction("/usr/bin/true");
@@ -707,7 +701,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
         &ProcessName::new(NAME),
         Arc::new(crate::supervisor::grimoire::RestartPlan {
             prior: State::Alive,
-            reason: crate::supervisor::spawn::RaiseReason::ManualRestart,
+            reason: crate::supervisor::spawn::RaiseReason::PresetSwap,
             birth_grace: crate::entity::DEFAULT_STOP_TIMEOUT,
             retiring: None,
             swap_refusal: None,
@@ -745,7 +739,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
     );
     assert!(
         !matches!(*dep_meta.state.borrow(), State::RetryingDeps),
-        "the restart's dep policy never flips a dep"
+        "the swap never steals the rival's mark"
     );
 
     // THE DEP'S REAL VERDICT: the rival walk lands alive — the

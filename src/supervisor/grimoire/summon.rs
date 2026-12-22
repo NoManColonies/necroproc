@@ -160,7 +160,7 @@ impl Grimoire {
         }
     }
 
-    /// The swap mark's landing wait: the mark consumed and the walk's
+    /// The pin's swap or retry wait: the mark consumed and the walk's
     /// own transients (`summoning`/`rising`) settled — the state IS the
     /// outcome, whatever word it landed (alive/degraded stands, the
     /// refusal table's word holds, a kill's `dying`/`banished`
@@ -170,24 +170,14 @@ impl Grimoire {
     /// wait, the walk speaking its own landing on the hub.
     pub(super) async fn await_walk_landing(&self, meta: &ProcessMetadata) {
         let mut rx = meta.state.subscribe();
-        let deadline = std::time::Instant::now() + LANDING_LIMIT;
-        loop {
-            let state = rx.borrow_and_update().clone();
-            if !matches!(
+        let settled = rx.wait_for(|state| {
+            !matches!(
                 state,
-                State::SwappingPreset(_) | State::Summoning | State::Rising
-            ) {
-                return;
-            }
-            if std::time::Instant::now() >= deadline {
-                tracing::warn!(
-                    "the swap's landing wait expired — the walk keeps speaking on the hub"
-                );
-                return;
-            }
-            if rx.changed().await.is_err() {
-                return;
-            }
+                State::SwappingPreset(_) | State::RetryingDeps | State::Summoning | State::Rising
+            )
+        });
+        if tokio::time::timeout(LANDING_LIMIT, settled).await.is_err() {
+            tracing::warn!("the pin's landing wait expired — the walk keeps speaking on the hub");
         }
     }
 
@@ -204,8 +194,8 @@ impl Grimoire {
     }
 
     /// THE DEP FLOW, watchdog-side — the registry's second construction
-    /// path. Upgrade the weak map: a live instantiation is REUSED as-is
-    /// (`constructed: false`, never re-claimed); nothing living under the
+    /// path. Upgrade the weak map: reuse the handle (`constructed: false`),
+    /// retrying a failed state only for closure raises. Nothing living under the
     /// name means CONSTRUCT (`constructed: true`) — the full claim in one
     /// immediate stroke: seat the watchdog, seat the birth token, flip
     /// `idle`/`banished` → `summoning`, construct the handle. THE
@@ -226,10 +216,14 @@ impl Grimoire {
         self: &Arc<Self>,
         caller: &ProcessName,
         name: &ProcessName,
+        retry_failed: bool,
     ) -> Option<Acquired> {
         let caller_meta = self.metadata(caller);
         let meta = self.metadata(name)?;
         if let Some(live) = self.handle(name) {
+            if retry_failed && let Some(parent) = caller_meta.as_deref() {
+                self.retry_dependency(parent, name, &meta).await;
+            }
             if let Some(caller_meta) = caller_meta.as_deref()
                 && let Some(permit) = self
                     .claim_deferred_if_needed(caller_meta, name, &meta)

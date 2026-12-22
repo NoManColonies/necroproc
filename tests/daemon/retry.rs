@@ -9,13 +9,9 @@ use crate::helpers::*;
 
 /// THE LIVE ROW, END TO END: a live bounce whose dep dies MID-WALK
 /// (the kill stage holds the walk while the dep's group is signalled)
-/// lands the hold — `deps-failed`, the killed dep's keep-alive intact —
-/// and the retry cascade COMPLETES THE ARC: the hold's restart flips
-/// the cascade, the dep re-raises, the root lands alive. Nothing ever
-/// reverted: the walk killed the old child, kept the fresh closure,
-/// and the retry finished what the refusal started.
+/// raises immediately. Restarting the degraded replacement repairs both.
 #[test]
-fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
+fn a_live_bounce_over_a_killed_dep_degrades_and_the_retry_repairs_it() {
     let dir = temp_e2e_dir("necroproc-e2e-live-hold-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -46,7 +42,7 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
 
     // THE COMMAND, THEN THE MID-WALK KILL: the walk holds `restarting`
     // through its own kill ladder; the dep's group dies inside that
-    // window — the gate (stage 4) will see a corpse.
+    // window — the new attempt will see a corpse.
     let (head, _) = post_json(&socket, "/processes/root/restart", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
     let snapshot = processes(&socket);
@@ -55,53 +51,34 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
         .expect("the dep child");
     necroproc::util::signal::signal_group(dep_pid as u32, libc::SIGKILL);
 
-    // THE REFUSAL TABLE'S LIVE ROW: killed (stage 3) → `deps-failed`.
-    // The old child is gone (a fresh pid when the retry lands), the
-    // fresh closure stays wired.
-    wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "root", |p| is_degraded(p, "dependency"));
     wait_for_process(&socket, "dep", |p| {
         p["state"].is_object() && p["state"]["crashed"]["exited"].is_null()
     });
-    let dump = wait_for_dump(&socket, "root", "postmortem #1 ok");
-    let death = "stopped #1 (deps-failed)";
-    assert_eq!(dump.matches(death).count(), 1, "{dump}");
-    assert!(dump.find(death).unwrap() < dump.find("postmortem #1:").unwrap());
-    assert!(dump.contains("ending=deps-failed"), "{dump}");
+    let dump = wait_for_dump(&socket, "root", "spawn #2 (manual-restart)");
+    assert!(!dump.contains("postmortem #1"), "{dump}");
+    assert!(!dump.contains("stopped #1"), "{dump}");
     assert!(!dump.contains("refused ("), "{dump}");
     let snapshot = processes(&socket);
     let held = summary(&snapshot, "root");
-    assert_eq!(
-        held["last_death"],
-        serde_json::json!({"attempt":1,"reason":"deps-failed"})
-    );
-    // NO RAISE EVER SPOKE: the walk killed the live attempt (the old
-    // child is gone, pid null) and the gate refused before any raise —
-    // the counter still says one lived attempt.
-    assert_eq!(held["restarts"], 0, "{held}");
-    assert_eq!(
-        held["pid"].as_u64(),
-        None,
-        "the walk's kill took the old child; nothing was adopted: {held}"
-    );
-
-    // THE RETRY COMPLETES THE ARC: the hold's restart flips the
-    // cascade — the dep re-raises, the gate opens, the root lands
-    // alive on the same slot (the receipt predicts attempt 2 — the
-    // only raise of the whole story beyond the first).
+    assert!(held["last_death"].is_null());
+    assert_eq!(held["restarts"], 1, "{held}");
+    let replacement = held["pid"].as_u64().unwrap();
+    assert_ne!(replacement, root_pid);
     let (head, body) = post_json(&socket, "/processes/root/restart", "");
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-    assert!(body.contains("\"attempt\":2"), "{body}");
+    assert!(body.contains("\"attempt\":3"), "{body}");
     wait_for_process(&socket, "dep", |p| p["state"] == "alive");
     wait_for_process(&socket, "root", |p| p["state"] == "alive");
     let snapshot = processes(&socket);
     let row = summary(&snapshot, "root");
-    assert_eq!(row["restarts"], 1, "{row}");
+    assert_eq!(row["restarts"], 2, "{row}");
     assert_ne!(
         row["pid"].as_u64(),
-        Some(root_pid),
+        Some(replacement),
         "a fresh child on the same slot: {row}"
     );
-    wait_for_dump(&socket, "root", "spawn #2 (deps-retry)");
+    wait_for_dump(&socket, "root", "spawn #3 (deps-retry)");
 
     let _ = post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
@@ -114,14 +91,12 @@ fn a_live_bounce_over_a_killed_dep_lands_the_hold_and_the_retry_completes_it() {
 /// check), the check burns — `crashed(healthcheck-failed)` — and the
 /// dep-watchdog marks the LIVE dependent `degraded(dependency)`. The
 /// both-changed diff restarts the pair TOGETHER: the dependent's walk
-/// kills the live attempt (the previously-pinned shape), its gate
-/// reads the dep's fresh corpse, and the refusal table lands
-/// `deps-failed` — nothing reverts, the fresh bodies stay announced.
+/// raises immediately and the dep's failure degrades the fresh child.
 /// The healed config syncs (a corpse is nobody's flip); the retry
-/// verb commands the hold's cascade, the flipped dep re-raises on the
+/// verb commands the cascade, the flipped dep re-raises on the
 /// HEALED view, and the arc completes — both alive again.
 #[test]
-fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
+fn the_days_scenario_dep_burn_degrade_both_changed_bounce_and_the_retry_arc() {
     let dir = temp_e2e_dir("necro11-e2e-day-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -199,8 +174,7 @@ fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
 
     // THE BOTH-CHANGED DIFF: service's verse moves AND dep-a's verse
     // moves (still off-check). Both flip `restarting` — the
-    // dependent's walk kills the live attempt, the gate reads the
-    // dep's fresh corpse, and the refusal table lands `deps-failed`.
+    // dependent starts without waiting for the dep's new probe.
     let edited = std::fs::read_to_string(&config).expect("read the config");
     let edited = edited.replace("--stdout-text, service-v1", "--stdout-text, service-v2");
     let edited = edited.replace("--stdout-text, dep-v1", "--stdout-text, dep-v3");
@@ -223,26 +197,16 @@ fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
     wait_for_process(&socket, "dep-a", |p| {
         p["state"]["crashed"] == "healthcheck_failed"
     });
-    wait_for_process(&socket, "service", |p| p["state"] == "deps-failed");
+    wait_for_process(&socket, "service", |p| is_degraded(p, "dependency"));
     let snapshot = processes(&socket);
     let service = summary(&snapshot, "service");
-    assert_eq!(
-        service["pid"],
-        serde_json::Value::Null,
-        "the live attempt was killed at the walk's kill stage: {service}"
-    );
+    assert!(service["pid"].is_u64());
+    assert_ne!(service["pid"], service_pid);
     assert_eq!(
         service["active_preset"], "production",
         "the preset is kept regardless of outcome: {service}"
     );
-    // THE REFUSAL'S LAP: the walk died at its gate — the fresh body
-    // never raised, so the screen holds only the killed attempt's
-    // verse (the gate-refusal raise would have spoken service-v2).
-    let (_, dump) = get(&socket, "/processes/service/output");
-    assert!(
-        !dump.contains("service-v2"),
-        "the refused walk raised nothing: {dump:?}"
-    );
+    wait_for_dump(&socket, "service", "service-v2");
     let dep_a = summary(&snapshot, "dep-a");
     assert!(
         dep_a["state"]["crashed"] == "healthcheck_failed",
@@ -263,7 +227,7 @@ fn the_days_scenario_dep_burn_degrade_both_changed_hold_and_the_retry_arc() {
         "a corpse is nobody's flip — the heal syncs only: {body}"
     );
 
-    // THE RETRY ARC: the restart verb commands the hold's cascade —
+    // THE RETRY ARC: the restart verb commands the degraded child's cascade —
     // the flipped dep re-raises on the healed view (the check latches),
     // service's gate opens on the healthy dep, and the fresh attempt
     // speaks the announced body.

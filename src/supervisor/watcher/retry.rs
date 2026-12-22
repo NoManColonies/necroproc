@@ -129,27 +129,7 @@ pub(super) async fn drive_retry(
     //    `rising` forever, its dependent's gate with it).
     for dep in &fresh.depends_on {
         if let Some(dep_meta) = grimoire.metadata(dep) {
-            // If retrying a crashed/held deferred dep, claim our
-            // deferred permit strictly BEFORE flipping it to
-            // `RetryingDeps` so it waits for THIS retry to settle.
-            let prior = dep_meta.state.borrow().clone();
-            if !matches!(prior, State::Crashed(_) | State::DepsFailed) {
-                continue;
-            }
-            let permit = if dep_meta.is_deferred() {
-                let gate = dep_meta.deferred_gate();
-                if meta.holds_deferred(dep, &gate) {
-                    None
-                } else {
-                    gate.claim().await
-                }
-            } else {
-                None
-            };
-            let flipped = grimoire.claim_retry(dep, &dep_meta, &prior, None);
-            if flipped && let Some(permit) = permit {
-                meta.hold_deferred(dep.clone(), permit);
-            }
+            grimoire.retry_dependency(meta, dep, &dep_meta).await;
         }
     }
 
@@ -175,7 +155,8 @@ pub(super) async fn drive_retry(
             let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&caller, &dep).await;
+                // The flip already ran. Never retry a fast failure twice.
+                let acquired = grimoire.acquire(&caller, &dep, false).await;
                 (dep, acquired)
             });
         }

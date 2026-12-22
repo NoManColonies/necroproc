@@ -98,6 +98,16 @@ pub enum RaiseReason {
 }
 
 impl RaiseReason {
+    /// Closure raises repair failed dependencies and wait for readiness.
+    /// Apply's preset drift is independent of its before_init comparison.
+    pub(crate) fn gates_deps(self, drift: bool) -> bool {
+        match self {
+            Self::Spawn | Self::Respawn | Self::PresetSwap | Self::DepsRetry => true,
+            Self::ConfigApply => drift,
+            Self::ManualRestart | Self::Revive | Self::FileChange => false,
+        }
+    }
+
     /// The separator's reason token (`spawn | respawn |
     /// manual-restart | preset-swap | revive | config-apply |
     /// deps-retry | file-change`).

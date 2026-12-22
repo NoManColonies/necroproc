@@ -283,7 +283,7 @@ pub(super) fn dispatch_walk_raise(
 ///    the SEATED birth grace (the death boundary's law — the seat
 ///    captured it before the apply voice's announce). A corpse takes
 ///    the quiet pass. THE PREVIOUSLY-PINNED STAGE ORDER.
-/// 4. THE GATE: every required dep ready, the node's own mark
+/// 4. SWAP OR PRESET DRIFT ONLY: every required dep ready, the node's own mark
 ///    re-checked each beat (a killer's `dying` claim preempts before
 ///    any raise). The swap voice's stream names the closure stage
 ///    (the merged `waiting-new-deps`, after the kill — the stage order
@@ -436,6 +436,11 @@ pub(super) async fn drive_restart(
         return;
     }
     let is_swap = matches!(mark, InFlight::Swap);
+    let closure = reason.gates_deps(
+        plan.retiring
+            .as_ref()
+            .is_some_and(|old| old.preset != fresh.preset),
+    );
     if is_swap {
         meta.announce_selection(&fresh);
     }
@@ -467,7 +472,7 @@ pub(super) async fn drive_restart(
             let caller = name.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&caller, &dep).await;
+                let acquired = grimoire.acquire(&caller, &dep, closure).await;
                 (dep, acquired)
             });
         }
@@ -476,14 +481,10 @@ pub(super) async fn drive_restart(
             let (dep, acquired) = joined.expect("the acquisition task never panics");
             match acquired {
                 Some(acquired) => landed.push((dep, acquired)),
-                // Nothing to kick: a corpse or a hold (the gate judges
-                // it), a claim in flight (the gate waits it out). A
-                // name the catalog never held is the gate-builder's
-                // discovery below.
                 None => tracing::debug!(
                     name = %name.as_str(),
                     dep = %dep.as_str(),
-                    "nothing to kick — the gate judges or waits it out"
+                    "no dependency handle available"
                 ),
             }
         }
@@ -638,28 +639,30 @@ pub(super) async fn drive_restart(
     //    re-checks the node's own mark each beat. A refusal
     //    claims the table's row before speaking; removed edges prune
     //    only after the mark.
-    match walk_gate(grimoire, name, meta, &fresh.depends_on, mark).await {
-        GateVerdict::Opened => {}
-        GateVerdict::Preempted => return,
-        GateVerdict::Refused(_) => {
-            let landed = mark.land(meta, gate_refusal.clone());
-            *word.lock().expect("the landing word's lock") = None;
-            drop(landing_guard);
-            prune_retired(grimoire, name, retired);
-            drop(meta.release_deferred_holds());
-            if !landed {
+    if closure {
+        match walk_gate(grimoire, name, meta, &fresh.depends_on, mark).await {
+            GateVerdict::Opened => {}
+            GateVerdict::Preempted => return,
+            GateVerdict::Refused(_) => {
+                let landed = mark.land(meta, gate_refusal.clone());
+                *word.lock().expect("the landing word's lock") = None;
+                drop(landing_guard);
+                prune_retired(grimoire, name, retired);
+                drop(meta.release_deferred_holds());
+                if !landed {
+                    return;
+                }
+                if witnessed {
+                    super::death::gate_death(name, meta, None);
+                } else {
+                    refusal_notice(meta, reason, &gate_refusal);
+                }
+                tracing::warn!(
+                    %name,
+                    "the walk's gate refused — the prior shape stands per the refusal table"
+                );
                 return;
             }
-            if witnessed {
-                super::death::gate_death(name, meta, None);
-            } else {
-                refusal_notice(meta, reason, &gate_refusal);
-            }
-            tracing::warn!(
-                %name,
-                "the walk's gate refused — the prior shape stands per the refusal table"
-            );
-            return;
         }
     }
 
@@ -671,14 +674,16 @@ pub(super) async fn drive_restart(
     let Some(handle) = wait_walk_handle(grimoire, name, meta, mark).await else {
         return;
     };
-    meta.state.send_if_modified(|state| {
+    if !meta.state.send_if_modified(|state| {
         if mark.holds(state) {
             *state = State::Summoning;
             true
         } else {
             false
         }
-    });
+    }) {
+        return;
+    }
     // The walk hands the state to the raise — the replay must never
     // fire again (it would no-op on `summoning`, but the word names
     // the handoff for the reader).

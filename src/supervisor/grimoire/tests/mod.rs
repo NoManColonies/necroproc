@@ -28,6 +28,7 @@ mod at_rest;
 mod catalog;
 mod cyclic;
 mod deferred;
+mod gate;
 mod pin;
 mod raise_tokens;
 mod restart;

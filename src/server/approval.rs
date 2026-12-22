@@ -187,12 +187,7 @@ impl ApiState {
                 let node = proposed.ok_or_else(stale)?;
                 let body = &node.presets[&node.default_dep_preset];
                 prompt |= consumes(body, RaiseReason::Spawn, true);
-                pending.extend(
-                    body.depends_on
-                        .iter()
-                        .cloned()
-                        .map(|n| (n, Intent::Acquire)),
-                );
+                pending.extend(body.depends_on.iter().cloned().map(|n| (n, Intent::Retry)));
                 continue;
             };
             let selection = meta.selection.subscribe();
@@ -210,6 +205,7 @@ impl ApiState {
             let resting = matches!(prior, State::Idle | State::Banished | State::Dying);
             let (body, reason) = if intent != Intent::Root && resting {
                 let body = active
+                    .clone()
                     .filter(|_| !matches!(prior, State::Dying))
                     .unwrap_or_else(|| match proposed {
                         Some(node) => node.presets[&node.default_dep_preset].clone(),
@@ -219,16 +215,19 @@ impl ApiState {
             } else if intent == Intent::Retry
                 && matches!(prior, State::Crashed(_) | State::DepsFailed)
             {
-                (
-                    meta.fresh_instruction(active.as_ref().ok_or_else(stale)?),
-                    RaiseReason::DepsRetry,
-                )
+                let selected = active.as_ref().ok_or_else(stale)?;
+                let body = proposed
+                    .and_then(|node| node.presets.get(&selected.preset))
+                    .cloned()
+                    .unwrap_or_else(|| meta.fresh_instruction(selected));
+                (body, RaiseReason::DepsRetry)
             } else if intent != Intent::Root {
                 // A live dep is a stability guard, not another launch.
                 continue;
             } else if let Scope::Pin(armed) = scope {
                 let (_, preset) = armed.iter().find(|(n, _)| n == &name).ok_or_else(stale)?;
-                if pin.as_ref() == Some(preset) {
+                let failed = matches!(prior, State::Crashed(_) | State::DepsFailed);
+                if pin.as_ref() == Some(preset) && !failed {
                     continue;
                 }
                 let body = meta.preset(preset).ok_or_else(stale)?;
@@ -236,6 +235,8 @@ impl ApiState {
                     (body, RaiseReason::Spawn)
                 } else if active.as_ref().is_some_and(|a| a.preset != *preset) {
                     (body, RaiseReason::PresetSwap)
+                } else if failed {
+                    (body, RaiseReason::DepsRetry)
                 } else {
                     continue;
                 }
@@ -256,7 +257,7 @@ impl ApiState {
                 }
                 (body.clone(), RaiseReason::ConfigApply)
             } else {
-                let Some(active) = active else { continue };
+                let Some(active) = &active else { continue };
                 let reason = match prior {
                     State::DepsFailed | State::Degraded(DegradedReason::Dependency) => {
                         RaiseReason::DepsRetry
@@ -265,12 +266,13 @@ impl ApiState {
                     State::Alive | State::Degraded(_) => RaiseReason::ManualRestart,
                     _ => continue,
                 };
-                (meta.fresh_instruction(&active), reason)
+                (meta.fresh_instruction(active), reason)
             };
             let init =
                 before_init_speaks(reason, &body.before_init, &meta.birth_before_init.lock());
             prompt |= consumes(&body, reason, init);
-            let next = if reason == RaiseReason::DepsRetry {
+            let drift = active.as_ref().is_some_and(|old| old.preset != body.preset);
+            let next = if reason.gates_deps(drift) {
                 Intent::Retry
             } else {
                 Intent::Acquire

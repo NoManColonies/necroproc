@@ -49,7 +49,7 @@ fn state_word(event: &Value) -> String {
 }
 
 /// Collect `State` events from an open `/sse/events` stream until the
-/// wanted sequence is complete (or the deadline passes): (name, state)
+/// wanted states have all arrived (or the deadline passes): (name, state)
 /// pairs in arrival order — the strictly ordered hub as the cascade's
 /// tape.
 fn collect_state_frames(
@@ -70,7 +70,10 @@ fn collect_state_frames(
                     let name = parsed["name"].as_str().expect("name").to_string();
                     let state = state_word(&parsed);
                     frames.push((name, state));
-                    if holds_in_order(&frames, wanted) {
+                    if wanted
+                        .iter()
+                        .all(|&(name, state)| frames.iter().any(|(n, s)| n == name && s == state))
+                    {
                         break;
                     }
                 }
@@ -268,7 +271,7 @@ fn a_failed_retry_burns_back_to_deps_failed() {
     assert!(wait_for_socket(&socket));
 
     // THE STAGING, by verb: leaf burns (the flip is absent), middle's
-    // and root's pins land their holds. The holds stand unpinned.
+    // and root's pins retry the leaf and land their holds.
     let _ = post_json(&socket, "/pin", r#"{"names":["leaf"]}"#);
     wait_for_process(&socket, "leaf", |p| p["state"].get("crashed").is_some());
     let _ = post_json(&socket, "/pin", r#"{"names":["middle"]}"#);
@@ -285,7 +288,11 @@ fn a_failed_retry_burns_back_to_deps_failed() {
     let frames = collect_state_frames(
         &mut stream,
         Duration::from_secs(10),
-        &[("root", "deps-failed")],
+        &[
+            ("leaf", "crashed"),
+            ("middle", "deps-failed"),
+            ("root", "deps-failed"),
+        ],
     );
     let dump = wait_for_dump(
         &socket,
@@ -295,33 +302,24 @@ fn a_failed_retry_burns_back_to_deps_failed() {
     assert_eq!(dump.matches("refused (deps-failed)").count(), 2, "{dump}");
     // THE FLIP WAVE runs down the chain in one burst — the per-node
     // relay on the hub is scheduling-raced (presence, not order).
-    // THE DESCENT is causal — the leaf's burn reverts each ancestor's
-    // gate in turn — and the verdicts land a check-cycle apart, so
-    // the hub relays them in order. THE HELD MARKS ARE CONTRACTUAL:
+    // The gates read state directly, not via the independent SSE
+    // relays. Root's refusal can reach the hub before middle's.
+    // Check each node's own transition in order. THE HELD MARKS ARE CONTRACTUAL:
     // root and middle carry `retrying-deps` through their gate waits.
     // LEAF'S mark is transient — consumed the instant its dep-less
     // retry raises — and the relay's watch coalesces rapid transitions
     // within one scheduling window, so under load the frame folds into
     // leaf's rise; its consumption is proven by its burn (the descent
     // below), which is the leaf half of this pin.
+    for name in ["root", "middle"] {
+        assert!(
+            holds_in_order(&frames, &[(name, "retrying-deps"), (name, "deps-failed")]),
+            "{name} must retry before returning to the hold: {frames:?}"
+        );
+    }
     assert!(
-        [("root", "retrying-deps"), ("middle", "retrying-deps")]
-            .iter()
-            .all(|want| frames
-                .iter()
-                .any(|(name, state)| name == want.0 && state == want.1)),
-        "the retry flipped the whole chain: {frames:?}"
-    );
-    assert!(
-        holds_in_order(
-            &frames,
-            &[
-                ("leaf", "crashed"),
-                ("middle", "deps-failed"),
-                ("root", "deps-failed"),
-            ]
-        ),
-        "the burn-back wave, in hub order: {frames:?}"
+        holds_in_order(&frames, &[("leaf", "rising"), ("leaf", "crashed")]),
+        "{frames:?}"
     );
     // The re-raise HAPPENED (the attempt counted) and the holds stand.
     wait_for_process(&socket, "leaf", |p| {
@@ -453,11 +451,10 @@ fn an_unpin_preempts_a_retry_mid_cascade() {
 
 /// THE PIN ALWAYS SUCCEEDS, EVEN AGAINST ITS OWN CHECK: a root whose
 /// readiness check burns during the pin answers 200 and stays pinned —
-/// the burn lands the standard `crashed` corpse, a re-pin over it is
-/// the idempotent no-op (restart is the verb that owns a corpse), and
+/// the burn lands the standard `crashed` corpse, a re-pin retries it, and
 /// the manual restart completes it once the check can pass.
 #[test]
-fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_completes_it() {
+fn a_burned_check_leaves_a_revivable_corpse_the_pin_retries_and_restart_completes() {
     let dir = temp_e2e_dir("necro113-loner-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -490,15 +487,16 @@ fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_compl
     });
     burn.join().expect("the burn pin thread");
 
-    // THE PIN OVER THE CORPSE NO-OPS — the same-preset short circuit;
-    // restart is the verb that owns a corpse, the pin adds nothing.
+    // Re-pin before healing: one more failed attempt on the same slot.
     let (status, body) = post_json(&socket, "/pin", r#"{"names":["loner"]}"#);
     assert!(
         status.contains("200"),
-        "a corpse root's re-pin is a no-op: {status} {body}"
+        "a corpse root's re-pin retries: {status} {body}"
     );
     assert!(body.contains(r#""pinned""#), "the receipt rides: {body}");
-    wait_for_process(&socket, "loner", |p| p["state"].get("crashed").is_some());
+    wait_for_process(&socket, "loner", |p| {
+        p["state"].get("crashed").is_some() && p["restarts"] == 1
+    });
 
     // The manual restart completes it.
     std::fs::write(&flip, b"ready").expect("the flip lands");
@@ -517,11 +515,9 @@ fn a_burned_check_leaves_a_revivable_corpse_the_pin_no_ops_and_the_restart_compl
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// RE-PINNING A HOLD IS AN IDEMPOTENT NO-OP: the same-preset short
-/// circuit fires on a `deps-failed` hold exactly as on any pinned
-/// root — restart is the retry verb, the pin verb adds nothing.
+/// Re-pinning a hold retries its failed dependency once.
 #[test]
-fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
+fn a_pin_over_a_deps_failed_hold_retries_and_keeps_the_hold_on_failure() {
     let dir = temp_e2e_dir("necro113-repin-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -549,15 +545,9 @@ fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
     wait_for_process(&socket, "root", |p| p["state"] == "deps-failed");
     let dead_restarts = summary(&processes(&socket), "dead")["restarts"].clone();
 
-    // THE PIN ADDS NOTHING TO A HOLD: the re-pin resolves to the same
-    // preset (a no-op registration — the world stands, nothing
-    // respawns); the RETRY verb is what moves a hold.
+    // The same preset retries the failed closure and awaits its verdict.
     let (status, body) = post_json(&socket, "/pin", r#"{"names":["root"]}"#);
-    assert!(
-        status.contains("200"),
-        "the re-pin lands as a no-op: {status} {body}"
-    );
-    std::thread::sleep(Duration::from_millis(700));
+    assert!(status.contains("200"), "the re-pin lands: {status} {body}");
     let snapshot = processes(&socket);
     let root = summary(&snapshot, "root");
     let dead = summary(&snapshot, "dead");
@@ -567,8 +557,9 @@ fn a_pin_over_a_deps_failed_hold_refuses_and_the_retry_verb_owns_the_hold() {
         "the held corpse stands: {dead}"
     );
     assert_eq!(
-        dead["restarts"], dead_restarts,
-        "the no-op pin raised nothing: {dead}"
+        dead["restarts"],
+        dead_restarts.as_u64().unwrap() + 1,
+        "the re-pin retried the dependency: {dead}"
     );
 
     // THE GOODBYE lays the hold down: the dying marks reach both nodes

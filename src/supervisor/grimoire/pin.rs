@@ -91,8 +91,8 @@ impl Grimoire {
     /// the execution runs: already-`Alive` nodes are reused
     /// (one instantiation per name), fresh ones raise behind their gates,
     /// and a divergent root choice flips the swap MARK on the
-    /// SAME handle — its watchdog walks the shared body. Idempotent:
-    /// re-pinning with the resolved preset is a no-op.
+    /// SAME handle — its watchdog walks the shared body. Re-pinning
+    /// the same preset retries a failed root and otherwise does nothing.
     ///
     /// THE DECLARATION IS EARLY: validation passed, the walk accepted —
     /// the pins entry enters at the population stroke, the glyph flips
@@ -178,49 +178,24 @@ impl Grimoire {
         let meta = self
             .metadata(name)
             .ok_or_else(|| ForestUnknownSnafu { name: name.clone() }.build())?;
-        // THE EARLY KEEP: a choice equal to the armed entry is the keep
-        // gesture — a no-op BEFORE any validation (the sweep arms every
-        // pinned name with its own armed preset, and the view may have
-        // moved under the entry; the keep does not re-validate what it
-        // does not re-configure).
-        if let Some(chosen) = choice {
-            let keeper = self
-                .pins
-                .read()
-                .iter()
-                .find(|pin| &pin.name == name)
-                .is_some_and(|existing| &existing.preset == chosen);
-            if keeper {
-                return Ok(chosen.clone());
+        // An armed entry already owns the handle and selection. Keep
+        // it even mid-walk; only a settled failure commands a retry.
+        let resolved = choice.cloned().unwrap_or_else(|| meta.default_pin_name());
+        if self.armed_preset(name).as_ref() == Some(&resolved) {
+            let prior = meta.state.borrow().clone();
+            if matches!(prior, State::Crashed(_) | State::DepsFailed)
+                && self.claim_retry(name, &meta, &prior, progress)
+            {
+                self.await_walk_landing(&meta).await;
             }
-        }
-        let resolved = match choice {
-            Some(preset) => {
-                if !meta.contains_preset(preset) {
-                    return UnknownPresetSnafu {
-                        name: name.clone(),
-                        preset: preset.clone(),
-                    }
-                    .fail();
-                }
-                preset.clone()
-            }
-            None => meta.default_pin_name(),
-        };
-
-        // Idempotent re-pin: same root, same resolved preset — nothing to
-        // do (the closure it raised is already up or already awaiting its
-        // rite). The check reads the EARLY entry too: a concurrent
-        // identical pin no-ops MID-WALK instead of racing a second walk
-        // (the semantics pin).
-        if self
-            .pins
-            .read()
-            .iter()
-            .find(|pin| &pin.name == name)
-            .is_some_and(|existing| existing.preset == resolved)
-        {
             return Ok(resolved);
+        }
+        if !meta.contains_preset(&resolved) {
+            return UnknownPresetSnafu {
+                name: name.clone(),
+                preset: resolved,
+            }
+            .fail();
         }
 
         // Phase ONE — selection: the full closure, validated (missing
@@ -532,13 +507,13 @@ impl Grimoire {
                         }
                     }
                 }
-                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed => {
-                    // REUSE — the instantiation stays (the pin law: a
-                    // corpse or a hold is LEFT AS IT STANDS — restart
-                    // is the retry verb; same preset, the entry
-                    // installs, the state is the outcome). A different
-                    // preset never reaches this arm (the swap mark
-                    // above took it).
+                State::Crashed(_) | State::DepsFailed => {
+                    if self.claim_retry(name, &node_meta, &state, progress) {
+                        self.await_walk_landing(&node_meta).await;
+                    }
+                    self.handle(name)
+                }
+                State::Alive | State::Degraded(_) => {
                     Some(self.handle(name).expect("a settled state names its handle"))
                 }
                 State::RetryingDeps => {

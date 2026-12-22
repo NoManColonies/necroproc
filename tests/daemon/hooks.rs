@@ -484,7 +484,7 @@ fn an_empty_bequest_keeps_the_base_rule() {
 /// A hook past its `timeout` is GROUP-killed and the walk treats it as
 /// the hook's FAILURE: the raise crashes `pre-spawn-failed`, the pin
 /// SUCCEEDS with the corpse pinned (the state is the outcome), a
-/// re-pin is the idempotent no-op, the screen's end separator names
+/// re-pin retries the hook, the screen's end separator names
 /// the timeout, and the daemon stays up for a healthy neighbor.
 #[test]
 fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
@@ -524,15 +524,15 @@ fn a_hook_past_its_timeout_is_group_killed_and_the_raise_crashes() {
         started.elapsed()
     );
 
-    // The pin over the corpse NO-OPS — the same-preset short circuit,
-    // the corpse standing exactly as the first pin left it; the screen
-    // names the timeout between the separators.
+    // The pin retries the failed hook and waits for the new timeout.
     let (head, body) = post_json(&socket, "/pin", r#"{"names":["sleeper"]}"#);
-    assert!(head.starts_with("HTTP/1.1 200"), "the pin no-ops: {body}");
+    assert!(head.starts_with("HTTP/1.1 200"), "the pin retries: {body}");
     assert!(body.contains(r#""pinned""#), "the receipt rides: {body}");
     let dump = get(&socket, "/processes/sleeper/output").1;
-    assert!(
-        dump.contains("pre-spawn #1 failed (timeout after 1s)"),
+    assert_eq!(
+        dump.matches("pre-spawn #1 failed (timeout after 1s)")
+            .count(),
+        2,
         "the end separator names the timeout: {dump}"
     );
 

@@ -148,11 +148,7 @@ fn restart_streams_the_holds_cascade_from_validated_to_the_verdict() {
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket));
 
-    // THE ARC, by verb: postgres's first attempt dies instantly (the
-    // crash-once wrapper), and THEN api's pin walks — the gate refuses
-    // on the corpse and the hold lands. Nothing revives on its own.
-    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
-    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    // The dependency's first attempt fails inside the initial pin.
     let _ = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
     wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
 
@@ -463,14 +459,7 @@ fn revive_streams_the_batch_to_the_receipt() {
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket));
 
-    // THE ARC, by verb: postgres's first attempt dies instantly (the
-    // crash-once wrapper touches its marker and exits 1) — the corpse
-    // the sweep claims — and THEN api's pin walks: the gate refuses on
-    // the corpse and the deps-failed hold lands. The dependency watch
-    // cannot race the hold: it strikes LIVE dependents only, and api
-    // was gating.
-    let _ = post_json(&socket, "/pin", r#"{"names":["postgres"]}"#);
-    wait_for_process(&socket, "postgres", |p| p["state"].get("crashed").is_some());
+    // One pin leaves the sweep a failed first attempt and its parent hold.
     let _ = post_json(&socket, "/pin", r#"{"names":["api"]}"#);
     wait_for_process(&socket, "api", |p| p["state"] == "deps-failed");
 

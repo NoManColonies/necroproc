@@ -30,8 +30,8 @@ impl Grimoire {
     /// plan, flip `restarting` (a hold commands its cascade — the
     /// `retrying-deps` flip) — the process's own watchdog does the
     /// walk (secure the fresh body's deps, kill-if-live under the
-    /// birth grace, gate, raise; the refusal table lands every
-    /// outcome). The reply is immediate: the number the walk is
+    /// birth grace, raise without waiting for dependency readiness).
+    /// The reply is immediate: the number the walk is
     /// EXPECTED to start — the receipt, not the outcome. The landing
     /// speaks itself on the state watch; the streamed face's emitter
     /// rides the flip through the progress slot (seated strictly
@@ -53,8 +53,8 @@ impl Grimoire {
         // THE CLASSIFICATION, at the read: a `deps-failed` hold is the
         // retry cascade's command (the atomic flip IS the verb — the
         // watchdog flips the unsatisfied deps, awaits the gate, raises,
-        // detached); a live attempt or a corpse seats its plan and
-        // flips `restarting` for the walk.
+        // detached), as is dependency degradation. Other live attempts
+        // and corpses bounce without a dependency gate.
         let prior = meta.state.borrow().clone();
         match prior {
             // THE RETRY SHAPE — the hold, and (since the degrade) the
@@ -497,7 +497,7 @@ impl Grimoire {
     /// `restarting`. The process's own watchdog walks the shared body:
     /// the fresh body re-derives from the announced selection, the
     /// previously-pinned stage order (secure, kill under the seated
-    /// grace, gate, prune, raise), the refusal table landing every
+    /// grace, gate only on preset drift, prune, raise), the refusal table landing every
     /// outcome. A flip that loses its race (a rival moved the state
     /// first) retracts the seat and warns — the state stands honestly;
     /// the diff's fact was decided at the classify.
@@ -616,6 +616,35 @@ impl Grimoire {
             && pin.preset == incoming.preset
         {
             pin.preset = retiring.preset.clone();
+        }
+    }
+
+    /// Claim a deferred permit before waking the failed dependency, so
+    /// its reverse gate waits for this parent. Live degradation is reuse.
+    pub(in crate::supervisor) async fn retry_dependency(
+        &self,
+        parent: &ProcessMetadata,
+        name: &ProcessName,
+        meta: &ProcessMetadata,
+    ) {
+        let prior = meta.state.borrow().clone();
+        if !matches!(prior, State::Crashed(_) | State::DepsFailed) {
+            return;
+        }
+        let permit = if meta.is_deferred() {
+            let gate = meta.deferred_gate();
+            if parent.holds_deferred(name, &gate) {
+                None
+            } else {
+                gate.claim().await
+            }
+        } else {
+            None
+        };
+        if self.claim_retry(name, meta, &prior, None)
+            && let Some(permit) = permit
+        {
+            parent.hold_deferred(name.clone(), permit);
         }
     }
 
