@@ -497,20 +497,32 @@ async fn apply_checks_before_init_against_birth_and_restart_uses_synced_hooks() 
     }
     let f = Fixture::configured(&plain, |_, _| false).await;
     let config = &f.api.config;
-    std::fs::write(config.path(), init.replace("before_init:", "on_restart:")).unwrap();
+    std::fs::write(config.path(), init.replace("before_init:", "pre_spawn:")).unwrap();
     config.observe();
     f.request("/config/apply", "", "200").await;
     f.request("/processes/api/restart", "", "403").await;
 }
 
 #[tokio::test]
+async fn restart_and_readiness_secrets_block_apply_before_approval() {
+    let f = Fixture::serve(|_, _| panic!("invalid config must not prompt")).await;
+    for phase in ["on_restart", "on_healthy"] {
+        let edit = CONFIG
+            .replace(
+                "on_restart: [{cmd: /bin/false}]",
+                &format!("{phase}: [{{cmd: /bin/true, secrets: [{{name: k, env: K}}]}}]"),
+            )
+            .replacen("/bin/true", "/bin/echo", 1);
+        std::fs::write(f.api.config.path(), edit).unwrap();
+        f.api.config.observe();
+        let error = f.request("/config/apply", "", "409").await;
+        assert!(error.contains("invalid"), "{error}");
+    }
+}
+
+#[tokio::test]
 async fn hooks_count_only_on_their_execution_paths() {
-    for (phase, pin, restart) in [
-        ("before_init", true, false),
-        ("pre_spawn", true, true),
-        ("on_healthy", true, true),
-        ("on_restart", false, true),
-    ] {
+    for (phase, pin, restart) in [("before_init", true, false), ("pre_spawn", true, true)] {
         let hook = format!("{phase}: [{{cmd: /bin/true, secrets: [{{name: k, env: K}}]}}]");
         let config = CONFIG
             .replace("secrets: [{name: token, env: TOKEN}]", &hook)

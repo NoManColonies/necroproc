@@ -87,13 +87,10 @@ enum Intent {
     Retry,
 }
 
-fn consumes(body: &ProcessInstruction, reason: RaiseReason, init: bool) -> bool {
+fn consumes(body: &ProcessInstruction, init: bool) -> bool {
     !body.secrets.is_empty()
         || body.pre_spawn.iter().any(|h| !h.secrets.is_empty())
-        || body.on_healthy.iter().any(|h| !h.secrets.is_empty())
         || (init && body.before_init.iter().any(|h| !h.secrets.is_empty()))
-        || (!matches!(reason, RaiseReason::Spawn | RaiseReason::Respawn)
-            && body.on_restart.iter().any(|h| !h.secrets.is_empty()))
 }
 
 impl ApiState {
@@ -186,7 +183,7 @@ impl ApiState {
                 // A new dependency exists only in the pending catalog.
                 let node = proposed.ok_or_else(stale)?;
                 let body = &node.presets[&node.default_dep_preset];
-                prompt |= consumes(body, RaiseReason::Spawn, true);
+                prompt |= consumes(body, true);
                 pending.extend(body.depends_on.iter().cloned().map(|n| (n, Intent::Retry)));
                 continue;
             };
@@ -270,7 +267,7 @@ impl ApiState {
             };
             let init =
                 before_init_speaks(reason, &body.before_init, &meta.birth_before_init.lock());
-            prompt |= consumes(&body, reason, init);
+            prompt |= consumes(&body, init);
             let drift = active.as_ref().is_some_and(|old| old.preset != body.preset);
             let next = if reason.gates_deps(drift) {
                 Intent::Retry

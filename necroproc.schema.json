@@ -967,7 +967,7 @@
           "default": "ignored"
         },
         "secrets": {
-          "description": "The secrets THIS hook loads itself — the [`HookScript`] list's\nlaw verbatim: read at the hook's own spawn, isolated at this\nsite, dropped at once. TEARDOWN REFUSES: a `post_cleanup`\nentry carrying any refuses the config at load.",
+          "description": "Only `before_init` may load its own secrets at hook spawn.\nA nonempty list on `on_restart`, `on_healthy` or `post_cleanup`\nrejects the config at load.",
           "type": "array",
           "default": [],
           "items": {

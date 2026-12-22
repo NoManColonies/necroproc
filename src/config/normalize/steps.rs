@@ -336,14 +336,12 @@ fn build_instruction(
             Some(("pre_spawn", index + 1, &hook.cmd)),
         )?;
     }
-    for (field, hooks) in [
-        ("before_init", &preset.before_init),
-        ("on_restart", &preset.on_restart),
-        ("on_healthy", &preset.on_healthy),
-    ] {
-        for (index, hook) in hooks.iter().enumerate() {
-            check_secret_refs(process, &hook.secrets, Some((field, index + 1, &hook.cmd)))?;
-        }
+    for (index, hook) in preset.before_init.iter().enumerate() {
+        check_secret_refs(
+            process,
+            &hook.secrets,
+            Some(("before_init", index + 1, &hook.cmd)),
+        )?;
     }
     // TEARDOWN REFUSES: the ending loads nothing — a `postmortem` or
     // `post_cleanup` entry carrying `secrets` names the defect here,
@@ -360,13 +358,34 @@ fn build_instruction(
             .fail();
         }
     }
-    for (index, hook) in preset.post_cleanup.iter().enumerate() {
-        if !hook.secrets.is_empty() {
+    // Restart and readiness hooks must never trigger a later vault prompt.
+    for (field, hooks, reason) in [
+        (
+            "post_cleanup",
+            &preset.post_cleanup,
+            "teardown hooks load no secrets",
+        ),
+        (
+            "on_restart",
+            &preset.on_restart,
+            "restart hooks load no secrets",
+        ),
+        (
+            "on_healthy",
+            &preset.on_healthy,
+            "readiness hooks load no secrets",
+        ),
+    ] {
+        if let Some((index, hook)) = hooks
+            .iter()
+            .enumerate()
+            .find(|(_, hook)| !hook.secrets.is_empty())
+        {
             return crate::error::config::SecretRefSnafu {
                 defect: Box::new(crate::error::config::SecretRefDefect {
                     process: ProcessName::new(process.name.clone()),
-                    site: format!(" (post_cleanup hook #{} `{}`)", index + 1, hook.cmd),
-                    reason: String::from("declares `secrets` — teardown hooks load no secrets"),
+                    site: format!(" ({field} hook #{} `{}`)", index + 1, hook.cmd),
+                    reason: format!("declares `secrets` — {reason}"),
                 }),
             }
             .fail();

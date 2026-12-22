@@ -175,6 +175,30 @@ fn the_birth_walks_take_secrets_and_teardown_refuses_them() {
     );
 }
 
+#[test]
+fn restart_and_readiness_hooks_reject_secrets_in_shorthand_and_presets() {
+    for phase in ["on_restart", "on_healthy"] {
+        let hooks = format!(
+            "{phase}: [{{cmd: first, secrets: []}}, {{cmd: second, secrets: [{{name: token, env: TOKEN}}]}}]"
+        );
+        for body in [
+            format!("cmd: node, {hooks}"),
+            format!("presets: [{{name: dev, cmd: node, {hooks}}}]"),
+        ] {
+            let yaml = format!("processes: [{{name: api, {body}}}]");
+            let config = yaml_serde::from_str(&yaml).unwrap();
+            let err = normalize_of(config).expect_err("hook secrets must fail at load");
+            assert!(
+                matches!(err, crate::error::config::ConfigError::SecretRef { ref defect, .. }
+                if defect.process.as_str() == "api"
+                    && defect.site.contains(&format!("{phase} hook #2 `second`"))
+                    && defect.reason.contains("load no secrets")),
+                "{err:?}"
+            );
+        }
+    }
+}
+
 /// THE FIELD CHECKS: an empty `name` or `env` refuses — on the
 /// preset's list and on a hook's (the site named in the verdict); a
 /// reserved env (`PWD`, `DAEMON_PWD`, the `NECROPROC_*` facts)

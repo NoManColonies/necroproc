@@ -148,7 +148,8 @@ Both shorthand and explicit presets resolve `pre_spawn`, `postmortem`,
 same config normalization. Changes to these lists sync to the config
 view and take effect on the next applicable command or attempt.
 `on_restart` and `on_healthy` use plain `LifecycleHook` scripts with no
-stdout redirect. Verify restart refusal through the progress stream
+stdout redirect or secret access. Only `before_init` and `pre_spawn`
+hooks accept nonempty `secrets`. Verify restart refusal through the progress stream
 and the retained PID; verify a readiness dump arrives as one output
 frame while the live process continues writing.
 

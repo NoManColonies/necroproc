@@ -505,10 +505,9 @@ pub struct LifecycleHook {
     /// and `on_restart` always stop at a failure.
     #[serde(default)]
     pub failure_mode: HookFailureMode,
-    /// The secrets THIS hook loads itself — the [`HookScript`] list's
-    /// law verbatim: read at the hook's own spawn, isolated at this
-    /// site, dropped at once. TEARDOWN REFUSES: a `post_cleanup`
-    /// entry carrying any refuses the config at load.
+    /// Only `before_init` may load its own secrets at hook spawn.
+    /// A nonempty list on `on_restart`, `on_healthy` or `post_cleanup`
+    /// rejects the config at load.
     #[serde(default)]
     pub secrets: Vec<SecretRef>,
     /// THIS hook's own delivery gate — the [`HookScript`] list's law

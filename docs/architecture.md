@@ -233,8 +233,11 @@ util · entity → error → config + schema + wire → supervisor → server �
   On macOS the daemon uses a fresh LocalAuthentication context with
   `deviceOwnerAuthentication` once per pin, preset swap, manual restart,
   batch revive or configuration apply that can consume secrets.
-  It checks references in the incoming instructions and eligible hooks
-  (including conditional `on_healthy`) without opening the vault.
+  It checks references on the incoming process, `pre_spawn` and any
+  `before_init` hooks that will run, without opening the vault.
+  Config validation rejects nonempty `secrets` on `on_restart`,
+  `on_healthy`, `postmortem` and `post_cleanup` so these hooks never
+  trigger a later vault prompt.
   Dependencies that may start count; live dependencies merely observed
   do not. A mixed batch gets one prompt before any target changes.
   Secret-free plans still undergo the same validation. Touch
