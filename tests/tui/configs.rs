@@ -55,6 +55,36 @@ pub(crate) fn extend_with_monk(config: &Path, socket: &Path) {
     .expect("extend the config with the monk");
 }
 
+/// Three coloured needles ten rows apart, with long context that wraps
+/// when the master shrinks. The shared monk's verses stay byte-exact.
+pub(crate) fn extend_with_scribe(config: &Path, socket: &Path) {
+    std::fs::write(
+        config,
+        format!(
+            r#"server:
+  socket: {}
+  rows: 24
+  cols: 80
+processes:
+  - name: scribe
+    cmd: /bin/sh
+    args:
+      - -c
+      - |
+        for i in $$(seq 10 39); do
+          case $$i in
+            15|25|35) printf '\033[31;44mInkMark\033[0m %s\n' "$$i" ;;
+            *) echo "context $$i abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz" ;;
+          esac
+        done
+        sleep 60
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+}
+
 /// The dir's config, extended with the picker's testbed: one process,
 /// `choir`, with TWO presets — `chant` and `hum` — each echoing its own
 /// opening line and sleeping. Two presets so the cursor has somewhere

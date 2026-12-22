@@ -123,6 +123,7 @@ fn the_monitor_catalog_speaks_its_surfaces_byte_for_byte() {
                 "space Open preset selector dialog for this process",
                 "p     Pin/unpin this process",
                 "r     Restart this process",
+                "/     Search the scrollback",
                 "↑/↓   Scroll through this process output",
                 "G     Bring scrollback position back to live tail",
             ],

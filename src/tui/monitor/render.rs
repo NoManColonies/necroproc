@@ -213,11 +213,15 @@ pub(crate) fn bottom_border(
     scrollback: usize,
     width: u16,
 ) -> Line<'static> {
-    rule_dual(
-        hints,
-        &[Span::styled(scroll_word(scrollback), rule_style())],
-        width,
-    )
+    bottom_word(hints, scroll_word(scrollback), width)
+}
+
+pub(crate) fn bottom_word(
+    hints: Option<&[Span<'static>]>,
+    word: String,
+    width: u16,
+) -> Line<'static> {
+    rule_dual(hints, &[Span::styled(word, rule_style())], width)
 }
 
 /// The bottom rule's right-slot word: `live tail` while the pane
@@ -340,6 +344,7 @@ pub(crate) fn process_hints(
     // window as the rule's scroll word, one snapshot) —
     // and `G tail` only while the pane sits away from the tail, where
     // the key would do nothing. No hint for a verb that cannot work.
+    legs.push(("/", "search"));
     if scroll_len > 0 {
         legs.push(("↑/↓", "scroll"));
     }

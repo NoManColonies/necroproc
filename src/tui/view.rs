@@ -24,7 +24,7 @@ use super::dashboard;
 use super::driver::DashboardDriver;
 use super::driver::Tab;
 use super::monitor::Monitor;
-use super::monitor::bottom_border;
+use super::monitor::bottom_word;
 use super::monitor::process_hints;
 use super::monitor::top_border;
 use super::monitor::truncate_spans;
@@ -774,7 +774,16 @@ fn render_page(
             // own styles, no side junk — which the freeze (17)
             // hardcopies verbatim. No `Block`: the body is the span
             // between the two rule rows, drawn by hand.
-            let top = top_border(Some(&monitor.info_spans()), area.width);
+            let info = monitor.info_spans();
+            let top = if let Some(page) = &monitor.search {
+                let (title, caret) = page.title(&info, area.width);
+                if !modal_up {
+                    dashboard.search_caret = caret.map(|x| (area.x + x, area.y));
+                }
+                title
+            } else {
+                top_border(Some(&info), area.width)
+            };
             Paragraph::new(top).render(area, buf);
             // The panel's hint legs: the chosen process's own
             // verbs, state-adaptive — no chosen, no hints (the
@@ -798,57 +807,38 @@ fn render_page(
             // — no screen yet — keeps the bare floor between its
             // rules.
             buf.set_style(body, Style::new().bg(theme::panel()));
-            if let Some(pane) = monitor.chosen_pane() {
-                // THE FRAME, pulled (129): the pane's window, asked of
-                // its owner when the pane changed since the last frame.
-                // The scroll state reads off THAT window — the ruling:
-                // the bottom rule names exactly the window the body
-                // renders, one consistent snapshot. The legs' scroll
-                // gates ride the SAME window: the history's depth is
-                // the arrows' truth, the seat's offset `G tail`'s —
-                // the legs and the scroll word one pane's one moment.
-                let window = pane.window();
-                let scrollback = window.offset();
-                let hint_legs = process_hints(
-                    monitor.chosen_summary(),
-                    modal_up,
-                    window.history(),
-                    scrollback,
-                );
-                let hints = hint_legs
-                    .as_ref()
-                    .map(|legs| crate::tui::hint::compose(legs, hint_hover));
-                let bottom = bottom_border(hints.as_deref(), scrollback, area.width);
-                let screen = PaneScreen::new(&window, body.height, body.width);
+            // The body, scroll gates and right slot all read the same frame.
+            let mut paint = |window: &crate::screen::Window| {
+                let screen = PaneScreen::new(window, body.height, body.width);
                 PseudoTerminal::new(&screen).render(body, buf);
-                Paragraph::new(bottom).render(
-                    Rect {
-                        y: area.y + area.height.saturating_sub(1),
-                        height: 1,
-                        ..area
-                    },
-                    buf,
-                );
-                record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, scrollback);
+                (
+                    window.history(),
+                    window.offset(),
+                    super::monitor::scroll_word(window.offset()),
+                )
+            };
+            let (depth, offset, word) = if let Some(page) = &mut monitor.search {
+                let seat = paint(page.window(body.height, body.width));
+                page.word().map_or(seat, |word| (page.limit(), 0, word))
+            } else if let Some(pane) = monitor.chosen_pane() {
+                paint(&pane.window())
             } else {
-                // No screen behind the pane yet: no history to name —
-                // the scroll legs die at the zero depth (the verbs keep
-                // their row; the pane has chosen or not either way).
-                let hint_legs = process_hints(monitor.chosen_summary(), modal_up, 0, 0);
-                let hints = hint_legs
-                    .as_ref()
-                    .map(|legs| crate::tui::hint::compose(legs, hint_hover));
-                let bottom = bottom_border(hints.as_deref(), 0, area.width);
-                Paragraph::new(bottom).render(
-                    Rect {
-                        y: area.y + area.height.saturating_sub(1),
-                        height: 1,
-                        ..area
-                    },
-                    buf,
-                );
-                record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, 0);
-            }
+                (0, 0, super::monitor::scroll_word(0))
+            };
+            let hint_legs = process_hints(monitor.chosen_summary(), modal_up, depth, offset);
+            let hints = hint_legs
+                .as_ref()
+                .map(|legs| crate::tui::hint::compose(legs, hint_hover));
+            record_pane_hints(&mut pane_hint, hint_legs.as_deref(), area, &word);
+            let bottom = bottom_word(hints.as_deref(), word, area.width);
+            Paragraph::new(bottom).render(
+                Rect {
+                    y: area.y + area.height.saturating_sub(1),
+                    height: 1,
+                    ..area
+                },
+                buf,
+            );
             // THE SWAP'S FLIGHT: the canvas stamped over the
             // fresh render, one real-time notch of the wash eaten —
             // the frame dt (not the draw count) drives it, so a
@@ -950,12 +940,12 @@ fn record_pane_hints(
     sink: &mut crate::tui::hint::HintSink,
     legs: Option<&[(&'static str, &'static str)]>,
     area: Rect,
-    scrollback: usize,
+    word: &str,
 ) {
     if let Some(legs) = legs {
-        let budget = area.width.saturating_sub(
-            10 + ratatui::text::Span::raw(super::monitor::scroll_word(scrollback)).width() as u16,
-        );
+        let budget = area
+            .width
+            .saturating_sub(10 + ratatui::text::Span::raw(word).width() as u16);
         sink.row(
             legs,
             area.x + 4,

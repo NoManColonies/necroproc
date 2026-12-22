@@ -48,6 +48,7 @@ impl Monitor {
             glyphs: &Glyphs::ASCII,
             horde_face: crate::cli::throb::roll(Glyphs::ASCII.spinners),
             swap: super::swap::SwapState::new(),
+            search: None,
             summaries,
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),

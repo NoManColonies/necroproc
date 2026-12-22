@@ -24,7 +24,7 @@
 //! every keypress re-enters the coven (alt screen, raw mode, mouse), and SSE
 //! consumption never pauses — the parsers keep eating bytes while the
 //! page is out, so the redraw on re-entry is current. The hardcopy
-//! lifts the visible pane only; a full-scrollback dump stays backlogged.
+//! lifts the visible pane or the visible sections of a frozen search.
 
 use jiff::Timestamp;
 use snafu::ResultExt as _;
@@ -123,6 +123,19 @@ pub(super) fn page(
 
     // The pane's rows, one line each — the hardcopy of the window the
     // operator was looking at, live tail or scrolled seat alike.
+    body(out, window, body_rows, body_cols)
+}
+
+pub(super) fn results(window: &Window, title: &str, rows: u16, cols: u16) -> String {
+    body(
+        format!("\x1b[2J\x1b[H{RESET}─── {title}\n"),
+        window,
+        rows,
+        cols,
+    )
+}
+
+fn body(mut out: String, window: &Window, body_rows: u16, body_cols: u16) -> String {
     let start = super::term::window_start(window, body_rows);
     let mut style = Style::default();
     for row in 0..body_rows {

@@ -1384,6 +1384,15 @@ plain data with the scroll seat beside it — which the renderer, the
 freeze page and the bench all read, so no frame takes a lock and the
 terminal never crosses a thread.
 
+Monitor search captures a second terminal in one owner message. The
+engine encodes the live terminal and decodes it with compressed history,
+an unlimited scrollback budget and the original viewport. Client terminals
+track up to 64 KiB of unfinished input from birth. If the snapshot cannot
+represent an unfinished sequence, the footer and log report the refusal.
+Later feeds reach only the live terminal. A query change or resize runs
+native search on the clone and copies inclusive screen coordinates before
+the next mutation. Closing search or switching processes frees the clone.
+
 For snapshot processes the persistence spans the DAEMON's own restarts:
 at grimoire construction (before the daemon answers anything) each
 configured `snapshot_file` that exists is replayed into the fresh screen
@@ -1457,6 +1466,10 @@ claim).
   with their reason. When a verb cannot be spoken (the daemon refused a
   preset swap mid-scroll), the picker's footer note walks a carousel: the
   note scrolls a window at a time, breathing at both ends, latest note wins.
+  The monitor's `/` input shares the catalog's editing and Escape behavior.
+  Its results merge touching three-row context ranges, oldest first.
+  Only visible rows become cells; the renderer and `z` read the same grid
+  of colored context, inverted hits and cyan position rules.
 - **The Herdr integration** — an opt-in masquerade: when the TUI runs
   inside a Herdr pane (the pane environment Herdr hands every
   process) and `integration.herdr.enabled` stands in the config, the

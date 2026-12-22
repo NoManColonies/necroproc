@@ -92,6 +92,10 @@ pub(crate) struct Pane {
 }
 
 impl Pane {
+    pub(super) fn id(&self) -> Id {
+        self.handle.inner.id
+    }
+
     /// Birth the terminal on the owner at the daemon's geometry — the
     /// wire's rows, cols and byte capacity, never a line count.
     pub(crate) fn birth(terminals: &Arc<Terminals>, geometry: &ScreenGeometry) -> Self {

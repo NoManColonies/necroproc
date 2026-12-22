@@ -121,6 +121,9 @@ pub(super) fn window_resized(
 ) {
     state.cols = cols;
     monitor.swap.reset();
+    if let Some(page) = &mut monitor.search {
+        page.resize(rows.saturating_sub(CHROME_ROWS).max(1), cols.max(1));
+    }
     post_resize_seat(client, state, monitor, rows, cols);
     state.rearm_note();
     state.rearm_strip_note(super::dashboard::strip_note_window(

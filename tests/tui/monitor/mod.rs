@@ -587,3 +587,4 @@ fn the_page_scrolls_back_and_g_returns_to_the_live_tail() {
 }
 
 mod history;
+mod search;

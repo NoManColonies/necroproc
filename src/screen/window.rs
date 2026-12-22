@@ -69,6 +69,15 @@ pub struct Cell {
 }
 
 impl Cell {
+    pub(crate) fn invert(&mut self) {
+        // Default ink and paper are distinct terminal roles. Only explicit
+        // colours can trade places without the terminal's reverse-video bit.
+        if self.inverse() || self.fg == Paint::Default || self.bg == Paint::Default {
+            self.attrs ^= Self::INVERSE;
+        } else {
+            std::mem::swap(&mut self.fg, &mut self.bg);
+        }
+    }
     pub const BOLD: u8 = 1 << 0;
     pub const ITALIC: u8 = 1 << 1;
     pub const UNDERLINE: u8 = 1 << 2;
@@ -275,7 +284,7 @@ impl Window {
 
     /// Write one cell — the reader's door, and this module's tests'.
     /// A position outside the grid is a bug and panics as one.
-    pub(super) fn put(&mut self, row: u16, col: u16, cell: Cell) {
+    pub(crate) fn put(&mut self, row: u16, col: u16, cell: Cell) {
         let index = usize::from(row) * usize::from(self.cols) + usize::from(col);
         self.cells[index] = cell;
     }

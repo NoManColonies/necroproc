@@ -541,8 +541,8 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
     );
 
     // Wide enough for every leg: the verbs, the arrows' split, and
-    // (once scrolled) the snap — 80 cells against a 61-cell budget.
-    let mut terminal = Terminal::new(TestBackend::new(80, 12)).expect("the test terminal");
+    // (once scrolled) the snap.
+    let mut terminal = Terminal::new(TestBackend::new(92, 12)).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
 
     let named = |session: &Session| -> Vec<(u16, u16, String)> {
@@ -570,8 +570,9 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
             (4, 13, "' '".to_owned()),
             (20, 5, "'p'".to_owned()),
             (28, 9, "'r'".to_owned()),
-            (40, 1, "Up".to_owned()),
-            (42, 1, "Down".to_owned()),
+            (40, 8, "'/'".to_owned()),
+            (51, 1, "Up".to_owned()),
+            (53, 1, "Down".to_owned()),
         ],
         "the arrows' group splits per key, the slash inert"
     );
@@ -579,9 +580,9 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
     // targets, the `/` between them inert.
     let buffer = terminal.backend().buffer();
     let cell = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
-    assert_eq!(cell(40, 10), "↑", "the Up target opens on its glyph");
-    assert_eq!(cell(41, 10), "/", "the slash between the glyphs is inert");
-    assert_eq!(cell(42, 10), "↓", "the Down target opens on its glyph");
+    assert_eq!(cell(51, 10), "↑", "the Up target opens on its glyph");
+    assert_eq!(cell(52, 10), "/", "the slash between the glyphs is inert");
+    assert_eq!(cell(53, 10), "↓", "the Down target opens on its glyph");
 
     // Scrolled away: the snap joins — one whole-leg target.
     monitor.scroll_chosen(2);
@@ -589,7 +590,7 @@ fn the_scroll_legs_record_the_arrows_split_and_the_tail_snap() {
     let pane = named(&session);
     assert_eq!(
         pane.last(),
-        Some(&(53, 6, "'G'".to_owned())),
+        Some(&(64, 6, "'G'".to_owned())),
         "the tail snap records whole: {pane:?}"
     );
 }

@@ -777,6 +777,32 @@ fn the_confirm_holds_cancel_through_either_notch() {
     );
 }
 
+#[test]
+fn search_owns_the_wheel_and_preserves_the_scrolled_pane() {
+    let (mut monitor, mut state, mut driver, mut dashboard) = grove();
+    monitor.attach_parser(&ProcessName::new("p1"));
+    monitor.feed_chosen(&b"verse\r\n".repeat(50));
+    monitor.scroll_chosen(5);
+    for c in "/v".chars() {
+        monitor.search_key(KeyCode::Char(c)).unwrap();
+    }
+    handle_mouse(
+        wheel(false, 40, 10),
+        &mut state,
+        &mut monitor,
+        &mut driver,
+        &mut dashboard,
+    );
+    assert_eq!(
+        monitor.search.as_ref().unwrap().word().unwrap(),
+        "50 matches ↑ 3"
+    );
+    monitor.search_key(KeyCode::Enter).unwrap();
+    monitor.tail_chosen();
+    monitor.search_key(KeyCode::Esc).unwrap();
+    assert_eq!(monitor.chosen_offset(), 5);
+}
+
 /// A NOTCH OVER A CHOOSER NEVER REACHES THE PAGE BENEATH: the
 /// monitor's pane scrollback holds while the dropdown takes the
 /// wheel (the notch moving the glass's WINDOW, not the pane's seat),

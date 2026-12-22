@@ -130,6 +130,7 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("space", "Open preset selector dialog for this process"),
                     ("p", "Pin/unpin this process"),
                     ("r", "Restart this process"),
+                    ("/", "Search the scrollback"),
                     ("↑/↓", "Scroll through this process output"),
                     ("G", "Bring scrollback position back to live tail"),
                 ],

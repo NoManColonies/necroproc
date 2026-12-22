@@ -440,8 +440,9 @@ which a per-chunk cost reads as a per-byte one.
   its only successor.
 - `RUST_LOG=necroproc=debug` for the daemon's tracing; the TUI keeps the
   client's own ring on the log page (`3`), scrolled with arrows/PgUp/PgDn,
-  `G` home to the live tail, the wheel riding too — the frozen pane's `z`
-  stays the monitor's. The severity filter narrows the flood: four
+  `G` home to the live tail, the wheel riding too. On the monitor, `/`
+  searches a frozen copy of scrollback; `z` prints the visible pane or
+  committed results. The log page's severity filter narrows the flood: four
   checkboxes at the page's top (all checked at boot), `←/→` focusing a box
   — the walked box underlined — and space toggling it — view-only, the
   ring keeps recording everything,

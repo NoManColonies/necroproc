@@ -1,0 +1,125 @@
+use super::*;
+use crate::common::decode::Paint;
+use portable_pty::PtySize;
+
+#[test]
+fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
+    let dir = temp_dir("search-monk");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    extend_with_monk(&config, &socket);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "monk"], &[]);
+    let mut writer = master.take_writer().unwrap();
+    wait_until(&captured, &["monk · idle", "/ search"]);
+    assert!(
+        screen_text(&captured)
+            .lines()
+            .nth(22)
+            .unwrap()
+            .contains("/ search")
+    );
+    assert!(!footer_text(&captured).contains("/ search"));
+    writer.write_all(b"/").unwrap();
+    wait_until(&captured, &["monk · idle /"]);
+    let screen = screen_text(&captured);
+    let title = screen.lines().nth(2).unwrap();
+    let slash = title.chars().position(|c| c == '/').unwrap() as u16;
+    assert_eq!(fg_at(&captured, 24, 80, 2, slash), Paint::Idx(3));
+    assert_eq!(cursor_at(&captured, 24, 80), Some((2, slash + 1)));
+    pin_alive(&dir, &socket, "monk");
+    wait_until(&captured, &["monk * · alive"]);
+    writer.write_all(b"verse").unwrap();
+    wait_until(&captured, &["/verse", "0 matches"]);
+    assert!(!screen_text(&captured).contains("verse 39"));
+    writer.write_all(b"\x1b").unwrap();
+    wait_until(&captured, &["verse 39", "live tail"]);
+    writer.write_all(b"/verse 3").unwrap();
+    wait_until(
+        &captured,
+        &["10 matches", "@@@ 10 ", "verse 27", "verse 39"],
+    );
+    let screen = screen_text(&captured);
+    assert_eq!(screen.matches("@@@ 10 ").count(), 2);
+    assert_eq!(fg_at(&captured, 24, 80, 3, 0), Paint::Idx(6));
+    assert!(!screen.contains("verse 26"));
+    writer.write_all(b"\x7f").unwrap();
+    wait_until(&captured, &["30 matches", "verse 10"]);
+    wheel(&mut writer, 1, false);
+    wait_until(&captured, &["30 matches ↑ 3"]);
+    writer.write_all(b"\r").unwrap();
+    writer.write_all(b"z").unwrap();
+    wait_until(
+        &captured,
+        &[
+            "search verse  · 30 matches",
+            "press any key to re-enter",
+            "verse 15",
+        ],
+    );
+    assert!(!screen_text(&captured).contains("q quit"));
+    // The hardcopy hands the terminal back in cooked mode.
+    writer.write_all(b"\n").unwrap();
+    wait_until(&captured, &["30 matches ↑ 3", "q quit"]);
+    writer.write_all(b"\x1b").unwrap();
+    wait_until(&captured, &["live tail", "verse 39"]);
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+}
+
+#[test]
+fn coloured_sections_scroll_and_reflow_on_master_resize() {
+    let dir = temp_dir("search-scribe");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    crate::configs::extend_with_scribe(&config, &socket);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &["--process", "scribe"], &[]);
+    let mut writer = master.take_writer().unwrap();
+    wait_until(&captured, &["scribe · idle"]);
+    pin_alive(&dir, &socket, "scribe");
+    wait_until(&captured, &["context 39"]);
+    writer.write_all(b"/ink\r").unwrap();
+    wait_until(
+        &captured,
+        &["3 matches", "@@@ 25 ", "@@@ 15 ", "InkMark 15"],
+    );
+    let y = line_row_of(&captured, "InkMark 15") - 1;
+    assert_eq!(fg_at(&captured, 24, 80, y, 0), Paint::Idx(4));
+    assert_eq!(bg_at(&captured, 24, 80, y, 0), Paint::Idx(1));
+    assert_eq!(fg_at(&captured, 24, 80, y, 3), Paint::Idx(1));
+    assert_eq!(bg_at(&captured, 24, 80, y, 3), Paint::Idx(4));
+    wheel(&mut writer, 4, false);
+    wait_until(&captured, &["@@@ 5 ", "InkMark 35", "3 matches ↑ 11"]);
+    master
+        .resize(PtySize {
+            rows: 24,
+            cols: 50,
+            pixel_width: 0,
+            pixel_height: 0,
+        })
+        .unwrap();
+    wait_screen_at(&captured, 24, 50, "@@@ 47 ");
+    let screen = screen_text_at(&captured, 24, 50);
+    assert!(
+        screen.contains("InkMark 15") && !screen.contains("context 12"),
+        "{screen}"
+    );
+    assert!(!screen.contains("matches ↑"));
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+}

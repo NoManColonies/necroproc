@@ -487,8 +487,8 @@ fn the_bottom_rule_carries_the_hints_at_the_left_edge() {
         glyphs(&line),
         format!(
             "─══ {} {} live tail ══─",
-            "space presets · p pin · r restart",
-            "═".repeat(80 - 10 - 9 - 33)
+            "space presets · p pin · r restart · / search",
+            "═".repeat(80 - 10 - 9 - 44)
         ),
         "the hints hug the left, the scroll word the right"
     );
@@ -547,14 +547,14 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
     // The alive chosen: presets, the pin's action, the restart.
     assert_eq!(
         leg_words(&process_hints(Some(&summary("api", State::Alive)), false, 0, 0).unwrap()),
-        "space presets · p pin · r restart"
+        "space presets · p pin · r restart · / search"
     );
     // Pinned: the toggle's CURRENT action.
     let mut pinned = summary("api", State::Alive);
     pinned.pinned = true;
     assert_eq!(
         leg_words(&process_hints(Some(&pinned), false, 0, 0).unwrap()),
-        "space presets · p unpin · r restart"
+        "space presets · p unpin · r restart · / search"
     );
     // DEGRADED keeps the restart (the whitelist law); the transits
     // and the quiet states hide it — the verb would 409.
@@ -571,7 +571,7 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
             )
             .unwrap()
         ),
-        "space presets · p pin · r restart",
+        "space presets · p pin · r restart · / search",
         "the restart hint survives the degradation"
     );
     for state in [
@@ -595,7 +595,7 @@ fn the_panel_hints_name_the_toggle_and_gate_the_restart() {
     bare.presets.clear();
     assert_eq!(
         leg_words(&process_hints(Some(&bare), false, 0, 0).unwrap()),
-        "p pin · r restart"
+        "p pin · r restart · / search"
     );
 
     // A MODAL UP hides the slot whole — any modal, any state: the
@@ -770,7 +770,7 @@ fn the_pane_space_leg_hides_below_two_presets() {
     }];
     assert_eq!(
         leg_words(&process_hints(Some(&one), false, 0, 0).unwrap()),
-        "p pin · r restart",
+        "p pin · r restart · / search",
         "the space leg vacates, the rest keep their order"
     );
 }
@@ -789,25 +789,25 @@ fn the_pane_scroll_legs_speak_the_history_they_name() {
     // No history, at the tail: the verbs alone — nothing to climb.
     assert_eq!(
         leg_words(&process_hints(Some(&api), false, 0, 0).unwrap()),
-        "space presets · p pin · r restart"
+        "space presets · p pin · r restart · / search"
     );
     // History under the pane, at the tail: the arrows join, `G`
     // stays dead.
     assert_eq!(
         leg_words(&process_hints(Some(&api), false, 12, 0).unwrap()),
-        "space presets · p pin · r restart · ↑/↓ scroll"
+        "space presets · p pin · r restart · / search · ↑/↓ scroll"
     );
     // Scrolled away: the snap joins — the seat has a tail to return
     // to.
     assert_eq!(
         leg_words(&process_hints(Some(&api), false, 12, 3).unwrap()),
-        "space presets · p pin · r restart · ↑/↓ scroll · G tail"
+        "space presets · p pin · r restart · / search · ↑/↓ scroll · G tail"
     );
     // The seat at the history's very top: the arrows still speak
     // (Down works), the tail still beckons.
     assert_eq!(
         leg_words(&process_hints(Some(&api), false, 12, 12).unwrap()),
-        "space presets · p pin · r restart · ↑/↓ scroll · G tail"
+        "space presets · p pin · r restart · / search · ↑/↓ scroll · G tail"
     );
 
     // The standing laws ride over: no chosen, no hints — whatever

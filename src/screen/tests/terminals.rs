@@ -423,3 +423,68 @@ fn the_logger_is_seated_before_the_first_terminal() {
         "under the module's target: {said:?}"
     );
 }
+#[test]
+fn search_across_a_soft_wrap() {
+    let (owner, id) = seat(3, 6);
+    owner.feed(id, Bytes::from("abcdError:\r\nerrors\r\nERROR\r\nÉ"));
+    let (copy, _) = owner.capture(id).unwrap();
+    let hits = owner.find(copy, "error").unwrap();
+    assert_eq!(hits.len(), 3);
+    assert_eq!((hits[0].start, hits[0].end), ((0, 4), (1, 2)));
+    assert!(owner.find(copy, "é").unwrap().is_empty());
+    owner.resize(copy, 3, 16);
+    let wider = owner.find(copy, "error").unwrap();
+    assert_eq!(wider[0].end, (0, 8));
+    assert_eq!(hits[1].start, (2, 0));
+    assert_eq!(wider[1].start, (1, 0));
+}
+
+#[test]
+fn snapshot_preserves_the_viewport_and_unfinished_parser() {
+    let (owner, id) = seat(3, 12);
+    owner.feed(
+        id,
+        Bytes::from_static(b"\x1b[31mone\r\ntwo\r\nthree\r\nfour\x1b[3"),
+    );
+    owner.scroll(id, 1);
+    let (copy, frame) = owner.capture(id).unwrap();
+    assert_eq!(frame, owner.window(id, None).unwrap());
+    assert_eq!(owner.limits(copy).unwrap().max_bytes, None);
+    owner.feed(copy, Bytes::from_static(b"2m!"));
+    owner.tail(copy);
+    assert_eq!(
+        owner.window(copy, None).unwrap().cell(2, 4).unwrap().fg(),
+        crate::screen::Paint::Idx(2)
+    );
+    assert_eq!(frame, owner.window(id, None).unwrap());
+    owner.free(copy);
+    assert!(owner.window(copy, None).is_none());
+    owner.feed(id, Bytes::from_static(b"0m\x1b[?1049hSECOND"));
+    let (alt, frame) = owner.capture(id).unwrap();
+    assert_eq!(frame, owner.window(id, None).unwrap());
+    assert!(!owner.limits(alt).unwrap().active_primary);
+    owner.feed(alt, Bytes::from_static(b"\x1b[?1049l"));
+    assert_eq!(owner.find(alt, "three").unwrap().len(), 1);
+}
+
+#[test]
+fn a_full_capture_keeps_history_across_reflow() {
+    let (owner, id) = seat(24, 100);
+    let mut data = String::new();
+    for i in 0..100_000u64 {
+        data.push_str(&format!(
+            "{i} {:016x} request completed status={} elapsed={}ms\r\n",
+            i.wrapping_mul(0x9e3779b97f4a7c15),
+            if i % 100 == 0 { "Error" } else { "ok" },
+            i % 123
+        ));
+    }
+    owner.feed(id, Bytes::from(data));
+    let frame = owner.window(id, None).unwrap();
+    let (copy, frozen) = owner.capture(id).unwrap();
+    assert_eq!(frame, frozen);
+    let hits = owner.find(copy, "error").unwrap();
+    assert!(hits.len() > 1);
+    owner.resize(copy, 24, 45);
+    assert_eq!(hits.len(), owner.find(copy, "error").unwrap().len());
+}

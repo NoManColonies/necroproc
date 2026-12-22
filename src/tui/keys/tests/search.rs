@@ -10,9 +10,7 @@ use super::*;
 // ---------------------------------------------------------------------
 
 /// `/` opens the mode on the focused TABLE half alone — the tree
-/// half's `/` stays unmapped (the focus-gated-verb law), the monitor
-/// page's `/` with the glass down stays unmapped (the mode lives
-/// inside the two surfaces).
+/// half's `/` stays unmapped, and the monitor has its own search.
 #[test]
 fn slash_opens_on_the_focused_table_half_alone() {
     let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
@@ -52,8 +50,7 @@ fn slash_opens_on_the_focused_table_half_alone() {
         "the tree half's / stays unmapped"
     );
 
-    // The MONITOR page's `/` with the glass down unmapped — no
-    // mode, no modal.
+    // The monitor has no chosen terminal in this fixture.
     dashboard_driver.table_search = crate::tui::search::Search::new();
     state.active = Tab::Monitor;
     handle_key(
@@ -65,9 +62,70 @@ fn slash_opens_on_the_focused_table_half_alone() {
     );
     assert!(
         !dashboard_driver.table_search.editing(),
-        "the monitor's bare / never opens the mode"
+        "the monitor never opens the table mode"
     );
+    assert!(monitor.search.is_none());
     assert!(state.modal.is_none(), "no glass rises");
+}
+
+#[test]
+fn an_unavailable_continuation_refuses_the_page_then_recovers() {
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    monitor.attach_parser(&ProcessName::new("api"));
+    monitor.feed_chosen(format!("\x1b]2;{}", "a".repeat(70_000)).as_bytes());
+    handle_key(
+        key(KeyCode::Char('/')),
+        &mut state,
+        &mut monitor,
+        &mut driver,
+        &mut dashboard,
+    );
+    assert!(monitor.search.is_none());
+    assert!(
+        state
+            .note
+            .unwrap()
+            .visible(80)
+            .contains("scrollback search failed")
+    );
+    monitor.feed_chosen(b"\x07done");
+    assert!(monitor.search_key(KeyCode::Char('/')).unwrap());
+    assert!(monitor.search.is_some());
+}
+
+#[test]
+fn the_monitor_capture_respects_the_gate_modal_and_switch() {
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    monitor.attach_parser(&ProcessName::new("api"));
+    monitor.attach_parser(&ProcessName::new("web"));
+    let mut press = |code, state: &mut Session, monitor: &mut Monitor| {
+        handle_key(key(code), state, monitor, &mut driver, &mut dashboard)
+    };
+    state.config_gate = true;
+    press(KeyCode::Char('/'), &mut state, &mut monitor);
+    assert!(monitor.search.is_none());
+    state.config_gate = false;
+    press(KeyCode::Char('?'), &mut state, &mut monitor);
+    assert!(state.modal.is_some());
+    press(KeyCode::Char('/'), &mut state, &mut monitor);
+    assert!(monitor.search.is_none());
+    press(KeyCode::Esc, &mut state, &mut monitor);
+    for c in "/qz".chars() {
+        assert!(matches!(
+            press(KeyCode::Char(c), &mut state, &mut monitor),
+            Flow::Continue
+        ));
+    }
+    press(KeyCode::Enter, &mut state, &mut monitor);
+    assert!(
+        monitor
+            .freeze_page(5, 40)
+            .unwrap()
+            .contains("search qz · 0 matches")
+    );
+    press(KeyCode::Right, &mut state, &mut monitor);
+    assert!(monitor.search.is_none());
+    assert_eq!(monitor.chosen, Some(ProcessName::new("web")));
 }
 
 /// THE MODE OWNS THE KEYBOARD: `q` types (never quits), the row

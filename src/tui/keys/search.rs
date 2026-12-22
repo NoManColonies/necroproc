@@ -1,7 +1,7 @@
 //! The search mode's capture: the block that lets the mode OWN the
 //! keyboard — the config gate's own shape, run before the modal match
 //! and the global arms ([`super::handle_key`]'s insertion point). The
-//! two surfaces speak through their own [`Search`]:
+//! three surfaces each own their input:
 //!
 //! - the dropdown ([`Kind::Processes`], the `Tab` glass) — `/` opens
 //!   the mode whenever the glass is up; while editing, printables and
@@ -16,7 +16,9 @@
 //! - the dashboard's table half — `/` opens only on the focus
 //!   (the focus-gated-verb law); while editing the same grammar runs
 //!   over the table's own [`Search`], the reset zeroing the selection
-//!   and the scroll.
+//!   and the scroll;
+//! - the monitor's chosen pane — `/` captures a terminal once. Up/Down
+//!   scroll the results even during editing; the other arrows edit.
 //!
 //! Everything the mode does not own falls through (`None`): the
 //! arrows and the walk OUTSIDE the mode ride the ordinary dispatch —
@@ -58,13 +60,28 @@ pub(super) fn capture(
         // their business.
         return None;
     }
+    if state.active == Tab::Monitor {
+        return match monitor.search_key(key.code) {
+            Ok(false) => None,
+            Ok(true) => Some(Flow::Continue),
+            Err(err) => {
+                let prose = format!("scrollback search failed: {err}");
+                tracing::warn!(target: crate::tui::LOG_TARGET, "{prose}");
+                state.note = Some(crate::tui::note::Note::new(
+                    prose,
+                    tokio::time::Instant::now(),
+                ));
+                Some(Flow::Continue)
+            }
+        };
+    }
     // THE TABLE: the dashboard's table half owns the keys while the
     // mode is on it.
     if state.active == Tab::Dashboard && dashboard_driver.table_search.editing() {
         return table_capture(key, dashboard_driver);
     }
     // THE TABLE'S OPEN: `/`, focus-gated like every table verb (the
-    // tree half's `/` stays unmapped; the monitor page's too).
+    // tree half's `/` stays unmapped).
     if state.active == Tab::Dashboard
         && dashboard_driver.focus == Half::Table
         && key.code == crossterm::event::KeyCode::Char('/')

@@ -2,7 +2,9 @@
 //! text-input widget ships with ratatui; a `tui-input` dep would be a
 //! deliberate bump for thirty lines), the mode's ladder transitions,
 //! and the fuzzy matcher: the case-insensitive subsequence. Pure — no
-//! render, no wire. The two surfaces (the dashboard's table half and
+//! render, no wire. The monitor shares the input and ladder, but uses
+//! native terminal search and lets Up/Down scroll during editing.
+//! The two catalog surfaces (the dashboard's table half and
 //! the process dropdown's glass) each own one of these and speak the
 //! same grammar through it:
 //!

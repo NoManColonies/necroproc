@@ -39,11 +39,13 @@
 
 mod pane;
 mod render;
+mod search;
 mod stream;
 pub(crate) mod swap;
 
 pub(crate) use pane::Pane;
 pub(crate) use render::bottom_border;
+pub(crate) use render::bottom_word;
 pub(crate) use render::process_hints;
 pub(super) use render::rule_style;
 pub(crate) use render::scroll_word;
@@ -129,6 +131,7 @@ pub struct Monitor {
     /// → bottom, colors washing out to the pane floor and the new
     /// body's in (the rules stay put). See [`swap`].
     pub(crate) swap: swap::SwapState,
+    pub(super) search: Option<search::Page>,
     /// The chosen pane lives here too — every pane stays warm (the
     /// fan-out), only one renders.
     panes: HashMap<ProcessName, Pane>,
@@ -245,6 +248,7 @@ impl Monitor {
             // roll is never walked.
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
+            search: None,
             summaries,
             panes,
             terminals,
@@ -281,6 +285,7 @@ impl Monitor {
             // no session ever opens to walk it).
             horde_face: crate::cli::throb::roll(glyphs.spinners),
             swap: swap::SwapState::new(),
+            search: None,
             summaries: snapshot.processes,
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),
@@ -350,6 +355,7 @@ impl Monitor {
             .as_ref()
             .is_some_and(|chosen| diff.released.contains(chosen));
         if released {
+            self.search = None;
             let former = self.chosen.clone();
             self.chosen = pick_chosen(None, &snapshot.processes).unwrap_or(None);
             self.aim.send_replace(self.chosen.clone());
@@ -377,9 +383,14 @@ impl Monitor {
     /// geometries — mixed geometries are representable, and a resize
     /// on one process is no other process's truth. The scrollback rides
     /// with the engine's own reflow, the daemon's law.
-    pub fn resize_pane(&self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) {
+    pub fn resize_pane(&mut self, name: &ProcessName, rows: NonZeroU16, cols: NonZeroU16) {
         if let Some(pane) = self.panes.get(name) {
             pane.resize(rows, cols);
+            if self.chosen.as_ref() == Some(name)
+                && let Some(page) = &mut self.search
+            {
+                page.resize(rows.get(), cols.get());
+            }
         }
     }
 
@@ -409,6 +420,7 @@ impl Monitor {
             // for another. The boot aim (no former) and a same-name
             // no-op stay instant: nothing visibly changed.
             if former.is_some() && former.as_ref() != Some(name) {
+                self.search = None;
                 self.swap.arm();
             }
         }
@@ -675,8 +687,10 @@ impl Monitor {
     /// live tail). The owner moves the viewport; the target clamps at
     /// zero and at the history's depth there. A catalog-less monitor
     /// has nothing to scroll.
-    pub fn scroll_chosen(&self, lines: isize) {
-        if let Some(pane) = self.chosen_pane() {
+    pub fn scroll_chosen(&mut self, lines: isize) {
+        if let Some(page) = &mut self.search {
+            page.scroll(lines);
+        } else if let Some(pane) = self.chosen_pane() {
             pane.scroll(lines);
         }
     }
@@ -688,6 +702,9 @@ impl Monitor {
     /// (and the leg never speaks there — at the tail the key is a
     /// no-op).
     pub fn tail_chosen(&self) {
+        if self.search.is_some() {
+            return;
+        }
         if let Some(pane) = self.chosen_pane() {
             pane.tail();
         }
@@ -703,7 +720,10 @@ impl Monitor {
     /// feeding (and the owner keeps parsing) while the page is on the
     /// real screen. `None` with an empty catalog — `z` is unmapped
     /// when there is nothing to freeze.
-    pub fn freeze_page(&self, body_rows: u16, body_cols: u16) -> Option<String> {
+    pub fn freeze_page(&mut self, body_rows: u16, body_cols: u16) -> Option<String> {
+        if let Some(page) = &mut self.search {
+            return Some(page.hardcopy(body_rows, body_cols));
+        }
         let pane = self.chosen_pane()?;
         let summary = self.chosen_summary()?;
         let window = pane.window();

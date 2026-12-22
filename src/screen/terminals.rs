@@ -7,7 +7,9 @@
 //!
 //! THE MESSAGES: `Born` (`Terminal::new`, then the cap — the wire's
 //! BYTES, never a line count), `Feed`, `Reset`, `Resize`, `Scroll`,
-//! `Tail`, `Window` and `Free`. THE RESET IS THE ENGINE'S OWN, ON THE
+//! `Tail`, `Window` and `Free`. `Capture` clones a terminal in place
+//! in that queue; `Find` returns the frozen screen's match coordinates.
+//! THE RESET IS THE ENGINE'S OWN, ON THE
 //! LIVING TERMINAL (129.7, struck): `reset()` clears the modes, the
 //! scrollback, the scrolling region and the screen and keeps the
 //! dimensions; the cap is re-asked after it, the daemon's law at every
@@ -63,8 +65,21 @@ use super::window::WindowReader;
 /// client and never reused.
 pub type Id = u64;
 
+mod capture;
+pub(crate) use capture::Hit;
+
 /// Everything the owning thread is asked, in the order it is asked.
 pub(crate) enum Message {
+    Capture {
+        source: Id,
+        id: Id,
+        reply: SyncSender<Result<Window, String>>,
+    },
+    Find {
+        id: Id,
+        needle: String,
+        reply: SyncSender<Result<Vec<Hit>, String>>,
+    },
     Born {
         id: Id,
         rows: u16,
@@ -96,6 +111,7 @@ pub(crate) enum Message {
     /// the answer by value.
     Window {
         id: Id,
+        from: Option<usize>,
         buffer: Option<Window>,
         reply: SyncSender<Option<Window>>,
     },
@@ -128,7 +144,7 @@ pub(crate) struct Limits {
 /// capacity it was born to, and the reader that copies its window out.
 struct Seat {
     terminal: Terminal<'static>,
-    capacity: u64,
+    capacity: Option<u64>,
     reader: WindowReader,
 }
 
@@ -137,9 +153,12 @@ impl Seat {
         let mut terminal = Terminal::new(cols, rows)
             .expect("the engine's terminal is born at the daemon's geometry");
         seat_capacity(&mut terminal, capacity);
+        terminal
+            .set_continuation_max_bytes(capture::CONTINUATION)
+            .expect("enable snapshot continuation before the first feed");
         Self {
             terminal,
-            capacity,
+            capacity: Some(capacity),
             reader: WindowReader::new(),
         }
     }
@@ -148,7 +167,9 @@ impl Seat {
     /// or a reset by itself being asked again — the same ask, the
     /// daemon's law.
     fn re_ask_cap(&mut self) {
-        seat_capacity(&mut self.terminal, self.capacity);
+        if let Some(capacity) = self.capacity {
+            seat_capacity(&mut self.terminal, capacity);
+        }
     }
 
     fn scroll(&mut self, delta: isize) {
@@ -313,8 +334,22 @@ impl Terminals {
     /// `None` when the owner is gone or holds no terminal under the
     /// name.
     pub fn window(&self, id: Id, buffer: Option<Window>) -> Option<Window> {
+        self.window_from(id, None, buffer)
+    }
+
+    pub(crate) fn window_from(
+        &self,
+        id: Id,
+        from: Option<usize>,
+        buffer: Option<Window>,
+    ) -> Option<Window> {
         let (reply, rx) = sync_channel(0);
-        if !self.send(Message::Window { id, buffer, reply }) {
+        if !self.send(Message::Window {
+            id,
+            from,
+            buffer,
+            reply,
+        }) {
             return None;
         }
         rx.recv().ok().flatten()
@@ -458,8 +493,35 @@ fn serve(rx: Receiver<Message>) {
                         .expect("a viewport seat inside the screen cannot fail");
                 }
             }
-            Message::Window { id, buffer, reply } => {
-                let window = seats.get_mut(&id).map(|seat| seat.window(buffer));
+            Message::Capture { source, id, reply } => {
+                let result = seats
+                    .get(&source)
+                    .ok_or_else(|| "pane released".to_owned())
+                    .and_then(|seat| seat.capture().map_err(|e| e.to_string()))
+                    .map(|mut frozen| {
+                        let frame = frozen.window(None);
+                        seats.insert(id, frozen);
+                        frame
+                    });
+                let _ = reply.send(result);
+            }
+            Message::Find { id, needle, reply } => {
+                let result = seats
+                    .get_mut(&id)
+                    .ok_or_else(|| "capture released".to_owned())
+                    .and_then(|seat| seat.find(&needle).map_err(|e| e.to_string()));
+                let _ = reply.send(result);
+            }
+            Message::Window {
+                id,
+                from,
+                buffer,
+                reply,
+            } => {
+                let window = seats.get_mut(&id).map(|seat| match from {
+                    Some(row) => seat.read_at(row, buffer),
+                    None => seat.window(buffer),
+                });
                 let _ = reply.send(window);
             }
             Message::Free { id } => {
