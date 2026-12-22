@@ -32,7 +32,7 @@ pub(in crate::tui) struct Page {
     original: Window,
     hits: Vec<Hit>,
     sections: Vec<Section>,
-    top: usize,
+    offset: usize, // rows above the results tail, like the live pane
     height: u16,
     grid: Option<Window>,
 }
@@ -64,7 +64,7 @@ impl Monitor {
                 original,
                 hits: Vec::new(),
                 sections: Vec::new(),
-                top: 0,
+                offset: 0,
                 grid: None,
             });
             return Ok(true);
@@ -131,7 +131,7 @@ fn sections(hits: &[Hit], total: usize) -> Vec<Section> {
 
 impl Page {
     fn refresh(&mut self) -> Result<(), String> {
-        self.top = 0;
+        self.offset = 0;
         self.grid = None;
         self.hits.clear();
         self.sections.clear();
@@ -169,12 +169,9 @@ impl Page {
     }
 
     pub(super) fn scroll(&mut self, lines: isize) {
-        let next = self
-            .top
-            .saturating_add_signed(lines.saturating_neg())
-            .min(self.limit());
-        if next != self.top {
-            self.top = next;
+        let next = self.offset.saturating_add_signed(lines).min(self.limit());
+        if next != self.offset {
+            self.offset = next;
             self.grid = None;
         }
     }
@@ -187,8 +184,8 @@ impl Page {
     pub(in crate::tui) fn word(&self) -> Option<String> {
         self.input.filtering().then(|| {
             let mut word = self.count();
-            if self.top > 0 {
-                word.push_str(&format!(" ↑ {}", self.top));
+            if self.offset > 0 {
+                word.push_str(&format!(" ↑ {}", self.offset));
             }
             word
         })
@@ -231,7 +228,7 @@ impl Page {
             .as_ref()
             .is_none_or(|w| (w.rows(), w.cols()) != (rows, cols))
         {
-            self.top = self.top.min(self.limit());
+            self.offset = self.offset.min(self.limit());
             self.grid = Some(self.compose(rows, cols));
         }
         self.grid.as_ref().expect("composed results")
@@ -245,9 +242,10 @@ impl Page {
     fn compose(&self, rows: u16, cols: u16) -> Window {
         let mut grid = Window::new(rows, cols);
         let mut source: Option<Window> = None;
-        let mut index = self.sections.partition_point(|s| s.next() <= self.top);
+        let top = self.limit() - self.offset;
+        let mut index = self.sections.partition_point(|s| s.next() <= top);
         for y in 0..rows {
-            let line = self.top + usize::from(y);
+            let line = top + usize::from(y);
             let Some(section) = self.sections.get(index) else {
                 break;
             };

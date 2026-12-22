@@ -1467,7 +1467,8 @@ claim).
   preset swap mid-scroll), the picker's footer note walks a carousel: the
   note scrolls a window at a time, breathing at both ends, latest note wins.
   The monitor's `/` input shares the catalog's editing and Escape behavior.
-  Its results merge touching three-row context ranges, oldest first.
+  Its results merge touching three-row context ranges in chronological
+  order. The viewport starts at the tail and counts rows up from there.
   Only visible rows become cells; the renderer and `z` read the same grid
   of colored context, inverted hits and cyan position rules.
 - **The Herdr integration** — an opt-in masquerade: when the TUI runs

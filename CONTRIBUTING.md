@@ -1121,7 +1121,8 @@ rows of context on either side. Touching or overlapping ranges merge.
 The cyan `@@@` rules name the first hit's distance in rows from the
 captured tail. The bottom rule shows the match count and scroll offset.
 Editing the query or resizing rebuilds the sections from the same
-capture and returns to the top. An empty query shows the original
+capture and returns to the newest match. Scroll up for older results.
+An empty query shows the original
 viewport and does not scroll. The live pane keeps receiving output.
 
 Each dashboard half scrolls independently: the wheel scrolls the

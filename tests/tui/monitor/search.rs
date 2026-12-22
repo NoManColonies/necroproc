@@ -50,8 +50,9 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
     assert_eq!(fg_at(&captured, 24, 80, 3, 0), Paint::Idx(6));
     assert!(!screen.contains("verse 26"));
     writer.write_all(b"\x7f").unwrap();
-    wait_until(&captured, &["30 matches", "verse 10"]);
-    wheel(&mut writer, 1, false);
+    wait_until(&captured, &["30 matches", "verse 39"]);
+    assert!(!screen_text(&captured).contains("verse 10"));
+    wheel(&mut writer, 1, true);
     wait_until(&captured, &["30 matches ↑ 3"]);
     writer.write_all(b"\r").unwrap();
     writer.write_all(b"z").unwrap();
@@ -60,7 +61,7 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
         &[
             "search verse  · 30 matches",
             "press any key to re-enter",
-            "verse 15",
+            "verse 21",
         ],
     );
     assert!(!screen_text(&captured).contains("q quit"));
@@ -93,17 +94,15 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
     pin_alive(&dir, &socket, "scribe");
     wait_until(&captured, &["context 39"]);
     writer.write_all(b"/ink\r").unwrap();
-    wait_until(
-        &captured,
-        &["3 matches", "@@@ 25 ", "@@@ 15 ", "InkMark 15"],
-    );
+    wait_until(&captured, &["3 matches", "@@@ 5 ", "@@@ 15 ", "InkMark 35"]);
+    assert!(!screen_text(&captured).contains("InkMark 15"));
+    wheel(&mut writer, 4, true);
+    wait_until(&captured, &["@@@ 25 ", "InkMark 15", "3 matches ↑ 11"]);
     let y = line_row_of(&captured, "InkMark 15") - 1;
     assert_eq!(fg_at(&captured, 24, 80, y, 0), Paint::Idx(4));
     assert_eq!(bg_at(&captured, 24, 80, y, 0), Paint::Idx(1));
     assert_eq!(fg_at(&captured, 24, 80, y, 3), Paint::Idx(1));
     assert_eq!(bg_at(&captured, 24, 80, y, 3), Paint::Idx(4));
-    wheel(&mut writer, 4, false);
-    wait_until(&captured, &["@@@ 5 ", "InkMark 35", "3 matches ↑ 11"]);
     master
         .resize(PtySize {
             rows: 24,
@@ -112,10 +111,10 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
             pixel_height: 0,
         })
         .unwrap();
-    wait_screen_at(&captured, 24, 50, "@@@ 47 ");
+    wait_screen_at(&captured, 24, 50, "@@@ 9 ");
     let screen = screen_text_at(&captured, 24, 50);
     assert!(
-        screen.contains("InkMark 15") && !screen.contains("context 12"),
+        screen.contains("InkMark 35") && !screen.contains("InkMark 15"),
         "{screen}"
     );
     assert!(!screen.contains("matches ↑"));

@@ -787,7 +787,7 @@ fn search_owns_the_wheel_and_preserves_the_scrolled_pane() {
         monitor.search_key(KeyCode::Char(c)).unwrap();
     }
     handle_mouse(
-        wheel(false, 40, 10),
+        wheel(true, 40, 10),
         &mut state,
         &mut monitor,
         &mut driver,
