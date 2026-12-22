@@ -29,7 +29,7 @@ use super::walk::walk_gate;
 ///    plan, an apply's install) raises as-is; the birth mark derives the
 ///    default-pin body and announces it (the selection populate IS the
 ///    announce — the SSE fan carries the preset).
-/// 2. THE GATE: every direct dep `Alive`+healthy, the node's own mark
+/// 2. THE GATE: every required dep ready, the node's own mark
 ///    re-checked each beat (a killer's `dying` claim preempts before any
 ///    raise). A refusal — terminal dep, timeout — lands the
 ///    initial-raise hold: the handle keeps its closure's deps wired

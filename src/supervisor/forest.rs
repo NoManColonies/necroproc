@@ -1,65 +1,22 @@
-//! The pin/dependency forest (docs/architecture.md): the selection
-//! phase's closure planning
-//! and the spawn phase's gate wait. Pure planning here — the catalog goes
-//! in, a validated plan comes out (topological order + per-node
-//! instructions) — plus the async gate that holds a claimed node in
-//! `Summoning` until its direct deps all report `Alive`. The orchestration
-//! that executes a plan is the grimoire's; this module is
-//! mechanics only.
+//! The pin/dependency forest: plan the selection closure before
+//! anything spawns. The grimoire executes the plan; the watcher's
+//! `walk_gate` waits for each node's direct dependencies.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use std::time::Instant;
 
-use tokio::sync::watch;
-
-use crate::entity::Health;
 use crate::entity::PresetName;
 use crate::entity::ProcessInstruction;
 use crate::entity::ProcessMetadata;
 use crate::entity::ProcessName;
-use crate::entity::State;
 use crate::error::forest::ForestError;
 use crate::error::forest::MissingDepSnafu;
 use crate::error::forest::UnknownPresetSnafu;
 use crate::error::forest::UnknownSnafu;
 
-/// How long a spawn gate waits for its deps to reach `Alive` before the
-/// action fails ("gate timeout → start fails"). The write endpoints
-/// pass this; unit tests pass tighter windows.
+/// How long a spawn gate waits for its deps to become ready.
 pub const GATE_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Gate poll cadence — same family as the watcher's death poll; latency
-/// is invisible at supervisor timescales.
-const GATE_POLL: Duration = Duration::from_millis(50);
-
-/// Why a gate ended without opening. `Never` carries the blocking state —
-/// a dep that is `Crashed`/`Dying`/`Banished` cannot become ready
-/// without user action (no auto-recovery), so waiting out the window
-/// would be theater. `Timeout` carries the still-pending checks'
-/// phrases (a dep that reached `Alive` but whose readiness check has
-/// not passed — "postgres: waiting for log line '…'"); empty when the
-/// blockers never reached `Alive` at all (the old sentence's story).
-#[derive(Debug, PartialEq, Eq)]
-pub enum GateBlock {
-    Timeout { pending: Vec<String> },
-    Never { state: State },
-}
-
-/// One dependency a gate waits on: the state is the precondition
-/// (`Alive`), the health the predicate (the dep's readiness check —
-/// [`Health::None`] when the dep declares no check, and that dep
-/// passes on `Alive` alone), `waiting_for` names the pending check
-/// for the timeout's refusal, and `cyclic` carries the catalog's
-/// union-graph cyclic mark (ONLY a cyclic dep reading `Summoning`
-/// skips the gate to break raise deadlocks).
-pub struct GateDep {
-    pub waiting_for: String,
-    pub state: watch::Receiver<State>,
-    pub health: watch::Receiver<Health>,
-    pub cyclic: bool,
-}
 
 /// The selection phase's result: the pin's transitive
 /// closure over presets, resolved BEFORE anything spawns. `order` is
@@ -159,80 +116,6 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// Hold the gate until every dep is READY: `Alive` is the
-/// precondition, the dep's readiness check the predicate — a
-/// check-less dep (`Health::None`) passes on `Alive` alone, byte-for-byte
-/// yesterday's gate; a checked dep passes only once its attempt's
-/// health latched [`Health::Healthy`]. A cyclic dep reading
-/// `State::Summoning` is dropped from pending so mutual raises break
-/// deadlocks; every other state — and every non-cyclic dep in
-/// `Summoning` — keeps today's rule untouched. A dep in
-/// `Crashed`/`DepsFailed`/`Dying`/`Banished` can never open the gate on
-/// its own — the
-/// wait ends NOW with [`GateBlock::Never`] instead of burning the window;
-/// otherwise the deadline bounds the wait ([`GateBlock::Timeout`],
-/// naming the pending checks).
-pub async fn await_gates(deps: Vec<GateDep>, timeout: Duration) -> Result<(), GateBlock> {
-    let deadline = Instant::now() + timeout;
-    let mut pending = deps;
-    loop {
-        pending = pending
-            .into_iter()
-            .filter_map(|mut dep| {
-                let state = dep.state.borrow_and_update().clone();
-                let alive = matches!(state, State::Alive);
-                let ready = matches!(
-                    *dep.health.borrow_and_update(),
-                    Health::None | Health::Healthy
-                );
-                // THE DEADLOCK BREAKER: a cyclic dep reading `Summoning`
-                // drops from pending so the gate proceeds. Every other
-                // state — and any non-cyclic dep in `Summoning` — stays
-                // under today's rule untouched.
-                if dep.cyclic && matches!(state, State::Summoning) {
-                    return None;
-                }
-                // Keep the dep while it has NOT passed: `Alive` is the
-                // precondition, the check the predicate — a check-less
-                // dep (`None`) passes on `Alive` alone.
-                (!(alive && ready)).then_some(dep)
-            })
-            .collect();
-        if let Some(blocked) = pending.iter().find(|dep| {
-            matches!(
-                *dep.state.borrow(),
-                // `DepsFailed` is terminal like a corpse: the node needs
-                // user action (the retry verb) before it can ever be
-                // ready — waiting out the window would be theater.
-                State::Crashed(_) | State::DepsFailed | State::Dying | State::Banished
-            )
-        }) {
-            return Err(GateBlock::Never {
-                state: blocked.state.borrow().clone(),
-            });
-        }
-        if pending.is_empty() {
-            return Ok(());
-        }
-        let now = Instant::now();
-        if now >= deadline {
-            // The refusal names the pending checks: deps that reached
-            // `Alive` and are still proving themselves. Deps stuck
-            // pre-`Alive` have no check phrase to name — the caller
-            // falls back to the old sentence for them.
-            let pending_checks = pending
-                .iter()
-                .filter(|dep| matches!(*dep.health.borrow(), Health::Pending))
-                .map(|dep| dep.waiting_for.clone())
-                .collect::<Vec<_>>();
-            return Err(GateBlock::Timeout {
-                pending: pending_checks,
-            });
-        }
-        tokio::time::sleep(GATE_POLL.min(deadline - now)).await;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -241,16 +124,12 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::await_gates;
     use super::plan_closure;
-    use crate::entity::CrashReason;
     use crate::entity::EnvLayers;
-    use crate::entity::Health;
     use crate::entity::PresetName;
     use crate::entity::ProcessInstruction;
     use crate::entity::ProcessMetadata;
     use crate::entity::ProcessName;
-    use crate::entity::State;
     use crate::error::forest::ForestError;
 
     fn instruction(process: &str, preset: &str, depends_on: &[&str]) -> ProcessInstruction {
@@ -440,196 +319,5 @@ mod tests {
             Ok(_) => panic!("an unknown preset must fail the walk"),
         };
         assert!(matches!(err, ForestError::UnknownPreset { .. }), "{err:?}");
-    }
-
-    /// Gate-wait fixtures: real watch channels. `checked` seeds a
-    /// pending health beside each state (the checked dep's gate shape);
-    /// the phrase rides the dep's name.
-    fn gate_fixture(
-        count: usize,
-        checked: bool,
-    ) -> (
-        Vec<super::GateDep>,
-        Vec<tokio::sync::watch::Sender<State>>,
-        Vec<tokio::sync::watch::Sender<Health>>,
-    ) {
-        let mut states = Vec::new();
-        let mut healths = Vec::new();
-        let mut deps = Vec::new();
-        for n in 0..count {
-            let (state_tx, state_rx) = tokio::sync::watch::channel(State::Idle);
-            let (health_tx, health_rx) = tokio::sync::watch::channel(if checked {
-                Health::Pending
-            } else {
-                Health::None
-            });
-            states.push(state_tx);
-            healths.push(health_tx);
-            deps.push(super::GateDep {
-                waiting_for: format!("dep{n}: waiting for log line 'the magic'"),
-                state: state_rx,
-                health: health_rx,
-                cyclic: false,
-            });
-        }
-        (deps, states, healths)
-    }
-
-    #[tokio::test]
-    async fn the_gate_opens_when_every_dep_is_alive() {
-        // The check-less law, byte-for-byte yesterday's gate: health
-        // `None` passes on `Alive` alone.
-        let (deps, senders, _) = gate_fixture(2, false);
-        let waiter = tokio::spawn(await_gates(deps, Duration::from_secs(3)));
-        for tx in &senders {
-            tx.send_replace(State::Alive);
-        }
-        waiter.await.expect("task").expect("the gate opens");
-    }
-
-    #[tokio::test]
-    async fn a_checked_dep_opens_only_when_its_check_latches() {
-        // `Alive` is the precondition, the check the predicate: an
-        // alive-but-pending dep holds the gate until the health latches.
-        let (deps, senders, healths) = gate_fixture(1, true);
-        let waiter = tokio::spawn(await_gates(deps, Duration::from_secs(3)));
-        senders[0].send_replace(State::Alive);
-        std::thread::sleep(Duration::from_millis(100));
-        assert!(
-            !waiter.is_finished(),
-            "alive but pending still holds the gate"
-        );
-        healths[0].send_replace(Health::Healthy);
-        waiter
-            .await
-            .expect("task")
-            .expect("the latch opened the gate");
-    }
-
-    #[tokio::test]
-    async fn the_gate_aborts_fast_on_a_dep_that_can_never_open() {
-        // The second dep dies while the first is still Idle: the wait must
-        // end NOW with the blocking state — not at the deadline.
-        let (deps, senders, _) = gate_fixture(2, false);
-        senders[1].send_replace(State::Crashed(CrashReason::Exited(Some(1))));
-        let started = std::time::Instant::now();
-        let err = await_gates(deps, Duration::from_secs(10))
-            .await
-            .expect_err("a crashed dep blocks forever");
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the abort is immediate: {:?}",
-            started.elapsed()
-        );
-        assert!(matches!(err, super::GateBlock::Never { .. }), "{err:?}");
-    }
-
-    #[tokio::test]
-    async fn a_healthcheck_failed_dep_aborts_the_gate_fast() {
-        // The daemon's own verdict — a dep killed for a check that
-        // never passed — is a corpse like any other: the gate ends NOW
-        // with the blocking state, burning no window on theater.
-        let (deps, senders, _) = gate_fixture(1, true);
-        senders[0].send_replace(State::Crashed(
-            crate::entity::CrashReason::HealthcheckFailed,
-        ));
-        let started = std::time::Instant::now();
-        let err = await_gates(deps, Duration::from_secs(10))
-            .await
-            .expect_err("a healthcheck-failed dep blocks forever");
-        assert!(
-            started.elapsed() < Duration::from_secs(1),
-            "the abort is immediate: {:?}",
-            started.elapsed()
-        );
-        assert!(
-            matches!(
-                err,
-                super::GateBlock::Never {
-                    state: State::Crashed(crate::entity::CrashReason::HealthcheckFailed)
-                }
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_gate_times_out_when_deps_stay_unready() {
-        let (deps, _, _) = gate_fixture(1, false);
-        let err = await_gates(deps, Duration::from_millis(80))
-            .await
-            .expect_err("an Idle dep never opens the gate");
-        // No dep ever reached `Alive`, so no check phrase applies —
-        // the empty pending list is the caller's old-sentence signal.
-        assert!(
-            matches!(
-                &err,
-                super::GateBlock::Timeout { pending } if pending.is_empty()
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn the_timeout_names_the_pending_checks() {
-        // An alive dep whose check never passes burns the window, and
-        // the refusal speaks its phrase — the operator's answer to
-        // "what are we waiting for".
-        let (deps, senders, _) = gate_fixture(1, true);
-        senders[0].send_replace(State::Alive);
-        let err = await_gates(deps, Duration::from_millis(80))
-            .await
-            .expect_err("a pending check never opens the gate");
-        assert!(
-            matches!(
-                &err,
-                super::GateBlock::Timeout { pending }
-                    if pending == &vec!["dep0: waiting for log line 'the magic'".to_string()]
-            ),
-            "{err:?}"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_cyclic_dep_in_summoning_skips_the_gate() {
-        let (mut deps, senders, _) = gate_fixture(1, false);
-        deps[0].cyclic = true;
-        senders[0].send_replace(State::Summoning);
-        await_gates(deps, Duration::from_secs(3))
-            .await
-            .expect("cyclic + Summoning drops from pending and opens");
-    }
-
-    #[tokio::test]
-    async fn a_cyclic_dep_in_idle_still_waits() {
-        let (mut deps, _, _) = gate_fixture(1, false);
-        deps[0].cyclic = true;
-        let err = await_gates(deps, Duration::from_millis(80))
-            .await
-            .expect_err("cyclic + Idle must still wait and time out");
-        assert!(matches!(err, super::GateBlock::Timeout { .. }), "{err:?}");
-    }
-
-    #[tokio::test]
-    async fn a_cyclic_dep_that_crashed_still_aborts_with_never() {
-        let (mut deps, senders, _) = gate_fixture(1, false);
-        deps[0].cyclic = true;
-        senders[0].send_replace(State::Crashed(CrashReason::Exited(Some(1))));
-        let started = std::time::Instant::now();
-        let err = await_gates(deps, Duration::from_secs(10))
-            .await
-            .expect_err("cyclic + Crashed must fail fast with Never");
-        assert!(started.elapsed() < Duration::from_secs(1));
-        assert!(matches!(err, super::GateBlock::Never { .. }), "{err:?}");
-    }
-
-    #[tokio::test]
-    async fn a_non_cyclic_dep_in_summoning_still_waits() {
-        let (deps, senders, _) = gate_fixture(1, false);
-        senders[0].send_replace(State::Summoning);
-        let err = await_gates(deps, Duration::from_millis(80))
-            .await
-            .expect_err("non-cyclic + Summoning must still wait it out");
-        assert!(matches!(err, super::GateBlock::Timeout { .. }), "{err:?}");
     }
 }

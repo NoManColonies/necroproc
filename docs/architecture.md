@@ -1041,7 +1041,7 @@ fresh by the parent's initialization (THE BANISHED-DEP LAW — a
 `banished` dep NEVER counts as `deps-failed`), and an acquisition
 meeting a dep mid-`dying` (an old shape's prune still walking its
 ladder) waits the ladder out (bounded) and re-raises it fresh. Then
-the gate (`alive`+healthy, terminal deps refusing fast), then the
+the gate (ready `alive` or `degraded`, terminal deps refusing fast), then the
 raise via the standard machinery (dispatched onto the runtime — the
 evaluators need it). A gate refusal or a raise
 failure burns the node back to `deps-failed` (the leaf) or `crashed`;
@@ -1104,7 +1104,7 @@ the restart hook passes. Both capture the old grace before rewriting.
 The walk replaces the keep-alive edges, even for an empty closure.
 It normally starts missing dependencies before killing the old attempt;
 the named-peer wait defers those starts until after cleanup and pruning.
-The gate then checks `alive`+HEALTHY and the fresh attempt starts with
+The gate accepts ready `alive` or `degraded` dependencies. The fresh attempt starts with
 the grace from the synced instruction.
 After the restart hook passes, landings follow the retention table:
 the gate refused — the new deps are KEPT (the deps vec is the
@@ -1209,7 +1209,7 @@ coexistence for that request only and leaves peers running.
 
 Pinning is the raise verb: selecting a preset for a process and starting its
 whole dependency closure. The closure rises BREADTH-PARALLEL — each node
-the moment its own direct deps are `Alive` — and `Alive` means READY,
+the moment its own direct deps are ready. For `Alive`, readiness means
 not merely executing: a checked process stays `Rising` while its check is
 pending, the pass being one of five methods — `log` (a pattern in the
 output feed), `timeout` (survival to the deadline), `http` (a status
@@ -1219,8 +1219,9 @@ never-passing check is the daemon's verdict: the attempt ends
 `healthcheck-failed`. A probe method with a `frequency` never stops
 asking: the first pass opens the gates AND starts the watch — a failing
 probe degrades (`Degraded`, health `failed`, the pid stays put), a
-passing one self-recovers, and a degraded dep simply is not healthy, so
-a pending gate over it keeps waiting and opens when it recovers.
+passing one self-recovers. Both `Degraded` causes open the spawn gate
+even with a failed check. Only the dep-watchdog's recovery scan needs
+every direct dependency back in `Alive`.
 A preset marked `deferred: true` inverts startup ordering: parents skip it
 in `walk_gate`, `pin` / `run_pin` pre-claim `(dependee, deferred_dep)`
 permits across planned closures before kicking roots, `pin` returns once

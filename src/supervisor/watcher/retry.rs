@@ -40,8 +40,8 @@ use super::walk::walk_gate;
 ///    fresh. THE BANISHED-DEP LAW: a `banished` dep never counts as
 ///    `deps-failed` — the parent initializing it restarts it, and the
 ///    hold is never stuck refusing on a dep it can re-raise.
-/// 3. THE GATE: the shared walk gate — every direct dep `Alive`+
-///    healthy. A dep in a terminal state refuses NOW (the burn wave —
+/// 3. THE GATE: the shared walk gate accepts degraded deps too.
+///    A dep in a terminal state refuses NOW (the burn wave —
 ///    every ancestor's gate lands here too, the whole chain back to
 ///    `deps-failed` within one poll of the refusal); the window is
 ///    bounded by [`GATE_TIMEOUT`]. The node's own mark is re-checked

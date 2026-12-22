@@ -276,11 +276,8 @@ fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// The gate over a DEGRADED dep: Degraded is non-terminal and not
-/// healthy — a pending gate keeps waiting through the degradation
-/// (no kill, no abort — a degradation is not a death), and when the
-/// dep SELF-RECOVERS the gate opens on its own. The gate's predicate
-/// stays HEALTHY = alive-and-latched; degraded is simply not that.
+/// A degradation is not a death: the running dependent stays alive
+/// through its dep's failed probe and subsequent recovery.
 #[test]
 fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
     let dir = temp_e2e_dir("necroproc-e2e-degr-gate-");

@@ -28,8 +28,8 @@
 //! dependent never reacts to a mere degradation (P2 stays alive
 //! because P1 degraded is not P1 dead). The RECOVERY SCAN: an
 //! `Alive` event re-checks ALL direct deps of the current selection
-//! — every one reading `Alive` (the gate's own bar, all deps, not
-//! just the flipping one) recovers a sitting dependency mark.
+//! — every one must read `Alive` to clear a dependency mark. Unlike
+//! the spawn gate, recovery waits for degraded siblings too.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

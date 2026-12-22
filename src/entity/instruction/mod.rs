@@ -308,8 +308,7 @@ pub enum Health {
     /// probe failed, the state rode to `degraded` in the same
     /// stroke (the twin-fact law — one writer, two facts), and the
     /// next passing probe returns both to `Healthy`/`alive`. The
-    /// spawn gate reads the fact: a degraded dep is not healthy, so
-    /// a pending gate keeps waiting.
+    /// spawn gate accepts a degraded attempt even with this fact.
     Failed,
 }
 

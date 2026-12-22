@@ -238,9 +238,9 @@ say.
 
 ### Readiness checks
 
-A preset's `check` is the spawn gate's predicate beyond `alive`: the gate
-holds until every dep is ready — `alive` AND its check passed. Absent
-`check`, `alive` is ready. One method per check; the menu grows as the
+A dependency in `alive` opens the spawn gate once its `check` passes.
+Without a check, `alive` is ready immediately. Either `degraded` cause
+also opens the gate. One method per check; the menu grows as the
 methods land:
 
 | method | shape | passes when |
@@ -312,10 +312,10 @@ never resurrects a dying attempt. The whitelist: `degraded`
 behaves EXACTLY like `alive` — kill (unpin release), restart (the
 in-place bounce for the check cause; the deps-failed shape — the
 re-kick — for the dependency cause), unpin, preset swap, resize:
-all legal, same refusals otherwise. The gate: NONE by design — the
-spawn gate's predicate stays healthy = `alive` (+ latched), so a
-pending gate over a degraded dep keeps waiting (Degraded is
-non-terminal — no abort) and opens on the dep's recovery. No
+all legal, same refusals otherwise. The spawn gate accepts both
+`degraded(check)` and `degraded(dependency)` because the attempt is
+still running, even when its health reads `failed`. A dependent can
+start without waiting for recovery or restarting the dependency. No
 protocol shape change rides any of this: `degraded` is a `State`
 variant on the existing fan-out, and `failed` was already in the
 health fact's vocabulary.

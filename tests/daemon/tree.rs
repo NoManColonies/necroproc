@@ -219,14 +219,14 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
 
     let status = child.wait().expect("the verb exits");
     assert_eq!(status.exit_code(), 0, "the pin succeeds");
-    let screen = pty_text(&captured, 30, 100);
-    assert!(
-        screen.contains("pinned [") && screen.contains("1 process pinned"),
-        "the receipt: {screen:?}"
+    // The reader may still be draining the receipt after child exit.
+    // The success bar stays on screen alongside the complete receipt.
+    wait_pty(
+        &captured,
+        30,
+        100,
+        &["\u{2714} pinning web", "pinned [", "1 process pinned"],
     );
-    // The bar STAYS, wearing the success terminal beside the verb's
-    // bare words — a walk that landed keeps speaking.
-    wait_pty(&captured, 30, 100, &["\u{2714} pinning web"]);
 
     let _ = child.kill();
     reader_thread

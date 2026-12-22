@@ -165,6 +165,52 @@ async fn gate_uses_the_applied_policy_without_raising_the_dependency() {
     }
 }
 
+#[tokio::test]
+async fn the_gate_accepts_both_degradations_but_waits_for_an_alive_deps_latch() {
+    use super::super::walk::GateVerdict;
+    use super::super::walk::walk_gate;
+    use crate::entity::DegradedReason;
+    use crate::entity::Health;
+
+    let parent = metadata();
+    let registry = grimoire(parent.clone());
+    let dep = metadata();
+    let deps = [ProcessName::new("worker")];
+    registry
+        .metadata
+        .write()
+        .insert(deps[0].clone(), dep.clone());
+    parent.state.send_replace(State::Summoning);
+    let name = ProcessName::new(NAME);
+    let gate = || walk_gate(&registry, &name, &parent, &deps, InFlight::Raise);
+    for (cause, health) in [
+        (DegradedReason::Check, Health::Failed),
+        (DegradedReason::Dependency, Health::None),
+    ] {
+        dep.health.send_replace(health);
+        dep.state.send_replace(State::Degraded(cause));
+        assert!(matches!(
+            tokio::time::timeout(Duration::from_secs(1), gate()).await,
+            Ok(GateVerdict::Opened)
+        ));
+    }
+
+    dep.health.send_replace(Health::Pending);
+    dep.state.send_replace(State::Alive);
+    let pending = gate();
+    tokio::pin!(pending);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut pending)
+            .await
+            .is_err()
+    );
+    dep.health.send_replace(Health::Healthy);
+    assert!(matches!(
+        tokio::time::timeout(Duration::from_secs(1), pending).await,
+        Ok(GateVerdict::Opened)
+    ));
+}
+
 /// THE GHOST-NOTIFY LAW, the retry's own half: `abort_retry` on a
 /// non-command state bumps nothing (a refusal's notify IS a
 /// transition to every receiver — see the grimoire claims' test),

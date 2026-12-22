@@ -212,6 +212,27 @@ async fn the_recovery_waits_for_every_dep_and_flips_back() {
 }
 
 #[tokio::test]
+async fn a_revived_dep_cannot_clear_the_mark_while_a_sibling_is_degraded() {
+    use crate::entity::DegradedReason;
+
+    let meta = metadata();
+    let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
+    let a = seat_dep(&grimoire, DEP, State::Alive);
+    let b = seat_dep(&grimoire, OTHER, State::Alive);
+    let (_keep, _tx) = live_parent(&grimoire, &meta, &[DEP, OTHER]).await;
+    b.state.send_replace(State::Degraded(DegradedReason::Check));
+    a.state
+        .send_replace(State::Crashed(CrashReason::Exited(None)));
+    let marked = State::Degraded(DegradedReason::Dependency);
+    wait_for_async(|| *meta.state.borrow() == marked).await;
+    a.state.send_replace(State::Alive);
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    assert_eq!(*meta.state.borrow(), marked);
+    b.state.send_replace(State::Alive);
+    wait_for_async(|| *meta.state.borrow() == State::Alive).await;
+}
+
+#[tokio::test]
 async fn the_recovery_lands_the_check_cause_while_the_probe_still_fails() {
     // THE HEALTH-FACT LANDING: a continuous check still failed at
     // recovery time lands `Degraded(Check)` — no flicker (the probe

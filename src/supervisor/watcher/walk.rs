@@ -73,7 +73,7 @@ pub(super) enum GateRefusal {
     Timeout,
 }
 
-/// The walk's gate verdict: opened (every direct dep alive+healthy),
+/// The walk's gate verdict: opened (every required dep ready),
 /// preempted (the walk's own mark moved — a rival owns the flow), or
 /// refused (the caller lands its refusal row, cause attached).
 pub(super) enum GateVerdict {
@@ -83,7 +83,9 @@ pub(super) enum GateVerdict {
 }
 
 /// THE GATE — one implementation for every mark. One receiver pair per
-/// direct edge, the walk's own mark re-checked each beat; a terminal
+/// direct edge. `Alive` requires a latched check or none configured.
+/// Either degradation is a live attempt, even with a failed probe.
+/// The walk's own mark is re-checked each beat; a terminal
 /// dep refuses fast (no window burned); the whole wait is bounded by
 /// [`GATE_TIMEOUT`]. Unreported: the progress stage is the caller's
 /// voice (the retry's `waiting-healthy-deps`, the raise's own).
@@ -136,14 +138,12 @@ pub(super) async fn walk_gate(
         // today's wait/terminal rules byte-for-byte.
         pending.retain(|(state_rx, health_rx, is_cyclic)| {
             let dep_state = state_rx.borrow().clone();
-            let healthy = matches!(*health_rx.borrow(), Health::None | Health::Healthy);
-            if matches!(dep_state, State::Alive) && healthy {
-                return false;
+            match dep_state {
+                State::Alive => !matches!(*health_rx.borrow(), Health::None | Health::Healthy),
+                State::Degraded(_) => false,
+                State::Summoning if *is_cyclic => false,
+                _ => true,
             }
-            if *is_cyclic && matches!(dep_state, State::Summoning) {
-                return false;
-            }
-            true
         });
         if pending.iter().any(|(state_rx, _, _)| {
             matches!(
@@ -255,7 +255,7 @@ pub(super) fn dispatch_walk_raise(
 ///    the SEATED birth grace (the death boundary's law — the seat
 ///    captured it before the apply voice's announce). A corpse takes
 ///    the quiet pass. THE PREVIOUSLY-PINNED STAGE ORDER.
-/// 4. THE GATE: every direct dep `Alive`+healthy, the node's own mark
+/// 4. THE GATE: every required dep ready, the node's own mark
 ///    re-checked each beat (a killer's `dying` claim preempts before
 ///    any raise). The swap voice's stream names the closure stage
 ///    (the merged `waiting-new-deps`, after the kill — the stage order
@@ -613,8 +613,8 @@ pub(super) async fn drive_restart(
         return;
     }
 
-    // 4. THE GATE — the shared walk gate: every direct dep alive +
-    //    healthy, the node's own mark re-checked each beat. A refusal
+    // 4. THE GATE — the shared walk gate checks readiness and
+    //    re-checks the node's own mark each beat. A refusal
     //    lands the table's row (the seated word replays through the
     //    guard) and the removed edges prune only after the mark.
     match walk_gate(grimoire, name, meta, &fresh.depends_on, mark).await {
