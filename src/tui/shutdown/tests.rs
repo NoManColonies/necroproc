@@ -251,11 +251,10 @@ fn the_paint_is_the_page_alone() {
     let buffer = terminal.backend().buffer();
     let text = |x: u16, y: u16| buffer[(x, y)].symbol().to_string();
     assert_eq!(text(4, 0), PLAIN.glyphs[0], "the title alone");
-    let body_has_row = (1..12).any(|y| (0..40).any(|x| !text(x, y).trim().is_empty()));
-    assert!(
-        !body_has_row,
-        "the tree drained: the page ends as the title alone"
-    );
+    let body: String = (1..12)
+        .flat_map(|y| (0..40).map(move |x| text(x, y)))
+        .collect();
+    assert_eq!(body.trim(), "── processes ──");
 }
 
 /// THE LIFT: the page drops with a failed settle — the stored wake

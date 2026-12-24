@@ -584,7 +584,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     let _daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
-    // All thirty alive: the tree holds thirty rows, the table thirty
+    // All thirty alive: the tree holds a heading and thirty rows, the table thirty
     // under its header — both past any half's glass at the 42-row
     // window (the tree's body 18, the table's window 17).
     let names: Vec<String> = (1..=30).map(|index| format!("p{index:02}")).collect();
@@ -609,7 +609,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     let mut writer = master.take_writer().expect("take the pty writer");
 
     // THE WHEEL OVER THE TREE: one notch — three rows in, the tree's
-    // first visible row becomes p04 and its bottom rule grows the
+    // first visible row becomes p03 and its top rule grows the
     // needle; the table still opens on its header and p01.
     wheel_at(&mut writer, 40, 6, false);
     let start = Instant::now();
@@ -617,7 +617,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
         let (tree, table) = wait_halves(&captured);
         let first_tree = tree.iter().find(|row| row.contains("p0")).cloned();
         let table_text = table.join("\n");
-        if first_tree.as_deref().is_some_and(|row| row.contains("p04"))
+        if first_tree.as_deref().is_some_and(|row| row.contains("p03"))
             && tree.join("\n").contains("↑ 3")
             && table_text.contains("p01")
             && !table_text.contains("↑ ")
@@ -647,7 +647,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
                 .as_deref()
                 .is_some_and(|row| row.contains("p04"))
             && tree_text.contains("↑ 3")
-            && tree.iter().any(|row| row.contains("p04"))
+            && tree.iter().any(|row| row.contains("p03"))
             && !tree.iter().any(|row| row.contains("p01"))
         {
             break;
@@ -664,7 +664,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
     // THE FOCUSED HALF: the arrows belong to the FOCUS — and the
     // dashboard's focus starts on the TABLE (the flip); Tab hands
     // them to the tree, whose scroll is the arrows' law. One Down
-    // steps the tree (p04 → p05) while the table holds its
+    // steps the tree (p03 → p04) while the table holds its
     // header-and-p01 window: the other half's law is untouched (the
     // table's arrows are the selection's now — its own E2E's
     // business).
@@ -679,7 +679,7 @@ fn each_half_scrolls_alone_while_the_other_holds() {
         let (tree, table) = wait_halves(&captured);
         let first_tree = tree.iter().find(|row| row.contains("p0")).cloned();
         let first_table = table.iter().find(|row| row.contains("p0")).cloned();
-        if first_tree.as_deref().is_some_and(|row| row.contains("p05"))
+        if first_tree.as_deref().is_some_and(|row| row.contains("p04"))
             && first_table
                 .as_deref()
                 .is_some_and(|row| row.contains("p04"))

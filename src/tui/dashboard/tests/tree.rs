@@ -113,6 +113,7 @@ fn an_excluded_referent_counts_nothing() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ───────"),
             String::from("● api * · alive"),
             String::from("  ● postgres · alive"),
         ],
@@ -148,6 +149,7 @@ fn an_idle_referent_counts_testimony_under_all() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ─────────"),
             String::from("● api * · alive"),
             String::from("  ● postgres · alive"),
             String::from("◌ idler · idle"),
@@ -190,6 +192,7 @@ fn the_unpinned_unshared_world_nests_as_it_always_did() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ───────────────────────"),
             String::from("● api · [default] · alive · pid 4211"),
             String::from("  ● postgres · alive · pid 77"),
             String::from("  ● queue · alive · pid 9"),
@@ -229,6 +232,7 @@ fn the_tree_rows_speak_the_tables_terse_degraded_words() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ────────────────────────────────────"),
             String::from("● starved · degraded deps · pid 77"),
             String::from("● unwell · [default] · degraded health · pid 4211"),
         ],
@@ -266,11 +270,12 @@ fn a_shared_owner_promotes_behind_the_separator() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● z ↩ · alive"),
             String::from("● b * · alive"),
             String::from("  ● z ↩ · alive"),
-            String::from("───────────────"),
+            String::from("── shared ─────"),
             String::from("● z · alive"),
             String::from("  ● c · alive"),
         ],
@@ -279,7 +284,7 @@ fn a_shared_owner_promotes_behind_the_separator() {
     );
     // THE FACE: the separator is one span, dim, no color — the
     // interface's receding voice, no tint of its own.
-    let separator = &lines[4];
+    let separator = &lines[5];
     let span = separator.spans.first().expect("the separator's span");
     assert!(
         span.style.add_modifier.contains(Modifier::DIM),
@@ -313,6 +318,7 @@ fn a_pinned_child_stops_shallow_and_roots() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ────"),
             String::from("● a * · alive"),
             String::from("  ● z ↩ * · alive"),
             String::from("● z * · alive"),
@@ -347,6 +353,7 @@ fn a_single_referent_chain_nests_whole() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● z · alive"),
             String::from("    ● c · alive"),
@@ -380,6 +387,7 @@ fn a_pinned_leaf_shallow_under_its_parent_and_rooted() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ────"),
             String::from("● z * · alive"),
             String::from("  ● c ↩ * · alive"),
             String::from("● c * · alive"),
@@ -414,6 +422,7 @@ fn a_shared_leaf_stays_where_it_is_referenced() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● z · alive"),
             String::from("● b * · alive"),
@@ -451,11 +460,12 @@ fn an_idle_owner_promotes_under_all() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a · alive"),
             String::from("  ◌ z ↩ · idle"),
             String::from("● b · alive"),
             String::from("  ◌ z ↩ · idle"),
-            String::from("──────────────"),
+            String::from("── shared ─────"),
             String::from("◌ z · idle"),
             String::from("  ● c · alive"),
         ],
@@ -484,7 +494,10 @@ fn a_pinned_idle_stays_invisible() {
     let text: Vec<String> = lines.iter().map(|line| line.to_string()).collect();
     assert_eq!(
         text,
-        vec![String::from("● api · alive")],
+        vec![
+            String::from("── processes ──"),
+            String::from("● api · alive")
+        ],
         "the pin roots nothing the world never summoned"
     );
 }
@@ -508,6 +521,7 @@ fn an_idle_renders_and_nests_under_all() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● api · alive"),
             String::from("◌ zed * · idle"),
         ],
@@ -525,6 +539,7 @@ fn an_idle_renders_and_nests_under_all() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ───"),
             String::from("● holder · alive"),
             String::from("  ◌ ghost · idle"),
         ],
@@ -553,6 +568,7 @@ fn the_tree_throbs_only_the_in_flight_rows() {
     assert_eq!(
         text(&at_rest),
         vec![
+            String::from("── processes ────────────"),
             String::from("● api · alive · pid 1"),
             String::from("○ worker · rising · pid 5"),
         ],
@@ -561,6 +577,7 @@ fn the_tree_throbs_only_the_in_flight_rows() {
     assert_eq!(
         text(&at_beat),
         vec![
+            String::from("── processes ────────────"),
             String::from("● api · alive · pid 1"),
             String::from("◉ worker · rising · pid 5"),
         ],
@@ -689,6 +706,7 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ────"),
             String::from("● d * · alive"),
             String::from("  ● a ↩ * · alive"),
             String::from("● e * · alive"),
@@ -704,7 +722,7 @@ fn a_pinned_shared_owner_never_promotes_in_the_unfiltered_tree() {
          promoted block never speaks a selected pin"
     );
     assert!(
-        !text.iter().any(|row| row.starts_with('─')),
+        !text.iter().any(|row| row.starts_with("── shared ")),
         "no promotion, no separator: {text:?}"
     );
 }
@@ -734,13 +752,14 @@ fn a_cyclic_back_edge_speaks_deduped_in_the_dashboard_tree() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──────"),
             String::from("● a * · alive"),
             String::from("  ● b · alive"),
             String::from("    ● a ↩ * · alive"),
         ],
         "cyclic back-edge marks the name and stops: {text:?}"
     );
-    let mark = &lines[2].spans[3];
+    let mark = &lines[3].spans[3];
     assert_eq!(mark.content.as_ref(), " ↩");
     assert!(
         mark.style.add_modifier.contains(Modifier::DIM),
@@ -774,6 +793,7 @@ fn an_unpinned_pure_cycle_renders_with_deduped() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ───"),
             String::from("◌ a · idle"),
             String::from("  ◌ b · idle"),
             String::from("    ◌ a ↩ · idle"),

@@ -51,6 +51,7 @@ impl Monitor {
             swap: super::swap::SwapState::new(),
             search: None,
             summaries,
+            task_summaries: Vec::new(),
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),
             lifecycle: None,

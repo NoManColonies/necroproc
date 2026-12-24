@@ -98,6 +98,8 @@ Errors are non-2xx statuses with an `ApiError` body:
 |---|---|---|
 | `GET /health` | — | `HealthFrame` — liveness plus the daemon's self-named version; `version` defaults on the client side, so an answer without one reads as UNKNOWN (and unknown is divergence — the mismatch checker catches the pre-upgrade daemon in both directions) |
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
+| `GET /tasks` | — | `TasksSnapshot { tasks }` — name-sorted `TaskSummary { name, state, pid, categories }` rows. Never-run tasks are `idle`; dismissed outcomes are omitted. |
+| `POST /tasks/refresh` | — | 204 after dismissing all finished successes and failures, including `deps-failed`. Returns 409 if none remain. |
 | `GET /categories` | — | `CategoriesResponse` — the respected config's merged registry, one `CategorySummary { name, members }` per category in the registry's resolved order (walk order, first declaration keeping its seat); `members` lists the processes whose memberships carry the category, in the catalog's name order (the same list a category pin walks), so the counts DERIVE from the members. A declared-but-unmembered category is a row with an empty `members` — the verb refusals (below) do not apply here; the reply is a read, not an aim |
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
@@ -130,6 +132,11 @@ daemon's own words. Outside macOS, `seal` and `unseal` refuse before
 probing the daemon and exit non-zero. Both routes are absent there.
 
 ### Task streams
+
+Refresh affects every client. It preserves running tasks and terminal
+history. `trail` and `abort` still read the latest run. The next `exec`
+restores the listing. A task's categories come from the current config;
+the members returned by `/categories` remain processes only.
 
 `exec`, `inspect` and `abort` can summon the daemon. On macOS, `exec`
 checks the task, its `before_init` hooks and the process dependencies it
@@ -529,6 +536,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | Variant | Payload | Meaning |
 |---|---|---|
 | `state` | `name`, `state` | a process left its previous state — every transition, including `summoning`, `crashed`, `banished` |
+| `task_state` | `name`, `state` | a task changed state, or refresh dismissed its outcome (`idle`). Re-read `/tasks` for the current list. |
 | `pinned` | `name`, `preset` | pin established (or preset-swapped onto a live root) — spoken at the declaration stroke, the walk's population beat, not the landing |
 | `unpinned` | `name` | pin released |
 | `pruned` | `name` | an auto-raised dependency reaped by the prune cascade |
@@ -540,8 +548,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 
 States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
-States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
-`"alive"`, `"deps-failed"`, `"retrying-deps"`,
+`"alive"`, `"done"`, `"deps-failed"`, `"retrying-deps"`,
 `"restarting"`, `"banished"`, `"dying"`); the payload shapes as
 one-key objects — `Degraded` as
 `{"degraded": "check" | "dependency"}` (the check cause is the

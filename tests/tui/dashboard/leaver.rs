@@ -280,10 +280,6 @@ fn a_category_switch_leaves_instantly_and_a_real_leave_under_the_seat_still_back
     } = spawn_tui_at(&dir, 42, 130, &[], &[]);
     wait_screen_at(&captured, 42, 130, "● alpha *");
 
-    // SOLO'S SEAT: the screen row its tree row stands on — the pair's
-    // home when it leaves under the seat.
-    let solo_row = wide_row_of(&captured, 130, "● solo *");
-
     // THE CLICK'S BYTE: everything after is the switch's transcript.
     let at_click = transcript_len(&captured);
     let mut writer = master.take_writer().expect("take the pty writer");
@@ -305,7 +301,7 @@ fn a_category_switch_leaves_instantly_and_a_real_leave_under_the_seat_still_back
         .expect("the tree rule");
     let table_rule = lines
         .iter()
-        .position(|line| line.contains(" processes "))
+        .position(|line| line.contains("══ processes "))
         .expect("the table rule");
     let runs = blank_runs(&captured, at_click);
     for row in (tree_rule + 2)..=table_rule {
@@ -320,6 +316,8 @@ fn a_category_switch_leaves_instantly_and_a_real_leave_under_the_seat_still_back
 
     // THE REAL LEAVE: the unpin verb on `solo` (the seated category
     // selects it) — its ghost's staircase pair on solo's own row.
+    // The narrower tree has re-centered since the category switch.
+    let solo_row = wide_row_of(&captured, 130, "● solo *");
     post_json(&socket, "/unpin", r#"{"names":["solo"]}"#);
     wait_process(&socket, "solo", |row| row["state"] == "banished");
     wait_screen_gone_at(&captured, 42, 130, "solo · ");

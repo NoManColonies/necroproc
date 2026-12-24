@@ -889,6 +889,7 @@ fn render_page(
                 buf,
                 area,
                 &monitor.summaries,
+                &monitor.task_summaries,
                 &latest,
                 monitor.glyphs,
                 dashboard,

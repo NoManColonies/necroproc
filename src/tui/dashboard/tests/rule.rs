@@ -62,13 +62,13 @@ fn the_rules_reach_the_far_cap() {
     let screen = screen(&terminal);
     crate::tui::assert_bold_circles(terminal.backend().buffer());
 
-    // Twenty roots in a nineteen-row body: the clamp settles the
-    // offset at 1, and the top rule grows the needle — the tree's ONE
+    // Twenty roots and a heading in a nineteen-row body: the clamp settles the
+    // offset at 2, and the top rule grows the needle — the tree's ONE
     // rule now (the bottom border retired; the body grew the freed
     // row), the needle hugging its right cap.
-    assert_eq!(driver.tree_scroll, 1, "the clamp held");
+    assert_eq!(driver.tree_scroll, 2, "the clamp held");
     assert!(
-        screen[0].ends_with(" ↑ 1 ══─"),
+        screen[0].ends_with(" ↑ 2 ══─"),
         "the needle rides the tree's top rule's tail: {:?}",
         screen[0]
     );

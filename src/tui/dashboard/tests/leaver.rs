@@ -47,9 +47,19 @@ fn the_pair() -> (crate::wire::ProcessSummary, crate::wire::ProcessSummary) {
 /// The named rows of a world — the walk's own face, lines beside
 /// their owners, the rigs' one input.
 fn named(world: &[crate::wire::ProcessSummary]) -> (Vec<Line<'static>>, Vec<Option<ProcessName>>) {
-    tree_rows_named(world, &Glyphs::ASCII, 0, None, Membership::Living)
-        .into_iter()
-        .unzip()
+    tree_rows_named(
+        world,
+        &[],
+        None,
+        &Glyphs::ASCII,
+        0,
+        None,
+        Membership::Living,
+    )
+    .into_iter()
+    // Model the body below its fixed processes heading.
+    .skip(1)
+    .unzip()
 }
 
 /// One paint of the modelled body — the honest flow the render

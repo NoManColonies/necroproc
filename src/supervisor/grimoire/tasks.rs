@@ -2,6 +2,8 @@
 //! channels, so late input, cancellation and inspectors stay on that run.
 use super::*;
 use crate::entity::ProcessInstruction;
+use crate::wire::TaskSummary;
+use crate::wire::TasksSnapshot;
 use tokio::sync::mpsc;
 use tokio::sync::watch;
 
@@ -10,6 +12,8 @@ struct Slot {
     // Protect direct dependencies from unpin even during acquisition.
     roots: Vec<ProcessName>,
     retired: bool,
+    dismissed: bool,
+    categories: Vec<crate::entity::CategoryName>,
     geometry: Option<ScreenGeometry>,
     last: Option<Arc<Run>>,
 }
@@ -21,6 +25,9 @@ pub(crate) struct Registry {
 }
 
 pub(crate) struct Run {
+    name: ProcessName,
+    events: broadcast::Sender<LifecycleEvent>,
+    pid: Mutex<Option<u32>>,
     pub meta: Arc<ProcessMetadata>,
     pub stop: watch::Sender<bool>,
     pub exit: watch::Sender<Option<u8>>,
@@ -38,14 +45,31 @@ impl Run {
 
     pub fn abort(&self) {
         self.stop.send_replace(true);
+        self.transition(
+            |s| matches!(s, State::Summoning | State::Rising | State::Alive),
+            State::Dying,
+        );
+    }
+
+    // Publish under the state lock: a fast child can cross several states
+    // before a watch receiver wakes, and none of those events may be lost.
+    pub fn transition(&self, from: impl FnOnce(&State) -> bool, next: State) -> bool {
         self.meta.state.send_if_modified(|state| {
-            if matches!(state, State::Summoning | State::Rising | State::Alive) {
-                *state = State::Dying;
-                true
-            } else {
-                false
+            if !from(state) {
+                return false;
             }
-        });
+            *state = next.clone();
+            let _ = self.events.send(LifecycleEvent::TaskState {
+                name: self.name.clone(),
+                state: next,
+            });
+            true
+        })
+    }
+
+    pub fn alive(&self, pid: u32) {
+        *self.pid.lock() = Some(pid);
+        self.transition(|s| *s == State::Rising, State::Alive);
     }
 }
 
@@ -87,8 +111,60 @@ impl Registry {
             true
         });
         for name in config.tasks.keys() {
-            slots.entry(name.clone()).or_default();
+            slots
+                .entry(name.clone())
+                .or_default()
+                .categories
+                .clone_from(&config.task_categories[name]);
         }
+    }
+
+    pub fn snapshot(&self) -> TasksSnapshot {
+        let mut tasks: Vec<_> = self
+            .slots
+            .lock()
+            .iter()
+            .filter(|(_, slot)| !slot.retired && !slot.dismissed)
+            .map(|(name, slot)| {
+                let state = slot
+                    .last
+                    .as_ref()
+                    .map_or(State::Idle, |r| r.meta.state.borrow().clone());
+                let pid = slot
+                    .last
+                    .as_ref()
+                    .filter(|_| state == State::Alive)
+                    .and_then(|r| *r.pid.lock());
+                TaskSummary {
+                    name: name.clone(),
+                    state,
+                    pid,
+                    categories: slot.categories.clone(),
+                }
+            })
+            .collect();
+        tasks.sort_by(|a, b| a.name.cmp(&b.name));
+        TasksSnapshot { tasks }
+    }
+
+    pub fn refresh(&self, events: &broadcast::Sender<LifecycleEvent>) -> bool {
+        let mut changed = false;
+        for (name, slot) in self.slots.lock().iter_mut() {
+            if !slot.retired
+                && !slot.dismissed
+                && let Some(run) = &slot.last
+                && !run.running()
+                && TaskSummary::refreshable(&run.meta.state.borrow())
+            {
+                slot.dismissed = true;
+                changed = true;
+                let _ = events.send(LifecycleEvent::TaskState {
+                    name: name.clone(),
+                    state: State::Idle,
+                });
+            }
+        }
+        changed
     }
 
     pub fn get(&self, name: &ProcessName) -> Option<Option<Arc<Run>>> {
@@ -191,11 +267,13 @@ impl Grimoire {
             .map(|h| crate::entity::DependencyEdge::direct(h, false))
             .collect();
         meta.selection.send_replace(Some(body.clone()));
-        meta.state.send_replace(State::Summoning);
         meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
         let output = meta.output_tx.subscribe();
         let (tx, input) = mpsc::channel(16);
         let run = Arc::new(Run {
+            name: name.clone(),
+            events: self.events.clone(),
+            pid: Mutex::new(None),
             meta: Arc::new(meta),
             stop: watch::channel(false).0,
             exit: watch::channel(None).0,
@@ -203,14 +281,17 @@ impl Grimoire {
             token,
             piped_stdin: body.pipes_stdin(),
         });
+        slot.dismissed = false;
         slot.last = Some(run.clone());
+        run.transition(|_| true, State::Summoning);
         slot.roots.clone_from(&body.depends_on);
         let active = run.clone();
         let owner = self.clone();
         tokio::spawn(async move {
-            let code = watcher::task::drive(&owner, &active, body, input, start).await;
+            let (state, code) = watcher::task::drive(&owner, &active, body, input, start).await;
             owner.release_task_edges(&name, &active).await;
             let mut slots = owner.tasks.slots.lock();
+            active.transition(|_| true, state);
             active.exit.send_replace(Some(code));
             if let Some(slot) = slots.get_mut(&name) {
                 slot.geometry = None;

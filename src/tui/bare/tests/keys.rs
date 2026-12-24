@@ -136,6 +136,17 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
     // documentation face; the bare windows stay
     // unmapped-and-unhinted, the keybind-table law's shape).
     dashboard_driver.tree_scroll = 7;
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('r')),
+            BareKind::Tree,
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver
+        ),
+        Flow::Control(_)
+    ));
     for code in [
         KeyCode::Char('1'),
         KeyCode::Char('2'),
@@ -143,7 +154,6 @@ fn the_bare_key_table_answers_its_own_and_swallows_the_rest() {
         KeyCode::Char('z'),
         KeyCode::Char(' '),
         KeyCode::Char('p'),
-        KeyCode::Char('r'),
         KeyCode::Char('?'),
         KeyCode::Tab,
         KeyCode::Enter,

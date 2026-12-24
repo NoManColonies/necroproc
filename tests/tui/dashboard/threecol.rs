@@ -196,7 +196,7 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     );
 
     // THE WHEEL OVER THE TREE: one notch — the tree turns (the
-    // footer grows the needle, its first row becomes p04), the table
+    // footer grows the needle, its first row becomes p03), the table
     // holds. (The tree no longer holds the boot focus — the flip
     // seats the table — so its rule speaks the needle alone; the
     // scroll pair rides the focus, the hint's own law.)
@@ -207,7 +207,7 @@ fn the_three_columns_route_the_pointer_column_by_column() {
             tree[12].contains("↑ 3")
                 && !tree[12].contains("↑/↓ scroll")
                 && !tree[2].contains("↑ 3")
-                && first_row(tree).contains("p04")
+                && first_row(tree).contains("p03")
                 && first_row(table).contains("p04")
                 && !table.iter().any(|line| line.contains("↑ 6"))
         },
@@ -243,7 +243,7 @@ fn the_three_columns_route_the_pointer_column_by_column() {
     std::thread::sleep(Duration::from_millis(400));
     let (_sidebar, tree, table) = columns_of(&captured);
     assert!(
-        tree.iter().any(|line| line.contains("↑ 3")) && first_row(&tree).contains("p04"),
+        tree.iter().any(|line| line.contains("↑ 3")) && first_row(&tree).contains("p03"),
         "the sidebar's notch bled into the tree: {tree:?}"
     );
     assert!(

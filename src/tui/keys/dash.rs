@@ -181,6 +181,9 @@ pub(super) fn dashboard_key(
             }
             Flow::Continue
         }
+        KeyCode::Char('r') if dashboard_driver.focus == Half::Tree => {
+            Flow::Control(monitor.refresh_tasks())
+        }
         KeyCode::Char('r') if dashboard_driver.focus == Half::Table => {
             if let Some(summary) = dashboard_driver.table_selected.and_then(|selected| {
                 visible_catalog(monitor, dashboard_driver)

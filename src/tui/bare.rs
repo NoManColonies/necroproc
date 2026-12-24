@@ -4,8 +4,8 @@
 //! restored on every exit. NO CHROME: no strip, no horde line, no
 //! rules, no page — the widget's body over the whole frame minus one
 //! row, and the bare window's OWN footer below it (`─══ q quit ·
-//! ↑/↓ scroll · D debug ══─` in the tree, `R revive` joining over
-//! corpses — the rules' own grammar, the chrome dim, the legs the
+//! ↑/↓ scroll ══─` in the tree, `r refresh` for finished tasks and
+//! `R revive` for failed processes — the chrome dim, the legs the
 //! hint template's — since the hints answer the mouse,
 //! every leg a click target, hover-bold riding).
 //!
@@ -22,7 +22,7 @@
 //! right-click's context menu — the body IS the table's geometry).
 //!
 //! THE RAISE IS REDUCED ([`super::monitor::Monitor::raise_bare`]):
-//! the `/processes` snapshot and the lifecycle stream only — no
+//! the `/processes` and `/tasks` snapshots and the lifecycle stream — no
 //! parsers, no output subscriptions, no aim — so a bare client
 //! coexists with a running full TUI like every CLI verb. The
 //! TABULAR window grows the stats stream (`/sse/stats`) beside the
@@ -31,13 +31,13 @@
 //! speaking `—`. The LOOP keeps the full window's bones (the redraw
 //! watcher, the uptime tick, the lifecycle sync, the throb beat, the
 //! control verbs' settles) and drops the chrome-only arms: no note
-//! carousel (the bare footer carries hints, not notes — a refused
-//! verb speaks the RING ONLY), no config gate (a pending change
+//! carousel (a refresh refusal replaces the hints until the next
+//! key), no config gate (a pending change
 //! speaks its prose to the ring; another window acknowledges it), no
 //! swap sweep, no freeze, no pages. THE KEYS are the widget's own
 //! table ([`handle_key`]): `q`/ctrl-c quit, the arrows their kind's
-//! verb (scroll or select), `enter` the tabular menu, `D` the
-//! diary, `R` the revive, `a`/`d` the config verbs (dispatching on
+//! verb (scroll or select), `enter` the tabular menu, `r` tree refresh
+//! or table restart, `R` the revive, `a`/`d` the config verbs (dispatching on
 //! the press, gate-free here) — everything else
 //! swallowed (no pages, no `s`, no monitor keys). A modal up rides
 //! the SHARED modal remap whole; the mouse rides the shared
@@ -108,8 +108,11 @@ mod table;
 /// refusal if pressed. The verb's whole mapped set is wider (`a`/`d` —
 /// the config verbs, the wheel precedent), but the footer names
 /// exactly what the window answers.
-fn tree_legs(corpses: usize) -> Vec<(&'static str, &'static str)> {
+fn tree_legs(corpses: usize, refresh: bool) -> Vec<(&'static str, &'static str)> {
     let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit"), ("↑/↓", "scroll")];
+    if refresh {
+        legs.push(("r", "refresh"));
+    }
     if corpses > 0 {
         legs.push(("R", "revive"));
     }
@@ -356,14 +359,10 @@ pub(super) async fn bare_window(
                     _ => {}
                 }
             }
-            // A control verb settled: THE RING ONLY. The bare footer
-            // carries hints, not notes — a refusal speaks its warn
-            // and the diary keeps the line; no footer note rises, no
-            // carousel wakes. The successes ride the lifecycle
-            // stream's own sync (the tree re-renders from the fresh
-            // summaries).
+            // A refresh refusal stays in the tree footer until the next key.
             settled = &mut state.control => {
                 match settled {
+                    Ok(Settled::TasksRefreshed) => monitor.sync_tasks().await,
                     Ok(Settled::Unpinned(reply)) => {
                         for name in &reply.unpinned {
                             tracing::info!(target: LOG_TARGET, "{name} unpinned");
@@ -423,6 +422,10 @@ pub(super) async fn bare_window(
                     }
                     Ok(Settled::Shutdown(_)) => {}
                     Err(err) => {
+                        if kind == BareKind::Tree && let ClientError::Api { route, message, .. } = &err
+                            && route == "/tasks/refresh" {
+                            state.note = Some(super::note::Note::new(message.clone(), tokio::time::Instant::now()));
+                        }
                         tracing::warn!(target: LOG_TARGET, "the control verb failed: {err}");
                     }
                 }
@@ -613,6 +616,7 @@ pub(super) fn handle_key(
     if state.modal.is_some() {
         return keys::handle_key(key, state, monitor, monitor_driver, dashboard_driver);
     }
+    state.note = None;
     match key.code {
         KeyCode::Char('q') => Flow::Quit,
         KeyCode::Up => {
@@ -711,6 +715,7 @@ pub(super) fn handle_key(
             }
             Flow::Continue
         }
+        KeyCode::Char('r') if kind == BareKind::Tree => Flow::Control(monitor.refresh_tasks()),
         KeyCode::Char('r') if kind == BareKind::Table => {
             if let Some(summary) = dashboard_driver
                 .table_selected
@@ -790,8 +795,11 @@ fn draw_bare<B: Backend>(
             // by owner ([`dashboard::ripple`]).
             BareKind::Tree => {
                 dashboard.tree_area = body_area;
+                dashboard.arm_tasks(&monitor.task_summaries);
                 let (tree, owners): (Vec<_>, Vec<_>) = dashboard::bare_tree_rows_named(
                     &monitor.summaries,
+                    &monitor.task_summaries,
+                    None,
                     monitor.glyphs,
                     dashboard.throb_tick,
                     None,
@@ -840,8 +848,8 @@ fn draw_bare<B: Backend>(
         // wrapped legs, every leg a click target. Under a modal the
         // truth law holds: a toggleable modal keeps its own closing
         // key's leg, a non-toggleable one blanks the row whole.
-        let footer = match state.modal.as_ref().and_then(Kind::toggle_leg) {
-            Some(leg) => {
+        let footer = match (state.modal.as_ref().and_then(Kind::toggle_leg), &state.note) {
+            (Some(leg), _) => {
                 let mut sink = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::BareFooter,
                     state.hint_hover,
@@ -851,8 +859,12 @@ fn draw_bare<B: Backend>(
                 let hover = sink.hovered();
                 bare_footer(&[leg], footer_area, hover, &mut sink)
             }
-            None if state.modal.is_some() => Line::from(""),
-            None => {
+            _ if state.modal.is_some() => Line::from(""),
+            (None, Some(note)) => Line::styled(
+                note.visible(footer_area.width as usize),
+                Style::new().fg(theme::error()),
+            ),
+            (None, None) => {
                 let mut sink = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::BareFooter,
                     state.hint_hover,
@@ -866,7 +878,13 @@ fn draw_bare<B: Backend>(
                 // leg always) — the keybind-table law: a hint only
                 // where the verb can work.
                 let legs: Vec<(&'static str, &'static str)> = match kind {
-                    BareKind::Tree => tree_legs(monitor.failed_count()),
+                    BareKind::Tree => tree_legs(
+                        monitor.failed_count(),
+                        monitor
+                            .task_summaries
+                            .iter()
+                            .any(|t| crate::wire::TaskSummary::refreshable(&t.state)),
+                    ),
                     BareKind::Table => tabular_legs(
                         monitor.summaries.len(),
                         dashboard

@@ -469,10 +469,12 @@ pub(super) fn strip(
 /// the keyboard, the half's in-panel hints (`↑/↓ select`, `enter
 /// menu`) hide — the keys they name answer the modal, not the
 /// table.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn render(
     buf: &mut Buffer,
     area: Rect,
     summaries: &[ProcessSummary],
+    tasks: &[crate::wire::TaskSummary],
     stats: &StatsFrame,
     glyphs: &Glyphs,
     driver: &mut DashboardDriver,
@@ -484,6 +486,7 @@ pub(super) fn render(
     // silently), and the flying pile prunes its spent.
     let now = std::time::Instant::now();
     driver.ripples.sight(summaries, now);
+    driver.arm_tasks(tasks);
 
     // THE WIDE FACE'S GATE: width alone decides the columns' face —
     // past 180 the panels lay out side by side (the arithmetic in
@@ -500,7 +503,9 @@ pub(super) fn render(
     // early return became a call: the ripple's beat derives below
     // this face too.
     if !wide && area.height + CHROME_ROWS < collapse::COLLAPSE_MAX_ROWS {
-        collapse::render(buf, area, summaries, stats, glyphs, driver, hint, now);
+        collapse::render(
+            buf, area, summaries, tasks, stats, glyphs, driver, hint, now,
+        );
         driver.ripple_at = driver
             .ripples
             .next_wake(now)
@@ -608,10 +613,13 @@ pub(super) fn render(
     // dashboard's membership; the dialogs ride `All` through the
     // thin adapter).
     let filter = driver.filter_set();
+    driver.leavers.select(driver.seated_category().cloned());
     // THE NAMED TREE: the rows beside their owners — the wash keyed
     // by owner ([`ripple`]).
     let (tree, owners): (Vec<_>, Vec<_>) = tree_rows_named(
         summaries,
+        tasks,
+        driver.seated_category(),
         glyphs,
         driver.throb_tick,
         filter.as_ref(),
@@ -689,6 +697,9 @@ pub(super) fn render(
                 &owners,
                 &mut driver.tree_scroll,
                 wide,
+                tasks
+                    .iter()
+                    .any(|t| crate::wire::TaskSummary::refreshable(&t.state)),
                 rule_facts.clone(),
                 hint,
                 filter.as_ref(),
@@ -706,6 +717,7 @@ pub(super) fn render(
                 &tree,
                 &owners,
                 &mut driver.tree_scroll,
+                false,
                 false,
                 rule_facts.clone(),
                 hint,

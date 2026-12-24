@@ -209,6 +209,8 @@ pub fn router(state: ApiState) -> Router {
     }
     router
         .route("/health", get(health))
+        .route("/tasks", get(tasks::list))
+        .route("/tasks/refresh", post(tasks::refresh))
         .route(
             "/tasks/{name}/exec",
             get(tasks::exec).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),

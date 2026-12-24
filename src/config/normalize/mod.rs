@@ -59,6 +59,8 @@ pub struct ResolvedConfig {
     /// One entry per declared process, keyed by name (unique — checked).
     pub processes: BTreeMap<ProcessName, ResolvedProcess>,
     pub tasks: BTreeMap<ProcessName, ProcessInstruction>,
+    /// Tree filters use these labels independently of process membership.
+    pub task_categories: BTreeMap<ProcessName, Vec<CategoryName>>,
 }
 
 /// One process's resolved node: defaults plus the full preset catalog (
@@ -124,6 +126,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     }
 
     let mut tasks = BTreeMap::new();
+    let mut task_categories = BTreeMap::new();
     for task in config.tasks {
         let process = task.into_process();
         let name = ProcessName::new(process.name.clone());
@@ -134,6 +137,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
             .unwrap_or(&dir);
         let node = normalize_process(&process, anchor, home, "before_init")?;
         check_categories(std::slice::from_ref(&process), &composition)?;
+        task_categories.insert(name.clone(), node.categories);
         tasks.insert(
             name,
             node.presets
@@ -156,6 +160,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         server: config.server,
         categories: composition.category_registry,
         tasks,
+        task_categories,
         processes,
     })
 }

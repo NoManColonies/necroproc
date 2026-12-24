@@ -196,7 +196,7 @@ fn the_collapsed_face_raises_the_focused_half_and_strips_the_other() {
     );
     let screen = screen_of(&backend);
     assert!(
-        screen[1].contains("p05"),
+        screen[1].contains("p04"),
         "the tree's own window renders — the seeded scroll persisted \
          into the live body: {:?}",
         screen[1]

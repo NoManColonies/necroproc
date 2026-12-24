@@ -25,7 +25,17 @@ use crate::wire::ProcessSummary;
 use super::DashboardDriver;
 use super::Half;
 use super::Tab;
-use super::render;
+fn render(
+    buf: &mut Buffer,
+    area: Rect,
+    summaries: &[ProcessSummary],
+    stats: &StatsFrame,
+    glyphs: &Glyphs,
+    driver: &mut DashboardDriver,
+    hint: &mut crate::tui::hint::HintSink,
+) {
+    super::render(buf, area, summaries, &[], stats, glyphs, driver, hint);
+}
 use super::render_table_half;
 use super::render_tree_body;
 use super::tab_label;
@@ -45,6 +55,7 @@ mod ripple;
 mod rule;
 mod settle;
 mod sidebar;
+mod tasks;
 mod threecol;
 mod tree;
 

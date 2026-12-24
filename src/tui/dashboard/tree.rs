@@ -70,6 +70,7 @@ use crate::cli::glyphs::Glyphs;
 use crate::entity::ProcessName;
 use crate::entity::State;
 use crate::wire::ProcessSummary;
+use crate::wire::TaskSummary;
 use unicode_width::UnicodeWidthStr;
 
 use super::progress;
@@ -239,8 +240,8 @@ pub(in crate::tui) type NamedRow = (Line<'static>, Option<ProcessName>);
 /// [`Membership`] picks the world: the dashboard seats [`Membership::Living`],
 /// the dialogs ride [`Membership::All`] through the thin adapter —
 /// one law, one place. Each line rides beside its OWNER — the
-/// process the row speaks (`None` for the promoted block's
-/// separator, nobody's line) — the ripple's wash keyed by owner
+/// process or task the row names (`None` for a heading)
+/// — the ripple's wash keyed by owner
 /// ([`super::ripple`]); the dialogs' adapter drops the owners.
 pub(in crate::tui) fn tree_rows(
     summaries: &[ProcessSummary],
@@ -249,7 +250,7 @@ pub(in crate::tui) fn tree_rows(
     filter: Option<&BTreeSet<ProcessName>>,
     membership: Membership,
 ) -> Vec<Line<'static>> {
-    tree_rows_named(summaries, glyphs, throb, filter, membership)
+    tree_rows_named(summaries, &[], None, glyphs, throb, filter, membership)
         .into_iter()
         .map(|(row, _)| row)
         .collect()
@@ -261,6 +262,8 @@ pub(in crate::tui) fn tree_rows(
 /// every line washes and a separator (nobody's) never does.
 pub(in crate::tui) fn tree_rows_named(
     summaries: &[ProcessSummary],
+    tasks: &[TaskSummary],
+    category: Option<&crate::entity::CategoryName>,
     glyphs: &Glyphs,
     throb: usize,
     filter: Option<&BTreeSet<ProcessName>>,
@@ -325,11 +328,51 @@ pub(in crate::tui) fn tree_rows_named(
             (row, Some(summary.name.clone()))
         })
         .collect();
-    if split < rows.len() {
-        let width = rows.iter().map(|(row, _)| row.width()).max().unwrap_or(0);
-        rows.insert(split, (separator(width), None));
+    let shared = rows.split_off(split);
+    let jobs: Vec<_> = tasks
+        .iter()
+        .filter(|task| {
+            is_member(&task.state, Membership::Living)
+                && category.is_none_or(|c| task.categories.contains(c))
+        })
+        .map(|task| (task_row(task, throb), Some(task.name.clone())))
+        .collect();
+    let width = rows
+        .iter()
+        .chain(&jobs)
+        .chain(&shared)
+        .map(|(row, _)| row.width())
+        .max()
+        .unwrap_or(0)
+        .max("── processes ──".width());
+    let mut result = vec![(separator("processes", width), None)];
+    result.extend(rows);
+    for (label, block) in [("tasks", jobs), ("shared", shared)] {
+        if !block.is_empty() {
+            result.push((separator(label, width), None));
+            result.extend(block);
+        }
     }
-    rows
+    result
+}
+
+fn task_row(task: &TaskSummary, throb: usize) -> Line<'static> {
+    let dim = Style::new().add_modifier(Modifier::DIM);
+    let glyph = crate::cli::glyphs::animated_glyph(&task.state, throb);
+    let mut spans = vec![
+        Span::styled(
+            glyph.to_string(),
+            crate::tui::monitor::state_glyph_style(task.state.clone()),
+        ),
+        Span::raw(task.name.to_string()),
+        Span::raw(" · "),
+        Span::styled(crate::cli::status::state_text(task.state.clone()), dim),
+    ];
+    if let Some(pid) = task.pid {
+        spans.push(Span::raw(" · "));
+        spans.push(Span::styled(format!("pid {pid}"), dim));
+    }
+    Line::from(spans)
 }
 
 /// One walk's furniture: the promoted names rising behind the
@@ -424,14 +467,10 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// The promoted block's separator: a full-width run of `─` in the
-/// interface's receding voice — the width of the block's widest row,
-/// so the tree's silhouette stays one rectangle. The exact glyph and
-/// face are a visual-pass call; the dim is the same recess the rules
-/// and the unpicked titles speak.
-fn separator(width: usize) -> Line<'static> {
+/// Every section uses the width of the widest row in the whole tree.
+fn separator(label: &str, width: usize) -> Line<'static> {
     Line::from(Span::styled(
-        "─".repeat(width),
+        format!("── {label} {}", "─".repeat(width - label.width() - 4)),
         Style::new().add_modifier(Modifier::DIM),
     ))
 }
@@ -483,6 +522,7 @@ pub(in crate::tui) fn render_tree_half(
     owners: &[Option<ProcessName>],
     scroll: &mut usize,
     footer: bool,
+    refresh: bool,
     facts: Option<Span<'static>>,
     hint: &mut crate::tui::hint::HintSink,
     filter: Option<&BTreeSet<ProcessName>>,
@@ -523,7 +563,12 @@ pub(in crate::tui) fn render_tree_half(
         None
     };
     if footer {
-        let legs = tree_hints(focused, rows.len() > body.height as usize, hint.modal_up);
+        let legs = tree_hints(
+            focused,
+            rows.len() > body.height as usize,
+            hint.modal_up,
+            refresh,
+        );
         render_bottom_rule(buf, area, legs, *scroll, hint);
     }
     Paragraph::new(top_rule(
@@ -535,21 +580,29 @@ pub(in crate::tui) fn render_tree_half(
     .render(Rect { height: 1, ..area }, buf);
 }
 
-/// The tree half's footer legs — the scroll pair only: `↑/↓ scroll`
+/// The tree half's footer legs: `↑/↓ scroll`
 /// rides the tree OWNING the arrows (the focus) and the tree
 /// OVERFLOWING its glass (a fit tree has nothing to walk — the
 /// keybind-table law: a hint only where the verb can work). A MODAL
 /// up hides the slot whole (the keys the leg names answer the
 /// modal). Pure.
-fn tree_hints(
+pub(super) fn tree_hints(
     focused: bool,
     overflow: bool,
     modal_up: bool,
+    refresh: bool,
 ) -> Option<Vec<(&'static str, &'static str)>> {
-    if modal_up || !focused || !overflow {
+    if modal_up || !focused {
         return None;
     }
-    Some(vec![("↑/↓", "scroll")])
+    let mut legs = Vec::new();
+    if overflow {
+        legs.push(("↑/↓", "scroll"));
+    }
+    if refresh {
+        legs.push(("r", "refresh"));
+    }
+    (!legs.is_empty()).then_some(legs)
 }
 
 /// The tree's BODY, split from the half so the bare window can draw

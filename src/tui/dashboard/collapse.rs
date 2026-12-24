@@ -69,6 +69,7 @@ pub(super) fn render(
     buf: &mut Buffer,
     area: Rect,
     summaries: &[ProcessSummary],
+    tasks: &[crate::wire::TaskSummary],
     stats: &StatsFrame,
     glyphs: &Glyphs,
     driver: &mut DashboardDriver,
@@ -106,6 +107,7 @@ pub(super) fn render(
     // row, and an empty view has no cursor at all. Both address the
     // FILTERED catalog.
     let filter = driver.filter_set();
+    driver.leavers.select(driver.seated_category().cloned());
     let visible = filtered_catalog(summaries, filter.as_ref(), &driver.table_search);
     driver.table_selected = match driver.table_selected {
         Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
@@ -208,6 +210,8 @@ pub(super) fn render(
     // ripple's wash keyed by owner ([`super::ripple`]).
     let (tree, tree_owners): (Vec<_>, Vec<_>) = tree_rows_named(
         summaries,
+        tasks,
+        driver.seated_category(),
         glyphs,
         driver.throb_tick,
         filter.as_ref(),
@@ -237,6 +241,7 @@ pub(super) fn render(
         &tree,
         &tree_owners,
         &mut driver.tree_scroll,
+        false,
         false,
         rule_facts.clone(),
         hint,

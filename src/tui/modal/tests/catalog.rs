@@ -65,7 +65,11 @@ fn the_dashboard_catalog_speaks_its_surfaces_byte_for_byte() {
                 "p       Pin processes under this category",
                 "P       Unpin processes under this category"
             ],
-            vec!["Tree", "↑/↓     Scroll the viewport"],
+            vec![
+                "Tree",
+                "↑/↓     Scroll the viewport",
+                "r       Refresh finished tasks"
+            ],
             vec![
                 "Table",
                 "↑/↓     Select process",
@@ -303,7 +307,7 @@ fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
     let Kind::Hints { scroll, .. } = &dash else {
         panic!("hints");
     };
-    assert_eq!(*scroll, 6, "scroll clamps to the catalog's own tail");
+    assert_eq!(*scroll, 7, "scroll clamps to the catalog's own tail");
     let text_tail: String = (0..buf_tail.area.height)
         .map(|y| {
             (0..buf_tail.area.width)

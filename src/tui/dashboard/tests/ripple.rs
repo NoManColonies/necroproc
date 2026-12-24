@@ -410,6 +410,8 @@ fn the_wash_tints_only_the_backdrop_of_its_row() {
     // washing exactly that extent, born at its left edge.
     let (rows, owners): (Vec<_>, Vec<_>) = tree_rows_named(
         &world,
+        &[],
+        None,
         &crate::cli::glyphs::Glyphs::ASCII,
         0,
         None,
@@ -505,6 +507,8 @@ fn a_trees_row_is_its_text() {
     // from its own left edge.
     let (rows, owners): (Vec<_>, Vec<_>) = tree_rows_named(
         &world,
+        &[],
+        None,
         &crate::cli::glyphs::Glyphs::ASCII,
         0,
         None,
@@ -715,6 +719,8 @@ fn every_line_of_a_shared_owner_ripples() {
     // its shallow lines' own extents.
     let (rows, owners): (Vec<_>, Vec<_>) = tree_rows_named(
         &world,
+        &[],
+        None,
         &crate::cli::glyphs::Glyphs::ASCII,
         0,
         None,

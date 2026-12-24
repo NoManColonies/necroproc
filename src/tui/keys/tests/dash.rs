@@ -43,6 +43,16 @@ fn the_dashboard_tab_toggles_focus_and_the_arrows_follow_the_half() {
     );
     assert!(state.modal.is_none(), "the dropdown is monitor-scoped");
     assert_eq!(dashboard_driver.focus, Half::Tree);
+    assert!(matches!(
+        handle_key(
+            key(KeyCode::Char('r')),
+            &mut state,
+            &mut monitor,
+            &mut monitor_driver,
+            &mut dashboard_driver
+        ),
+        Flow::Control(_)
+    ));
 
     // Down now scrolls the tree — and the selection holds its row.
     handle_key(
@@ -489,8 +499,7 @@ fn the_row_quick_verbs_seat_the_confirm_glass() {
         "the question: {title:?}"
     );
 
-    // THE GATES CLOSED: no cursor, nothing; the tree half focused,
-    // nothing — its keys stay its scroll.
+    // No cursor, no process action. Tree refresh needs no confirmation.
     state.modal = None;
     dashboard_driver.table_selected = None;
     for code in [KeyCode::Char('p'), KeyCode::Char('r')] {

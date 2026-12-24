@@ -615,7 +615,8 @@ pub(crate) fn state_text(state: State) -> String {
         State::RetryingDeps => String::from("retrying-deps"),
         State::Restarting => String::from("restarting"),
         State::SwappingPreset(_) => String::from("swapping-preset"),
-        State::Done | State::Banished => String::from("stopped"),
+        State::Done => String::from("done"),
+        State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
     }
 }

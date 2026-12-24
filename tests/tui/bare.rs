@@ -73,10 +73,9 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
     );
 
     // THE WHEEL SCROLLS: one notch is three rows, and the window's
-    // whole slack is three (26 rows, 23 visible) — the full scroll
-    // lands in one gesture: the first rows away, the last row up.
+    // slack is four (26 roots plus the heading, 23 visible).
     let mut writer = master.take_writer().expect("take the pty writer");
-    wheel(&mut writer, 1, false);
+    wheel(&mut writer, 2, false);
     wait_until(&captured, &["t26"]);
     let scrolled = screen_text(&captured);
     assert!(
@@ -85,7 +84,7 @@ fn the_tree_opens_bare_and_the_wheel_scrolls_it() {
     );
 
     // And the wheel back up returns the top.
-    wheel(&mut writer, 1, true);
+    wheel(&mut writer, 2, true);
     wait_until(&captured, &["t01"]);
 
     // `q` restores the shell: the window exits, the reader thread

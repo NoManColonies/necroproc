@@ -93,7 +93,13 @@ pub(super) fn for_page(tab: Tab) -> Vec<Section> {
                     ("P", "Unpin processes under this category"),
                 ],
             ),
-            ("Tree", &[("↑/↓", "Scroll the viewport")]),
+            (
+                "Tree",
+                &[
+                    ("↑/↓", "Scroll the viewport"),
+                    ("r", "Refresh finished tasks"),
+                ],
+            ),
             (
                 "Table",
                 &[

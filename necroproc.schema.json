@@ -2893,7 +2893,7 @@
           }
         },
         "categories": {
-          "description": "Labels declared in this file. Category commands select processes only.",
+          "description": "Labels for the tree view's category filter. Category commands select processes only.",
           "type": "array",
           "default": [],
           "items": {

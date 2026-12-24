@@ -121,7 +121,9 @@ fn the_tree_nests_the_closure_and_the_facts_dim() {
 
     let lines = rows(&summaries, &[ProcessName::new("api")], &Glyphs::ASCII, 0);
 
-    assert_eq!(lines.len(), 2, "root and dep: {lines:?}");
+    assert_eq!(lines.len(), 3, "heading, root and dep: {lines:?}");
+    assert!(name(&lines[0]).starts_with("── processes ──"));
+    let lines = &lines[1..];
     assert_eq!(name(&lines[0]), "● api · [production] · alive · pid 52");
     assert_eq!(
         name(&lines[1]),
@@ -149,7 +151,7 @@ fn the_tree_nests_the_closure_and_the_facts_dim() {
 fn an_idle_row_spends_no_cells_on_absent_facts() {
     let api = summary("api", State::Idle);
     let lines = rows(&[api], &[ProcessName::new("api")], &Glyphs::ASCII, 0);
-    assert_eq!(name(&lines[0]), "◌ api · idle");
+    assert_eq!(name(&lines[1]), "◌ api · idle");
 }
 
 /// An in-flight row throbs on the beat: the resting hollow at even
@@ -165,11 +167,11 @@ fn an_in_flight_row_throbs_on_the_beat() {
         0,
     );
     let at_beat = rows(&[api], &[ProcessName::new("api")], &Glyphs::ASCII, 1);
-    assert_eq!(name(&at_rest[0]), "○ api · rising");
-    assert_eq!(name(&at_beat[0]), "◉ api · rising", "one pulse, one flip");
+    assert_eq!(name(&at_rest[1]), "○ api · rising");
+    assert_eq!(name(&at_beat[1]), "◉ api · rising", "one pulse, one flip");
     // The frame changes; the color does not — the state's own
     // style (rising speaks the transit family) rides both frames.
-    assert_eq!(at_rest[0].spans[0].style, at_beat[0].spans[0].style);
+    assert_eq!(at_rest[1].spans[1].style, at_beat[1].spans[1].style);
 }
 
 /// The swap's vanish law, pinned at the pure layer: the same
@@ -189,13 +191,13 @@ fn changed_edges_rebuild_the_rows() {
     let before = rows(&[api, postgres], &roots, &Glyphs::ASCII, 0);
     let after = rows(&[swapped, redis], &roots, &Glyphs::ASCII, 1);
 
-    assert!(name(&before[1]).contains("postgres"));
+    assert!(name(&before[2]).contains("postgres"));
     assert!(
-        name(&after[1]).contains("redis"),
+        name(&after[2]).contains("redis"),
         "the old dep's row vanished: {:?}",
-        name(&after[1])
+        name(&after[2])
     );
-    assert!(!name(&after[1]).contains("postgres"));
+    assert!(!name(&after[2]).contains("postgres"));
 }
 
 /// THE CORPSE'S DIALOG (the wider membership): a restart-of-corpse
@@ -217,7 +219,12 @@ fn a_corpses_restart_shows_the_corpse_and_nests_its_deps() {
         &Glyphs::ASCII,
         0,
     );
-    assert_eq!(lines.len(), 2, "the corpse and its held dep: {lines:?}");
+    assert_eq!(
+        lines.len(),
+        3,
+        "heading, corpse and its held dep: {lines:?}"
+    );
+    let lines = &lines[1..];
     let text = name(&lines[0]);
     assert!(
         text.contains("api") && text.contains("crashed"),
@@ -229,14 +236,15 @@ fn a_corpses_restart_shows_the_corpse_and_nests_its_deps() {
         name(&lines[1])
     );
 
-    // The snapshot lost the root: no rows, no panic.
+    // The snapshot lost the root: only the heading remains.
     let ghost = rows(
         &[postgres()],
         &[ProcessName::new("ghost")],
         &Glyphs::ASCII,
         0,
     );
-    assert!(ghost.is_empty(), "a lost root renders nothing: {ghost:?}");
+    assert_eq!(ghost.len(), 1);
+    assert_eq!(name(&ghost[0]), "── processes ──");
 }
 
 #[test]
@@ -295,7 +303,7 @@ fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
             .expect("the dialog renders");
         crate::tui::assert_bold_circles(frame.buffer);
         (0..frame.buffer.area.width)
-            .map(|x| frame.buffer[(x, 5)].symbol())
+            .map(|x| frame.buffer[(x, 6)].symbol())
             .collect::<String>()
     };
 
@@ -344,7 +352,7 @@ fn the_title_names_the_operation_and_the_verdict_wears_the_terminal() {
             })
             .expect("the dialog renders");
         (0..frame.buffer.area.width)
-            .map(|x| frame.buffer[(x, 4)].symbol())
+            .map(|x| frame.buffer[(x, 3)].symbol())
             .collect::<String>()
     };
 
@@ -690,11 +698,11 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
         "top row visible at scroll 0"
     );
     assert!(
-        body_0.iter().any(|r| r.contains("svc-17")),
+        body_0.iter().any(|r| r.contains("svc-16")),
         "18th row visible at scroll 0"
     );
     assert!(
-        body_0.iter().all(|r| !r.contains("svc-18")),
+        body_0.iter().all(|r| !r.contains("svc-17")),
         "19th row lies below the capped viewport"
     );
     assert!(
@@ -714,7 +722,7 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
         "overflowing progress corner records Up/Down/Esc targets"
     );
 
-    // Over-scroll clamps to the tail (25 - 18 = 7), revealing svc-24
+    // Over-scroll clamps to the tail (26 - 18 = 8), revealing svc-24
     // and hiding svc-00..svc-06 in the body.
     dialog.scroll = 999;
     terminal
@@ -722,7 +730,7 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
             let _ = render_dialog(&mut dialog, frame, &summaries, &Glyphs::ASCII);
         })
         .expect("render clamped");
-    assert_eq!(dialog.scroll, 7, "scroll clamps to rows - view");
+    assert_eq!(dialog.scroll, 8, "scroll clamps to rows - view");
     let rows_tail = screen(&terminal);
     let body_tail = &rows_tail[(glass.y as usize + 1)..(glass.y + glass.height - 1) as usize];
     assert!(
@@ -753,7 +761,7 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
     );
 
     // Fitting walk (18 rows = 20 cells): no overflow, esc close alone.
-    let fit_names: Vec<&str> = root_refs[..18].to_vec();
+    let fit_names: Vec<&str> = root_refs[..17].to_vec();
     let (fit_seed, _sender) = seed("pin", &fit_names);
     let mut fit_dialog = Dialog::new(fit_seed, &Glyphs::ASCII);
     let mut fit_hits = Vec::new();

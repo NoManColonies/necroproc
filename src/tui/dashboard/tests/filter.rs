@@ -109,14 +109,14 @@ fn the_filter_re_roots_the_tree_over_the_selected_pins() {
     let text = rows(&world, &seated(&["a"]));
     assert_eq!(
         text,
-        vec![String::from("● a * · alive"), String::from("  ● b · alive")],
+        vec!["── processes ──", "● a * · alive", "  ● b · alive"],
         "the kept pin roots, the inner dep renders whole"
     );
 
     // 1.2 — cat 4 seated (b's own): the pins are gone, and `b` —
     // unpinned, held by nobody whose testimony counts — roots alone.
     let text = rows(&world, &seated(&["b"]));
-    assert_eq!(text, vec![String::from("● b · alive")]);
+    assert_eq!(text, vec!["── processes ──", "● b · alive"]);
 
     // 1.3 — cats 2 and 3 seated: `c` keeps its root and `b` nests
     // (held once — `a`'s dropped hold no longer shares it); `a`
@@ -124,7 +124,7 @@ fn the_filter_re_roots_the_tree_over_the_selected_pins() {
     let text = rows(&world, &seated(&["b", "c"]));
     assert_eq!(
         text,
-        vec![String::from("● c * · alive"), String::from("  ● b · alive")]
+        vec!["── processes ──", "● c * · alive", "  ● b · alive"]
     );
 }
 
@@ -141,6 +141,7 @@ fn a_filter_that_keeps_every_pin_renders_the_unfiltered_tree() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● b · alive"),
             String::from("● c * · alive"),
@@ -177,11 +178,12 @@ fn a_filter_that_keeps_every_pin_renders_the_unfiltered_tree() {
     assert_eq!(
         unfiltered,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● b ↩ · alive"),
             String::from("● c * · alive"),
             String::from("  ● b ↩ · alive"),
-            String::from("───────────────"),
+            String::from("── shared ─────"),
             String::from("● b · alive"),
             String::from("  ● d · alive"),
         ],
@@ -203,6 +205,7 @@ fn an_unselected_pin_nests_whole_and_an_unselected_orphan_vanishes() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● b · alive"),
             String::from("    ● d · alive"),
@@ -223,6 +226,7 @@ fn an_unselected_pin_nests_whole_and_an_unselected_orphan_vanishes() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● a * · alive"),
             String::from("  ● b * · alive"),
             String::from("    ● d · alive"),
@@ -312,12 +316,12 @@ fn the_filter_never_renders_more_than_the_no_filter_tree() {
     )
     .len();
     assert_eq!(
-        unfiltered, 6,
+        unfiltered, 7,
         "the shallow pair, the root pair — the ban keeps the \
          unfiltered tree separator-free"
     );
     assert_eq!(
-        filtered, 7,
+        filtered, 8,
         "the shallow pair, the separator, the block with its closure"
     );
     assert_eq!(
@@ -395,12 +399,13 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● d * · alive"),
             String::from("  ● a ↩ · alive"),
             String::from("● e * · alive"),
             String::from("  ● a ↩ · alive"),
             String::from("  ● b · alive"),
-            String::from("───────────────"),
+            String::from("── shared ─────"),
             String::from("● a · alive"),
             String::from("  ● b ↩ · alive"),
             String::from("  ● c · alive"),
@@ -423,6 +428,7 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
     assert_eq!(
         text,
         vec![
+            String::from("── processes ──"),
             String::from("● d * · alive"),
             String::from("  ● a ↩ · alive"),
             String::from("● e * · alive"),
@@ -430,7 +436,7 @@ fn a_re_reached_dep_still_renders_its_row_in_the_promoted_block() {
             String::from("  ● b · alive"),
             String::from("● f * · alive"),
             String::from("  ● g · alive"),
-            String::from("───────────────"),
+            String::from("── shared ─────"),
             String::from("● a · alive"),
             String::from("  ● b ↩ · alive"),
             String::from("  ● c · alive"),

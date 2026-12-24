@@ -42,7 +42,7 @@ pub struct Task {
     pub before_init: Vec<crate::entity::HookScript>,
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
-    /// Labels declared in this file. Category commands select processes only.
+    /// Labels for the tree view's category filter. Category commands select processes only.
     #[serde(default)]
     pub categories: Vec<String>,
 }

@@ -234,6 +234,8 @@ pub(super) fn paint(
     driver.ripples.sight(&monitor.summaries, now);
     let (tree, owners): (Vec<_>, Vec<_>) = dashboard::bare_tree_rows_named(
         &monitor.summaries,
+        &monitor.task_summaries,
+        None,
         monitor.glyphs,
         driver.throb_tick,
         None,

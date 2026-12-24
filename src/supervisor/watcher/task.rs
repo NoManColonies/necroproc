@@ -66,7 +66,7 @@ pub(in crate::supervisor) async fn drive(
     body: ProcessInstruction,
     input: mpsc::Receiver<bytes::Bytes>,
     start: Start,
-) -> u8 {
+) -> (State, u8) {
     let meta = run.meta.clone();
     let mut geometry = meta.geometry.subscribe();
     let mut stop = run.stop.subscribe();
@@ -78,22 +78,16 @@ pub(in crate::supervisor) async fn drive(
         } else {
             (State::DepsFailed, DeathReason::DepsFailed)
         };
-        meta.state.send_replace(state);
         let _ = tokio::task::spawn_blocking(move || {
             spawn::write_death_banner(&meta, 1, reason);
             drop(meta.screen.dump(false));
         })
         .await;
-        return 1;
+        return (state, 1);
     }
+    let starting = run.clone();
     let raised = tokio::task::spawn_blocking(move || {
-        if !meta.state.send_if_modified(|state| {
-            if *state != State::Summoning {
-                return false;
-            }
-            *state = State::Rising;
-            true
-        }) {
+        if !starting.transition(|s| *s == State::Summoning, State::Rising) {
             return Err(CrashReason::SpawnFailed);
         }
         spawn::raise_task(&meta, &body, input).map_err(|e| match e {
@@ -112,13 +106,7 @@ pub(in crate::supervisor) async fn drive(
         Ok(raised) => {
             let mut child = ChildGuard::new(raised.child);
             let mut pump = Some(raised.pump);
-            meta.state.send_if_modified(|state| {
-                if *state != State::Rising {
-                    return false;
-                }
-                *state = State::Alive;
-                true
-            });
+            run.alive(raised.pid);
             drop(meta.release_deferred_holds());
             let mut poll = tokio::time::interval(std::time::Duration::from_millis(20));
             let outcome = loop {
@@ -175,6 +163,5 @@ pub(in crate::supervisor) async fn drive(
         drop(target.screen.dump(false));
     })
     .await;
-    meta.state.send_replace(state);
-    code
+    (state, code)
 }

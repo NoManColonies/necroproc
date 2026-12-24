@@ -25,6 +25,17 @@ use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 
+pub(super) async fn list(State(g): State<Shared>) -> Json<crate::wire::TasksSnapshot> {
+    Json(g.tasks.snapshot())
+}
+
+pub(super) async fn refresh(State(g): State<Shared>) -> Result<StatusCode, Failure> {
+    if !g.tasks.refresh(&g.events) {
+        return Err(conflict("no finished tasks to refresh".into()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub(super) fn lookup(g: &Shared, name: &ProcessName) -> Result<Option<Arc<Run>>, Failure> {
     g.tasks.get(name).ok_or_else(|| {
         if g.metadata(name).is_some() {

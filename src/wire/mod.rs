@@ -53,6 +53,26 @@ pub struct ProcessesSnapshot {
     pub processes: Vec<ProcessSummary>,
 }
 
+/// `GET /tasks`, sorted by name, excluding dismissed outcomes.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TasksSnapshot {
+    pub tasks: Vec<TaskSummary>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct TaskSummary {
+    pub name: ProcessName,
+    pub state: State,
+    pub pid: Option<u32>,
+    pub categories: Vec<CategoryName>,
+}
+
+impl TaskSummary {
+    pub fn refreshable(state: &State) -> bool {
+        matches!(state, State::Done | State::Crashed(_) | State::DepsFailed)
+    }
+}
+
 /// One configured process, as the read surface reports it. Fields that
 /// belong to a live attempt (`pid`, `uptime_ms`) are `None` unless
 /// `Alive`; `pinned` is real (the forest root set).
@@ -667,6 +687,8 @@ impl<'de> Deserialize<'de> for ScreenGeometry {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LifecycleEvent {
+    /// A task changed state, or its outcome was dismissed (`idle`).
+    TaskState { name: ProcessName, state: State },
     /// A process left its previous state. Every transition lands here —
     /// including `Summoning`, `Crashed(reason)`, `Banished`.
     State { name: ProcessName, state: State },

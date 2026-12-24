@@ -110,6 +110,32 @@ impl Client {
         Ok(response)
     }
 
+    pub(crate) async fn refresh_tasks(&self) -> Result<(), ClientError> {
+        let route = "/tasks/refresh";
+        let response = self
+            .send(
+                route,
+                self.http.post(format!("{BASE}{route}")),
+                CALL_TIMEOUT,
+            )
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            if status == reqwest::StatusCode::NOT_FOUND && body.is_empty() {
+                return Err(api_error(
+                    route,
+                    status,
+                    b"the running daemon does not support task refresh",
+                ));
+            }
+            return Err(api_error(route, status, &body));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn task_input(
         &self,
         route: &str,

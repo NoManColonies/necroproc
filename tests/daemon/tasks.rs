@@ -247,7 +247,7 @@ fn tasks_apply_edits_on_the_next_run_and_stop_on_removal_and_shutdown() {
     let tool = env!("CARGO_BIN_EXE_poltergeist");
     let yaml = |name: &str, value: &str| {
         format!(
-            "server: {{socket: {}}}\ntasks:\n  - name: {name}\n    cmd: {tool}\n    env_files: [task.env]\n    env: {{FLAG: {value}}}\n    args: [--print-env]\n",
+            "server: {{socket: {}}}\ncategories: [{value}]\ntasks:\n  - name: {name}\n    categories: [{value}]\n    cmd: {tool}\n    env_files: [task.env]\n    env: {{FLAG: {value}}}\n    args: [--print-env]\n",
             socket.display()
         )
     };
@@ -277,6 +277,16 @@ fn tasks_apply_edits_on_the_next_run_and_stop_on_removal_and_shutdown() {
     wait_pipe(&old, "COLOR=red", 3);
     std::fs::write(&env, "COLOR=blue\n").unwrap();
     apply("job", "second");
+    let listing = || serde_json::from_str::<serde_json::Value>(&get(&socket, "/tasks").1).unwrap();
+    let active = listing();
+    assert_eq!(active["tasks"][0]["categories"][0], "second");
+    assert_eq!(active["tasks"][0]["state"], "alive");
+    let categories: serde_json::Value =
+        serde_json::from_str(&get(&socket, "/categories").1).unwrap();
+    assert_eq!(
+        categories["categories"][0]["members"],
+        serde_json::json!([])
+    );
     assert!(first.try_wait().unwrap().is_none());
     assert!(!old.contains("FLAG=second") && !old.contains("COLOR=blue"));
     post_json(&socket, "/tasks/job/abort", "");
@@ -285,6 +295,10 @@ fn tasks_apply_edits_on_the_next_run_and_stop_on_removal_and_shutdown() {
     wait_pipe(&new, "FLAG=second", 3);
     wait_pipe(&new, "COLOR=blue", 3);
     apply("replacement", "third");
+    let fresh = listing();
+    assert_eq!(fresh["tasks"].as_array().unwrap().len(), 1);
+    assert_eq!(fresh["tasks"][0]["name"], "replacement");
+    assert_eq!(fresh["tasks"][0]["state"], "idle");
     assert!(!wait_exit(&mut second, 8).success());
     wait_pipe(&new, "stopped #1 (abort)", 3);
     assert!(get(&socket, "/tasks/job/trail").0.contains("404"));

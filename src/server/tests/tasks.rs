@@ -1,6 +1,114 @@
 use super::*;
 
 #[tokio::test]
+async fn tasks_refresh_dismisses_only_finished_rows_and_keeps_the_trail() {
+    use crate::wire::LifecycleEvent;
+    use crate::wire::TasksSnapshot;
+    let yaml = format!(
+        "{CONFIG}
+categories: [ops]
+tasks:
+  - {{name: ok, categories: [ops], cmd: /bin/echo, args: [retained]}}
+  - {{name: failed, cmd: /bin/false}}
+  - {{name: live, cmd: /bin/sleep, args: ['30']}}"
+    );
+    let f = Fixture::configured(&yaml, |_, _| false).await;
+    let list = || async {
+        serde_json::from_str::<TasksSnapshot>(&get(&f.socket, "/tasks").await.1)
+            .unwrap()
+            .tasks
+    };
+    let initial = list().await;
+    assert_eq!(
+        initial
+            .iter()
+            .map(|t| t.name.to_string())
+            .collect::<Vec<_>>(),
+        ["failed", "live", "ok"]
+    );
+    assert!(
+        initial
+            .iter()
+            .all(|t| t.state == State::Idle && t.pid.is_none())
+    );
+    assert_eq!(initial[2].categories[0].to_string(), "ops");
+    f.request("/tasks/refresh", "", "409").await;
+    let mut events = f.api.grimoire.events.subscribe();
+    get(&f.socket, "/tasks/ok/exec").await;
+    for expected in [State::Summoning, State::Rising, State::Alive, State::Done] {
+        assert_eq!(
+            events.try_recv().unwrap(),
+            LifecycleEvent::TaskState {
+                name: ProcessName::new("ok"),
+                state: expected
+            }
+        );
+    }
+    get(&f.socket, "/tasks/failed/exec").await;
+    let client = reqwest::Client::builder()
+        .unix_socket(f.socket.clone())
+        .build()
+        .unwrap();
+    let _live = client
+        .get("http://necroproc/tasks/live/exec")
+        .send()
+        .await
+        .unwrap();
+    let run = f
+        .api
+        .grimoire
+        .tasks
+        .get(&ProcessName::new("live"))
+        .unwrap()
+        .unwrap();
+    drop(
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            run.meta.state.subscribe().wait_for(|s| *s == State::Alive),
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+    );
+    let mut events = f.api.grimoire.events.subscribe();
+    f.request("/tasks/refresh", "", "204").await;
+    let mut names = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        let LifecycleEvent::TaskState {
+            name,
+            state: State::Idle,
+        } = event
+        else {
+            panic!("{event:?}")
+        };
+        names.push(name.to_string());
+    }
+    names.sort();
+    assert_eq!(names, ["failed", "ok"]);
+    let rows = list().await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].state, State::Alive);
+    assert!(rows[0].pid.is_some());
+    f.request("/tasks/refresh", "", "409").await;
+    assert!(
+        get(&f.socket, "/tasks/ok/trail")
+            .await
+            .1
+            .contains("retained")
+    );
+    assert!(
+        f.request("/tasks/ok/abort", "", "200")
+            .await
+            .contains("done")
+    );
+    f.request("/tasks/live/abort", "", "200").await;
+    get(&f.socket, "/tasks/ok/exec").await;
+    let rows = list().await;
+    assert_eq!(rows[0].state, State::Banished);
+    assert_eq!(rows[1].state, State::Done);
+}
+
+#[tokio::test]
 async fn tasks_abort_while_gating_and_ignore_a_later_dependency_crash() {
     let yaml = format!(
         "{CONFIG}
@@ -135,6 +243,14 @@ tasks:
         let run = g.tasks.get(&ProcessName::new(task)).unwrap().unwrap();
         assert_eq!(*run.meta.state.borrow(), expected, "{text}");
         assert!(run.meta.deps.lock().is_empty());
+        f.request("/tasks/refresh", "", "204").await;
+        assert!(
+            !g.tasks
+                .snapshot()
+                .tasks
+                .iter()
+                .any(|t| t.name == ProcessName::new(task))
+        );
         if task == "refused" {
             assert!(
                 text.contains("deps-failed") && !text.contains("unexpected"),

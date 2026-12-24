@@ -124,6 +124,7 @@ pub(crate) struct Leavers {
     seen: Vec<NamedRow>,
     /// The filter the last sight saw — the switch's basis.
     filter: Option<Option<BTreeSet<ProcessName>>>,
+    category: Option<crate::entity::CategoryName>,
 }
 
 impl Leavers {
@@ -135,6 +136,15 @@ impl Leavers {
             flying: Vec::new(),
             seen: Vec::new(),
             filter: None,
+            category: None,
+        }
+    }
+
+    /// Two categories can have identical process members but different tasks.
+    pub(super) fn select(&mut self, category: Option<crate::entity::CategoryName>) {
+        if self.category != category {
+            *self = Self::new();
+            self.category = category;
         }
     }
 

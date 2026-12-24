@@ -386,6 +386,13 @@ pub(super) struct DashboardDriver {
 }
 
 impl DashboardDriver {
+    /// Task-only startup also needs a pulse. Keep any earlier deadline.
+    pub(super) fn arm_tasks(&mut self, tasks: &[crate::wire::TaskSummary]) {
+        if self.throb_at.is_none() && tasks.iter().any(|t| t.state.is_in_flight()) {
+            self.throb_at = Some(tokio::time::Instant::now() + super::progress::THROB_STEP);
+        }
+    }
+
     /// The dashboard's driver at the raise: the stream in, the beat
     /// armed from the boot truth, the throb armed by the same truth,
     /// the view at its defaults.

@@ -687,7 +687,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   the pinned, the walk nesting a single-referent child whole and
   stopping shallow at a pinned or held-by-many child, the shared
   owners with a member closure of their own promoting to the top
-  level behind a dim `─` separator, the walked set the cycle
+  level under the dim `shared` heading, the walked set the cycle
   defense). A reference wears a dim `↩` after the name, before the
   pin if present (`db ↩ * · alive`). The root or promoted block head
   stays clean even when a reference appears above it. A shared leaf
@@ -934,7 +934,24 @@ Composition checks names against both catalogs. Normalization uses
 the process shorthand rules with the declaring file as the path base.
 `supervisor/grimoire/tasks.rs` keeps the latest run per task outside
 the process catalog. This excludes tasks from pins, stats, process
-events, the TUI and snapshots. Tasks have no file watcher.
+events and process snapshots. Tasks have no file watcher.
+
+The TUI reads `GET /tasks` after subscribing to lifecycle events and
+again on sync. A run publishes `task_state` at the state change so short
+runs preserve each transition. The registry publishes the outcome after
+cleanup and dependency release, under the same lock used by refresh.
+`POST /tasks/refresh` dismisses finished outcomes across all windows.
+Each dismissal emits `idle` and keeps the run for inspection. A fresh
+claim clears the dismissal.
+
+The dashboard, bare tree and shutdown page share the `processes`,
+`tasks`, `shared` layout. Only `processes` is unconditional. The task
+list filters by category name independently of process membership.
+Process plans pass an empty task slice. Headings have no owner and
+disappear immediately. Task rows backspace on departure and animate
+in flight. Only process changes trigger ripples. With tree focus the
+wide dashboard advertises `r refresh` on its bottom rule when finished
+results exist. The bare tree offers the same action in its footer.
 
 `server/tasks.rs` checks approval against the current configuration
 and claims a slot under the same apply lock as process selection.
@@ -1515,7 +1532,7 @@ content only — attempt counters and `last_death` stay fresh.
 
 Axum on a Unix domain socket (default `~/.necroproc/daemon.sock`;
 `NECROPROC_SOCKET` or config). REST verbs for pin/unpin/restart/status/dump/
-geometry/shutdown and task execution, input, abort and inspection; three SSE streams: the lifecycle hub (`/sse/events`),
+geometry/shutdown and task listing, refresh, execution, input, abort and inspection; three SSE streams: the lifecycle hub (`/sse/events`),
 per-process output (`/sse/output/{name}`), and the resize seat claim
 (`/sse/resize-seat`) — plus the output tape (`/stream/{name}/output`),
 the per-process output as raw octet bytes, one quiet-window lag law

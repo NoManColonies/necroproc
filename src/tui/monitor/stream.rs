@@ -71,6 +71,7 @@ pub(crate) type CategoriesCall =
 /// dialog ([`super::progress::ProgressSeed`]); the monitor only
 /// produces it.
 pub(crate) enum Settled {
+    TasksRefreshed,
     Unpinned(UnpinResponse),
     /// The streamed walk DETACHED mid-flight: the dialog rises on the
     /// seed (the daemon named the operation's targets), and the pump

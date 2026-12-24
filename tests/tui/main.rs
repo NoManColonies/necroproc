@@ -43,5 +43,6 @@ mod settings;
 mod shutdown;
 mod splash;
 mod tabs;
+mod tasks;
 mod theme;
 mod version;

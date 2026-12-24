@@ -200,7 +200,8 @@ plus the split key:
   and `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
   `pre_spawn`, `postmortem`, `on_restart` and `on_healthy`, are rejected.
   Names are unique across tasks and processes. Categories must be declared
-  in the same file; category commands select processes only. Paths and
+  in the same file. The tree filters tasks by these labels; category
+  commands select processes only. Paths and
   environment expansion follow process shorthand. Env files are read
   afresh on each run; edits leave a running task alone.
 
@@ -894,7 +895,22 @@ moment the list empties. It is passive chrome: no keybind, no
 interaction, a glance's signal that the daemon is working. The
 crashed report lives HERE — the strips below stay bare.
 
-**The dashboard** splits the screen. The top half is the living tree —
+**The dashboard** splits the screen. The tree starts with a dim
+`── processes ──` heading. A flat, name-sorted `── tasks ──` section
+follows the process roots when tasks are visible. Promoted process
+branches come last under `── shared ──`. All headings extend to the
+same width. The operation dialogs use the process and shared headings.
+
+A task appears on its first run. The row shows the state and live PID.
+Success leaves `○ NAME · done`; failures keep their reason. An aborted
+task leaves the tree when it stops. The sidebar filters tasks by their
+own categories. With tree focus, `r refresh` clears finished rows in
+every window, including rows hidden by the filter. The wide tree's
+bottom rule offers a clickable `r refresh` while results are available.
+`necroproc inspect NAME` still reads the trail. The next execution
+replaces it and brings the row back.
+
+The process portion of the living tree shows
 every configured process except `Idle` and `Banished`, the corpses
 (`Crashed`, `DepsFailed`) included: they are revivable, their deps are
 held. The tree speaks ownership. Every pinned process roots beside
@@ -1210,8 +1226,8 @@ is monitor-scoped.
 **The tree, bare** — `necroproc tree` opens the dashboard's tree view
 alone: no strip, no horde line, no table, no rules — the centered
 block over the whole glass minus one row, with its own footer below
-it in the rules' own grammar (`─══ q quit · ↑/↓ scroll · L logs
-════════─` — `R revive` joining over corpses: the keybind-table law
+it in the rules' own grammar (`─══ q quit · ↑/↓ scroll ══─`
+with `R revive` for failed processes and `r refresh` for finished tasks
 — the chrome dim, the legs the
 hint template's, every leg a click target, hover-bold riding, the
 budget yielding legs while the chrome holds the row); a row that
@@ -1220,14 +1236,15 @@ leaves backspaces away exactly as the dashboard's tree speaks it
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
 running full TUI like every CLI verb. The keys are the widget's own
-table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `R` the revive
+table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `r` clears finished
+task rows, `R` the revive
 and `a`/`d` the config verbs (dispatching on the
 press, no confirm glass — the batch rite walks
 quietly — the
 tree IS the progress view); everything else is swallowed — no pages,
 no `s`, no monitor keys. The verb menu has no way in (no table, no
-selection), refused verbs speak the ring only (the bare footer
-carries hints, not notes), a pending config change names itself in
+selection). A refused refresh appears in the footer until the next key.
+Other refusals go to the ring. A pending config change names itself in
 the diary, and the modals float intact — the outside-click dismiss,
 the chooser clicks, and the corner hints all ride.
 
@@ -1275,7 +1292,7 @@ else is swallowed.
 | `Tab` / `→` forward, `←` / `Shift+Tab` reverse — on the dashboard | cycle the focus: Tree → Table → Categories where the category sidebar renders (≥120 cells; below it the two-stop toggle, whose reverse is itself); the tree keeps its scroll, the table its walk, and under the sidebar the arrows move the seat (the filter following; the sidebar owns no Enter) |
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
-| `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
+| `r` | Focused dashboard tree or bare tree: refresh finished tasks across all windows. Monitor, focused dashboard table or bare tabular: confirm an in-place restart on the chosen process. Restart bounces a live or degraded process, revives a crashed process, or retries failed dependencies. Idle and banished rows hide the restart hint. |
 | `g` | category dialog — the monitor's category selector (monitor-scoped: the dashboard's category face is the tree-side filter, the bare windows unmapped). The glass fetches `GET /categories` fresh at every open — rows `name · N`, the corner `p pin · P unpin · esc close` (arrows wrap, a click seats, Enter inert); `p` closes the glass and pins the seated category, the loud walk naming the RESOLVED member set; `P` releases it settle-whole — no dialog, the ring lines speaking. An empty registry speaks the footer note instead of a dead glass |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; dispatches on the keypress; macOS asks for owner approval on every sealed apply; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |

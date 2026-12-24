@@ -640,10 +640,10 @@ fn the_operations_summary_caps_at_twenty_and_scrolls_when_overflowing() {
         "overflowing summary records Up/Down/Esc targets"
     );
 
-    // Over-scroll clamps to 29 - 18 = 11, showing the last section.
+    // Over-scroll clamps to 39 - 18 = 21, showing the last section.
     summary.scroll = 999;
     let (screen_tail, _) = paint_at(&mut summary, &world, 0, 80, 40);
-    assert_eq!(summary.scroll, 11, "scroll clamps to rows - view");
+    assert_eq!(summary.scroll, 21, "scroll clamps to rows - view");
     assert!(
         screen_tail.iter().any(|r| r.contains(" restart · op-09 ")),
         "last section visible at tail"
@@ -662,12 +662,12 @@ fn the_operations_summary_caps_at_twenty_and_scrolls_when_overflowing() {
         "clamps to area.height when shorter than 20"
     );
 
-    // Non-overflowing summary (1 section = 2 rows → height 4): esc close alone.
+    // One section: title, processes heading and root, plus borders.
     let mut small = Summary::seed(&entries[..1], &Glyphs::ASCII);
     let (small_screen, small_hits) = paint_at(&mut small, &world, 0, 80, 40);
     assert_eq!(
         small.glass.expect("glass").height,
-        4,
+        5,
         "short summary hugs content"
     );
     assert!(

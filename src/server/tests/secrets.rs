@@ -85,6 +85,7 @@ fn node(presets: Vec<(&str, Vec<&str>)>, implicit_default: bool) -> ResolvedProc
 /// The resolved config over `processes`.
 fn resolved(processes: Vec<(&str, ResolvedProcess)>) -> ResolvedConfig {
     ResolvedConfig {
+        task_categories: Default::default(),
         tasks: Default::default(),
         server: None,
         categories: Vec::new(),

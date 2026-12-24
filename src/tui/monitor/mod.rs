@@ -84,6 +84,7 @@ use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
+use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::Client;
 use crate::rpc::sse::SseStream;
@@ -114,6 +115,7 @@ pub struct Monitor {
     /// Server-sorted summaries — `/processes`'s own order, so the
     /// chosen process is simply the first.
     pub summaries: Vec<ProcessSummary>,
+    pub task_summaries: Vec<crate::wire::TaskSummary>,
     /// The process the pane shows (the first name, `--process`'s aim, or
     /// the dropdown's switch — `switch_to`).
     pub chosen: Option<ProcessName>,
@@ -166,6 +168,36 @@ pub struct Monitor {
 }
 
 impl Monitor {
+    async fn list_tasks(client: &Client) -> Result<Vec<crate::wire::TaskSummary>, ClientError> {
+        match client
+            .get_json::<crate::wire::TasksSnapshot>("/tasks")
+            .await
+        {
+            Ok(snapshot) => Ok(snapshot.tasks),
+            Err(ClientError::Api {
+                status: 404,
+                message,
+                ..
+            }) if message.is_empty() => Ok(Vec::new()),
+            Err(err) => Err(err),
+        }
+    }
+
+    pub async fn sync_tasks(&mut self) {
+        match Self::list_tasks(&self.client).await {
+            Ok(tasks) => self.task_summaries = tasks,
+            Err(err) => tracing::warn!("the task sync failed: {err}"),
+        }
+    }
+
+    pub fn refresh_tasks(&self) -> StreamCall {
+        let client = self.client.clone();
+        Box::pin(async move {
+            client.refresh_tasks().await?;
+            Ok(Settled::TasksRefreshed)
+        })
+    }
+
     /// Raise the monitor: learn the geometry, learn the catalog, choose
     /// the observed process, open a subscription per process, open the
     /// lifecycle stream. Part of the window's ritual — it runs BEFORE
@@ -251,6 +283,7 @@ impl Monitor {
             swap: swap::SwapState::new(),
             search: None,
             summaries,
+            task_summaries: Self::list_tasks(client).await?,
             panes,
             terminals,
             lifecycle,
@@ -288,6 +321,7 @@ impl Monitor {
             swap: swap::SwapState::new(),
             search: None,
             summaries: snapshot.processes,
+            task_summaries: Self::list_tasks(client).await?,
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),
             lifecycle,
@@ -312,6 +346,7 @@ impl Monitor {
     /// subscriptions for surviving processes stay AS IS — the
     /// server-side screens did not change.
     pub async fn refresh_world(&mut self, diff: &crate::wire::ConfigDiff) {
+        self.sync_tasks().await;
         let snapshot: ProcessesSnapshot = match self.client.get_json("/processes").await {
             Ok(snapshot) => snapshot,
             Err(err) => {
@@ -735,6 +770,7 @@ impl Monitor {
     /// lifecycle event and the humanize-boundary beat (the uptime
     /// ticks), so the title never shows yesterday's pid.
     pub async fn sync(&mut self) {
+        self.sync_tasks().await;
         match self
             .client
             .get_json::<ProcessesSnapshot>("/processes")

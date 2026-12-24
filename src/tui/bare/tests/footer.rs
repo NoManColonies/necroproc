@@ -15,7 +15,7 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &tree_legs(1),
+        &tree_legs(1, false),
         Rect {
             x: 0,
             y: 9,
@@ -73,10 +73,11 @@ fn the_bare_footer_speaks_the_wrapped_line() {
     // THE GATE: a quiet world (no corpses) speaks the walk alone —
     // the batch rite's leg retires whole.
     assert_eq!(
-        tree_legs(0),
+        tree_legs(0, false),
         vec![("q", "quit"), ("↑/↓", "scroll")],
         "no corpses, no revive leg"
     );
+    assert_eq!(tree_legs(0, true).last(), Some(&("r", "refresh")));
 }
 
 /// THE BUDGET: the legs yield whole from the tail while the wrapper
@@ -91,7 +92,7 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &tree_legs(0),
+        &tree_legs(0, false),
         Rect {
             x: 0,
             y: 0,
@@ -114,7 +115,7 @@ fn the_budget_yields_legs_and_the_wrapper_holds() {
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(HintSurface::BareFooter, None, false, &mut hits);
     let line = bare_footer(
-        &tree_legs(0),
+        &tree_legs(0, false),
         Rect {
             x: 0,
             y: 0,
@@ -437,8 +438,8 @@ fn the_bare_legs_never_speak_the_vim_keys() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;
     for legs in [
-        tree_legs(0),
-        tree_legs(1),
+        tree_legs(0, false),
+        tree_legs(1, true),
         tabular_legs(2, None, 0),
         tabular_legs(2, Some(&alive), 1),
         tabular_legs(0, Some(&alive), 0),

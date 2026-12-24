@@ -466,6 +466,7 @@ pub(super) async fn window(
             // line is that keypress's only feedback.
             settled = &mut state.control => {
                 match settled {
+                    Ok(Settled::TasksRefreshed) => monitor.sync_tasks().await,
                     Ok(Settled::Unpinned(reply)) => {
                         for name in &reply.unpinned {
                             tracing::info!(target: LOG_TARGET, "{name} unpinned");
