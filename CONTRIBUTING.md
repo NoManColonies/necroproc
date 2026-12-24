@@ -391,7 +391,7 @@ plus the split key:
     or an old daemon leaves the dim note and the update standing — the
     fresh read at the raise is what turns the rotation).
     On macOS an overwrite requires device owner approval before the
-    write. When the user chooses restarts the daemon approves the
+    write, even with a sealed config. When the user chooses restarts the daemon approves the
     batch and overwrite together; `--force` and `--restart` do not
     bypass the native dialog. An incompatible restart endpoint
     refuses the batch before the write.
@@ -595,7 +595,12 @@ newest.
 Acknowledging is deliberate: `a` in the TUI or `POST /config/apply`
 accepts it (the response echoes the digest), `d` or `POST
 /config/discard` throws it away (the file on disk stays exactly as
-you wrote it) — the keypress IS the deliberate step, no second ask.
+you wrote it). The TUI sends the request immediately. On macOS,
+`config seal` authenticates the running composition once for pins,
+preset swaps, restarts and revives. Apply or discard pending edits
+before sealing. While sealed, every apply asks for owner approval and
+seals the applied composition on success. `config unseal` and daemon
+exit clear the seal. Secret export and overwrite still ask.
 In the TUI the pending note OWNS THE KEYBOARD: while
 it is up, `a` and `d` are the only keys that answer — every other
 keybind is swallowed and the note cannot be dismissed any other way
@@ -1218,7 +1223,7 @@ else is swallowed.
 | `r` | in-place restart: bounce when alive or degraded, revive when crashed, run the retry cascade when deps-failed — its confirm glass asks (`restart "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row but only over the gate states — an idle or banished row hides the key) |
 | `g` | category dialog — the monitor's category selector (monitor-scoped: the dashboard's category face is the tree-side filter, the bare windows unmapped). The glass fetches `GET /categories` fresh at every open — rows `name · N`, the corner `p pin · P unpin · esc close` (arrows wrap, a click seats, Enter inert); `p` closes the glass and pins the seated category, the loud walk naming the RESOLVED member set; `P` releases it settle-whole — no dialog, the ring lines speaking. An empty registry speaks the footer note instead of a dead glass |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
-| `a` | config apply — accept the pending config change (global; dispatches on the keypress — no confirm glass: the deliberate press IS the confirm; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
+| `a` | config apply — accept the pending config change (global; dispatches on the keypress; macOS asks for owner approval on every sealed apply; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |
 | `c` | config rescan — the watcher's stroke on demand: the daemon re-reads the config and re-derives the pending state (global; dispatches on the keypress). The rescue for an accidental `d`: the discard never moves the no-op gate's baseline, so re-observing the same bytes re-derives the SAME pending — the note rises and the gate closes again. Nothing pending: the footer speaks `config ok — nothing pending`. A pending or invalid verdict rides the `ConfigChanged` event's own prose. Under the pending note the key is swallowed (the gate names `a`/`d` only); the bare windows never map it — they keep no notes, the stroke would be invisible |
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `3` / `H` / `L` | the pages: `3` lands the log page (the client's own ring — the world's third stop), `H`/`L` cycle all three wrapping both ends |

@@ -155,6 +155,8 @@ pub struct ConfigLedger {
 }
 
 struct LedgerInner {
+    seal: Option<super::seal::Seal>,
+    seal_revision: u64,
     /// What the daemon has been respecting since boot or the last
     /// apply.
     current: Arc<ResolvedConfig>,
@@ -177,11 +179,6 @@ struct LedgerInner {
 }
 
 impl ConfigLedger {
-    /// The boot stroke: what the daemon loaded IS the current config.
-    /// The boot content's fingerprint and file set compose from disk
-    /// (the same pipeline the boot just ran); a raced read degrades to
-    /// the empty digest and file set — the next observe then simply
-    /// lands a pending.
     pub fn boot(
         path: PathBuf,
         current: ResolvedConfig,
@@ -189,13 +186,27 @@ impl ConfigLedger {
         home: PathBuf,
         parser_defaults: (Option<u16>, Option<u16>),
     ) -> Self {
-        let (digest, files) = match crate::config::load(&path) {
-            Ok(loaded) => (
-                digest_composed(&loaded.composition.composed_bytes()),
-                Arc::new(loaded.composition.paths()),
-            ),
-            Err(_) => (digest_composed(&[]), Arc::new(Vec::new())),
-        };
+        let snapshot = crate::config::load(&path)
+            .map(|loaded| Self::snapshot(&loaded))
+            .unwrap_or_else(|_| (digest_composed(&[]), Arc::new(Vec::new())));
+        Self::from_snapshot(path, current, server, home, parser_defaults, snapshot)
+    }
+
+    pub(crate) fn snapshot(loaded: &Loaded) -> (String, Arc<Vec<PathBuf>>) {
+        (
+            digest_composed(&loaded.composition.composed_bytes()),
+            Arc::new(loaded.composition.paths()),
+        )
+    }
+
+    pub(crate) fn from_snapshot(
+        path: PathBuf,
+        current: ResolvedConfig,
+        server: EffectiveServer,
+        home: PathBuf,
+        parser_defaults: (Option<u16>, Option<u16>),
+        (digest, files): (String, Arc<Vec<PathBuf>>),
+    ) -> Self {
         let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
         Self {
             path,
@@ -203,6 +214,8 @@ impl ConfigLedger {
             home,
             parser_defaults,
             inner: Mutex::new(LedgerInner {
+                seal: None,
+                seal_revision: 0,
                 current: Arc::new(current),
                 current_digest: digest.clone(),
                 current_files: files,
@@ -211,6 +224,37 @@ impl ConfigLedger {
                 pending: None,
             }),
         }
+    }
+
+    pub(crate) fn seal_state(&self) -> (u64, bool) {
+        let inner = self.inner.lock();
+        (
+            inner.seal_revision,
+            inner
+                .seal
+                .as_ref()
+                .is_some_and(|s| s.covers(&inner.current_digest, &inner.current_files)),
+        )
+    }
+
+    /// A concurrent unseal cancels even a first seal still in its dialog.
+    pub(crate) fn seal(&self, revision: u64) -> Option<String> {
+        let mut inner = self.inner.lock();
+        if inner.pending.is_some() || inner.seal_revision != revision {
+            return None;
+        }
+        inner.seal = Some(super::seal::Seal::new(
+            &inner.current_digest,
+            &inner.current_files,
+        ));
+        inner.seal_revision += 1;
+        Some(inner.current_digest.clone())
+    }
+
+    pub(crate) fn unseal(&self) {
+        let mut inner = self.inner.lock();
+        inner.seal = None;
+        inner.seal_revision += 1;
     }
 
     /// The CURRENT config — what the daemon has been respecting since
@@ -432,6 +476,10 @@ impl ConfigLedger {
     ) {
         let mut inner = self.inner.lock();
         inner.server = server;
+        if inner.seal.is_some() {
+            inner.seal = Some(super::seal::Seal::new(&digest, &files));
+        }
+        inner.seal_revision += 1;
         inner.current = current.clone();
         inner.current_digest = digest;
         inner.current_files = files;

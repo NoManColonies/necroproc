@@ -231,7 +231,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   the server's handlers is the describe law again: a pure walk over
   the CURRENT config plus the grimoire's states, the route its thin
   JSON face.
-  On macOS the daemon uses a fresh LocalAuthentication context with
+  On macOS with an unsealed configuration the daemon uses a fresh LocalAuthentication context with
   `deviceOwnerAuthentication` once per pin, preset swap, manual restart,
   batch revive or configuration apply that can consume secrets.
   It checks references on the incoming process, `pre_spawn` and any
@@ -246,9 +246,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   targets and their selections, releases supervisor locks, asks the
   owner, then checks the plan again before any hook or process change.
   Refusal, unavailable UI, and stale approval stop the operation.
-  Boot, watchdog recovery, sync-only applies and the daemon's own
+  Boot, watchdog recovery, unsealed sync-only applies and the daemon's own
   `watches` or `env_files` events skip authentication. File restarts
   still run `on_restart`.
+
+  `config seal` uses the same owner policy. The daemon refuses a pending
+  change or error before opening the dialog. A seal covers pins, preset
+  swaps, manual restarts and revives. Secret export and overwrite still
+  require approval, and the Keychain retains its own access controls.
+  Every sealed apply asks once, including an empty diff. `config unseal`
+  removes the grant without a dialog. A plan relying on a withdrawn
+  grant fails its commit check.
 
   The CLI asks locally before overwriting a secret without restarts.
   With restarts the daemon approves the overwrite and its reader batch
@@ -1128,7 +1136,16 @@ or process output cannot split it. Failures warn and continue;
 recoveries do not rerun them.
 
 THE CONFIG LEDGER:
-the daemon holds CURRENT + PENDING under one lock
+On macOS the optional seal lives in daemon memory under the ledger lock.
+It records the canonical paths and composite FNV-1a checksum of the root
+and its includes from the same bytes used to build the running config.
+This checksum identifies the composition; it provides no protection
+against deliberate collisions. Environment files, watched files and
+external scripts are outside the composition. Pending edits and discards
+leave the seal alone. An approved apply updates the seal together with
+the running config. Every daemon starts unsealed.
+
+The daemon holds CURRENT + PENDING under one lock
 (`config/reload.rs`); a file event lands the pending (last one wins,
 broken files verbatim); apply runs THE DIFF over the catalog keyed by
 NAME (`Grimoire::apply_diff`) — removals RELEASED surgically (unpin,

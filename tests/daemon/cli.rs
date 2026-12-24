@@ -8,6 +8,35 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn config_seal_verbs_are_visible_and_refuse_before_probing_off_macos() {
+    let dir = temp_e2e_dir("necroproc-seal-");
+    let help = run_cli(&dir, &["config", "--help"]);
+    assert!(help.status.success());
+    let text = String::from_utf8(help.stdout).unwrap();
+    for verb in ["verify", "apply", "discard", "rescan", "seal", "unseal"] {
+        assert!(
+            text.lines()
+                .any(|l| l.split_whitespace().next() == Some(verb)),
+            "{text}"
+        );
+    }
+    assert_eq!(text.matches("macOS only").count(), 2);
+    for verb in ["seal", "unseal"] {
+        let output = run_cli(&dir, &["config", verb, "--config", "missing.yaml"]);
+        assert!(!output.status.success());
+        let err = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(err.lines().count(), 1, "{err}");
+        assert!(
+            err.contains(&format!(
+                "config {verb} needs macOS device owner authentication"
+            )),
+            "{err}"
+        );
+        assert!(!dir.join(".necroproc/daemon.pid").exists());
+    }
+}
+
+#[test]
 fn status_marks_only_references_in_both_themes() {
     let dir = temp_e2e_dir("necroproc-e2e-references-");
     let socket = dir.join(".necroproc").join("daemon.sock");

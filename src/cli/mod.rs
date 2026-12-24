@@ -2,7 +2,7 @@
 //! read-only surface — `status`, `describe [NAME]`, `tail
 //! [--history]`, `dump`, `attach` — the control verbs — `pin`, `unpin`,
 //! `restart`, `shutdown` — and the config family — `config
-//! verify/apply/discard/rescan`, the daemon-bound four sharing the
+//! verify/apply/discard/rescan/seal/unseal`, supported verbs sharing the
 //! does-nothing posture (a one-probe connection, no summon: nothing
 //! to act on without a daemon, exit 0) while `verify` falls back to
 //! judging the file alone — thin rides over the rpc client. The
@@ -41,6 +41,7 @@ pub mod attach;
 pub mod describe;
 pub mod glyphs;
 pub mod progress;
+pub mod seal;
 pub mod secret;
 pub mod status;
 pub mod style;

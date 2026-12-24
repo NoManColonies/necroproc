@@ -16,7 +16,7 @@ not a semver guarantee — the version is its unit.
 
 ## macOS owner approval
 
-The daemon asks the device owner before a pin or preset swap, a manual
+With an unsealed config the daemon asks the device owner before a pin or preset swap, a manual
 restart, a batch revive, or a config apply **only if** the
 plan can consume secrets. It checks the destination preset, proposed
 configuration, dependencies that may start and hooks that can run.
@@ -28,10 +28,19 @@ Forbidden; a changed plan returns Conflict. Neither starts hooks, changes
 pins, retires a child, or consumes the pending configuration.
 
 Boot, internal watchdog recovery, settled `watches` and `env_files`
-events, and sync-only applies skip the dialog. A dependency edit can
+events, and unsealed sync-only applies skip the dialog. A dependency edit can
 start a secret consumer without restarting its parent. A request cannot
 claim an internal origin. A watched configuration edit follows the
 same apply rule. Silent plans are revalidated too.
+
+`config seal` asks the owner to approve the running configuration.
+A pending change or error returns 409 before authentication. Until
+`config unseal` or daemon exit, pins, preset swaps, manual restarts and
+revives skip the owner dialog. Pending edits and discards leave the
+seal intact. Every apply of a valid pending change asks once, even
+when nothing restarts. Success seals the new composition; refusal
+leaves the change pending. Secret exports and overwrites retain their
+own approval requirements.
 
 The references, approve and restart routes accept `?namespace=prod`.
 Omission selects `default`. Encode the name and namespace separately;
@@ -98,16 +107,19 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
 | `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); the applied composition's files become the watcher's watch set; 409 with nothing appliable pending |
 | `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the files on disk untouched; 409 with nothing pending |
+| `POST /config/seal` | — | `SealConfigResponse { digest }` — macOS only; 403 if the owner declines, 409 for a pending change or stale approval |
+| `POST /config/unseal` | — | `UnsealConfigResponse {}` — macOS only; idempotent, no dialog |
 | `POST /config/rescan` | — | `PendingConfigResponse` — the watcher's scan re-run on demand (the watcher's own body, minus the debounce; the `ConfigChanged` announcement fires like any settled edit): the POST-scan pending state — the rescue when the last pending change was discarded by accident (the same composition re-derives the same digest; what the daemon respects stays silent `none`) |
 | `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
 
 The client verbs over these endpoints (`necroproc config verify/apply/
-discard/rescan`, `necroproc shutdown`) share the daemon-bound law: one
+discard/rescan/seal/unseal`, `necroproc shutdown`) share the daemon-bound law: one
 probe, no auto-summon — with no daemon running, apply/discard/rescan/
-shutdown do nothing (a themed note, exit 0), while `verify` falls back to
+seal/unseal/shutdown do nothing (a themed note, exit 0), while `verify` falls back to
 judging the local config file alone with the boot pipeline (a broken
 file's verdict verbatim, exit non-zero). The 409 refusals render as the
-daemon's own words.
+daemon's own words. Outside macOS, `seal` and `unseal` refuse before
+probing the daemon and exit non-zero. Both routes are absent there.
 
 ### Start conflicts
 

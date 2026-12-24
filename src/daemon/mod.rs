@@ -79,6 +79,9 @@ fn prepare(
         tracing::warn!("{deprecation}");
     }
     let config_dir = loaded.dir.clone();
+    // Bind the ledger to the exact bytes we normalize, even if a file
+    // changes before the watcher starts.
+    let snapshot = ConfigLedger::snapshot(&loaded);
     let resolved = crate::config::normalize(loaded, &home).context(ConfigSnafu)?;
     // THE SERVER LAYER'S CELL (122): the boot installs the section's
     // RAW vocabulary — the walks (`daemon_env()`) read it fresh at
@@ -120,12 +123,13 @@ fn prepare(
 
     // The config ledger: what the daemon loaded IS the current config;
     // the watcher's pending edits land against it.
-    let ledger = Arc::new(ConfigLedger::boot(
+    let ledger = Arc::new(ConfigLedger::from_snapshot(
         path,
         resolved,
         server.clone(),
         home,
         parser_defaults,
+        snapshot,
     ));
     Ok(Prepared {
         server,

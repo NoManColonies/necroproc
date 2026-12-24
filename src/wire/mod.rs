@@ -588,6 +588,16 @@ pub struct ApplyConfigResponse {
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct DiscardConfigResponse {}
 
+/// `POST /config/seal` returns the digest of the running composition.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct SealConfigResponse {
+    pub digest: String,
+}
+
+/// `POST /config/unseal` succeeds even when already unsealed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct UnsealConfigResponse {}
+
 /// `GET /screen` — the geometry every process screen shares: the
 /// layered `[server]` rows/cols and the scrollback capacity in BYTES,
 /// as the daemon itself built them. The TUI's client-side terminals

@@ -106,6 +106,7 @@ fn resolve_layered(explicit: Option<&Path>, env: Option<&std::ffi::OsStr>) -> Pa
 
 pub mod client;
 pub mod reload;
+mod seal;
 pub mod setting;
 
 pub use client::ClientTarget;

@@ -48,6 +48,7 @@ struct Target {
 }
 
 pub(super) struct Plan {
+    bypass: Option<u64>,
     current: Arc<ResolvedConfig>,
     targets: Vec<Target>,
 }
@@ -56,6 +57,9 @@ impl Plan {
     pub fn check(&self, api: &ApiState) -> Result<(), Failure> {
         let g = &api.grimoire;
         if *api.going_down.borrow()
+            || self
+                .bypass
+                .is_some_and(|rev| api.config.seal_state() != (rev, true))
             || !Arc::ptr_eq(&self.current, &api.config.current())
             || self.targets.iter().any(|t| {
                 !matches!(t.state.has_changed(), Ok(false))
@@ -287,13 +291,21 @@ impl ApiState {
         scope: Scope<'_>,
     ) -> Result<Plan, Failure> {
         let mut plan = Plan {
+            bypass: None,
             current,
             targets: Vec::new(),
         };
-        if !self.guarded() || names.is_empty() {
+        if !self.guarded() {
             return Ok(plan);
         }
-        if !self.inspect(&mut plan, names, scope)? {
+        let (revision, sealed) = self.config.seal_state();
+        if sealed && matches!(scope, Scope::Pin(_) | Scope::Restart | Scope::Revive) {
+            plan.bypass = Some(revision);
+            plan.check(self)?;
+            return Ok(plan);
+        }
+        let needs_owner = !names.is_empty() && self.inspect(&mut plan, names, scope)?;
+        if !(needs_owner || sealed && matches!(scope, Scope::Apply(..))) {
             plan.check(self)?;
             return Ok(plan);
         }
@@ -309,15 +321,23 @@ impl ApiState {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let reason = format!("{action}: {labels}");
+        let reason = if labels.is_empty() {
+            action.to_owned()
+        } else {
+            format!("{action}: {labels}")
+        };
+        self.authenticate(reason).await?;
+        plan.check(self)?;
+        Ok(plan)
+    }
+
+    pub(super) async fn authenticate(&self, reason: String) -> Result<(), Failure> {
         #[cfg(test)]
         let result = self.approval.prompt.as_ref().unwrap()(reason)
             .then_some(())
             .ok_or("device owner authentication refused");
         #[cfg(not(test))]
         let result = crate::owner::authenticate(reason).await;
-        result.map_err(|why| Failure(ApiError::new(why), StatusCode::FORBIDDEN))?;
-        plan.check(self)?;
-        Ok(plan)
+        result.map_err(|why| Failure(ApiError::new(why), StatusCode::FORBIDDEN))
     }
 }

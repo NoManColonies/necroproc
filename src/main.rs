@@ -135,7 +135,7 @@ enum Command {
         name: String,
     },
     /// The config ledger's verbs: the pre-flight, the acknowledge,
-    /// the rejection, the manual rescan
+    /// the rejection, the manual rescan and macOS sealing
     Config {
         #[command(subcommand)]
         command: ConfigCommand,
@@ -189,9 +189,8 @@ enum Command {
     Tabular,
 }
 
-/// The `config` verb family's subcommands. All four share the family's
-/// connect law: one probe, no summon — with no daemon, `verify` judges
-/// the file alone and the other three do nothing (the note, exit 0).
+/// Supported verbs probe once and never summon a daemon. With no
+/// daemon, `verify` judges the file alone and the others do nothing.
 /// The global flags serve them at both seats (`config verify --config …`
 /// reads left to right).
 #[derive(Debug, Subcommand)]
@@ -209,6 +208,10 @@ enum ConfigCommand {
     /// Re-run the daemon's config scan on demand — the rescue when
     /// the last pending change was discarded by accident
     Rescan,
+    /// Authenticate and seal the running configuration (macOS only)
+    Seal,
+    /// Drop the running configuration's seal (macOS only)
+    Unseal,
 }
 
 /// The vault stays local; only a restart offer needs the daemon.
@@ -365,6 +368,8 @@ fn main() -> ExitCode {
             ConfigCommand::Apply => client_verb(cli::config_apply(config)),
             ConfigCommand::Discard => client_verb(cli::config_discard(config)),
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
+            ConfigCommand::Seal => client_verb(cli::seal::run(config, true)),
+            ConfigCommand::Unseal => client_verb(cli::seal::run(config, false)),
         },
         Some(Command::Secret { command }) => match command {
             SecretCommand::Export {

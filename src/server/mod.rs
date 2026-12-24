@@ -201,6 +201,8 @@ pub fn router(state: ApiState) -> Router {
     let mut router = Router::new();
     if state.guarded() {
         router = router
+            .route("/config/seal", post(config::config_seal))
+            .route("/config/unseal", post(config::config_unseal))
             .route("/secrets/{name}/approve", post(secrets::approve))
             .route("/secrets/{name}/restart", post(secrets::restart));
     }

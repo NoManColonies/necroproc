@@ -5,6 +5,9 @@ use crate::server::Repose;
 use crate::server::approval::Gate;
 use crate::server::approval::Scope;
 
+#[path = "seal.rs"]
+mod seal;
+
 const CONFIG: &str = r#"
 processes:
   - name: api

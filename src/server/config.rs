@@ -12,10 +12,46 @@ use crate::wire::DiscardConfigResponse;
 use crate::wire::LifecycleEvent;
 use crate::wire::PendingConfig;
 use crate::wire::PendingConfigResponse;
+use crate::wire::SealConfigResponse;
+use crate::wire::UnsealConfigResponse;
 
 use super::ConfigShared;
 use super::Failure;
 use super::Shared;
+
+pub(super) async fn config_seal(
+    State(api): State<super::ApiState>,
+) -> Result<Json<SealConfigResponse>, Failure> {
+    let revision = api.config.seal_state().0;
+    if !matches!(api.config.state(), PendingState::None) {
+        return Err(Failure(
+            ApiError::new("a config change is pending — apply or discard it first"),
+            StatusCode::CONFLICT,
+        ));
+    }
+    api.authenticate("Seal configuration".into()).await?;
+    let _guard = api
+        .approval
+        .commits
+        .try_write()
+        .map_err(|_| super::approval::stale())?;
+    if *api.going_down.borrow() {
+        return Err(super::approval::stale());
+    }
+    let digest = api
+        .config
+        .seal(revision)
+        .ok_or_else(super::approval::stale)?;
+    Ok(Json(SealConfigResponse { digest }))
+}
+
+pub(super) async fn config_unseal(
+    State(api): State<super::ApiState>,
+) -> Json<UnsealConfigResponse> {
+    let _guard = api.approval.commits.write().await;
+    api.config.unseal();
+    Json(UnsealConfigResponse {})
+}
 
 /// `GET /config/pending` — the pending state's three faces: `none`,
 /// `pending {digest}`, or `error {message}` (the loader's verdict
@@ -102,7 +138,7 @@ pub(super) async fn config_apply(
     if api.guarded() {
         // An edit during the dialog can still be inside the watcher's
         // debounce window. Reconcile it before claiming the pending slot.
-        if !affected.is_empty()
+        if (!affected.is_empty() || config.seal_state().1)
             && let Some(change) = config.reconcile()
         {
             config_watch::announce_landed(&grimoire.events, &change);
