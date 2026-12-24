@@ -41,6 +41,10 @@ impl ApiState {
         let catalog = g.metadata.read();
         let mut change = Projection::default();
         match scope {
+            Scope::Exec(body) => {
+                let plan = crate::supervisor::forest::plan_task(&catalog, body)?;
+                change.task(&catalog, &plan);
+            }
             Scope::Pin(armed) => {
                 for (root, preset) in armed {
                     if g.armed_preset(root).as_ref() == Some(preset) {
@@ -61,7 +65,7 @@ impl ApiState {
                 }
                 change = Projection::apply(g, &catalog, fresh, restarts);
             }
-            _ => unreachable!("only pin and apply select new bodies"),
+            _ => unreachable!("only pin, exec and apply select new bodies"),
         }
         let starts = &change.starts;
         if starts.is_empty() {

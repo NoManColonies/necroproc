@@ -84,6 +84,14 @@ impl Projection {
         }
     }
 
+    pub fn task(&mut self, catalog: &Catalog, plan: &Plan) {
+        for (name, body) in &plan.instructions {
+            if needs_birth(&catalog[name]) {
+                self.start(name, body);
+            }
+        }
+    }
+
     pub fn apply(
         g: &Grimoire,
         catalog: &Catalog,

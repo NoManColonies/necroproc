@@ -177,6 +177,7 @@ impl Grimoire {
             wired.remove(name);
         }
         let mut roots = proposed.clone();
+        roots.extend(self.tasks.roots());
         roots.extend(
             self.pins
                 .read()
@@ -189,6 +190,12 @@ impl Grimoire {
         retiring
     }
 
+    fn ownership_roots(&self) -> BTreeSet<ProcessName> {
+        let mut roots = self.tasks.roots();
+        roots.extend(self.pins.read().iter().map(|pin| pin.name.clone()));
+        roots
+    }
+
     /// Eager recompute — the two-phase deterministic ownership restore
     /// pass (PROMOTE to fixpoint, then DEMOTE cyclic-only). Pure sync
     /// brief lock holds; never held across `.await`; any demoted strong
@@ -197,12 +204,7 @@ impl Grimoire {
         // 1. SNAPSHOT: pins, metadata map, live non-terminal handles, and
         //    all live wired edges. Live handles are gathered from handles
         //    + pins + deps so even hand-built unit fixtures work whole.
-        let pin_names: BTreeSet<ProcessName> = self
-            .pins
-            .read()
-            .iter()
-            .map(|pin| pin.name.clone())
-            .collect();
+        let pin_names = self.ownership_roots();
         let metas: BTreeMap<ProcessName, Arc<ProcessMetadata>> = self
             .metadata
             .read()
@@ -387,12 +389,7 @@ impl Grimoire {
     /// edges — used by `unpin` to know whether a released root is still
     /// anchored by another pin vs part of a collapsing pinless component.
     pub(crate) fn is_pin_rooted(&self, target: &ProcessName) -> bool {
-        let pin_names: BTreeSet<ProcessName> = self
-            .pins
-            .read()
-            .iter()
-            .map(|pin| pin.name.clone())
-            .collect();
+        let pin_names = self.ownership_roots();
         if pin_names.contains(target) {
             return true;
         }
@@ -420,12 +417,7 @@ impl Grimoire {
     /// whole orphaned component still receives its `Pruned` + `Dying`
     /// cascade cleanly.
     pub(crate) fn unrooted_direct_sources(&self, target: &ProcessName) -> Vec<Arc<ProcessHandle>> {
-        let pin_names: BTreeSet<ProcessName> = self
-            .pins
-            .read()
-            .iter()
-            .map(|pin| pin.name.clone())
-            .collect();
+        let pin_names = self.ownership_roots();
         let mut incoming: BTreeMap<ProcessName, Vec<ProcessName>> = BTreeMap::new();
         for (owner, meta) in self.metadata.read().iter() {
             for edge in meta.deps.lock().iter() {

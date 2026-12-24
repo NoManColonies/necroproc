@@ -513,7 +513,7 @@ impl Grimoire {
     }
 
     /// The authoritative holder query: will `dep` die when `released_by`
-    /// lets its ref go? TRUE iff no pin holds it and no OTHER process's
+    /// lets its ref go? TRUE iff no pin or task holds it and no OTHER process's
     /// live deps vec holds it. This is the structural answer — the graph
     /// the grimoire owns — never an `Arc::strong_count` read (Drop is
     /// the control flow, not ref-count polling; a transient upgrade from a
@@ -524,7 +524,7 @@ impl Grimoire {
     /// same benign window any release-time observation has; `State`
     /// events remain the authoritative record either way.
     pub fn solely_held(&self, dep: &ProcessName, released_by: &ProcessName) -> bool {
-        if self.is_pinned(dep) {
+        if self.is_pinned(dep) || self.tasks.holds(dep) {
             return false;
         }
         // Only strong `Direct` edges keep a handle alive; `Cyclic(Weak)`

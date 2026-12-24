@@ -71,6 +71,26 @@ pub(super) async fn drive_raise(
         }
     };
 
+    acquire_edges(grimoire, meta, &instruction, progress.as_ref()).await;
+    finish_raise(
+        name,
+        meta,
+        grimoire,
+        instruction,
+        progress,
+        raise_in_flight,
+        birth_preset,
+    )
+    .await;
+}
+
+pub(super) async fn acquire_edges(
+    grimoire: &Arc<Grimoire>,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &crate::entity::ProcessInstruction,
+    progress: Option<&crate::supervisor::progress::Emitter>,
+) {
+    let name = &instruction.process;
     // 0. THE ACQUISITION — the closure's edges, upgraded-or-constructed
     //    ALL AT ONCE (the JoinSet). The construction itself is one sync
     //    stroke per edge — seat, token, `idle`/`banished` → `summoning`
@@ -104,10 +124,10 @@ pub(super) async fn drive_raise(
         let mut kicks = tokio::task::JoinSet::new();
         for dep in &instruction.depends_on {
             let grimoire = Arc::clone(grimoire);
-            let caller = name.clone();
+            let caller = meta.clone();
             let dep = dep.clone();
             kicks.spawn(async move {
-                let acquired = grimoire.acquire(&caller, &dep, true).await;
+                let acquired = grimoire.acquire_from(Some(caller), &dep, true).await;
                 (dep, acquired)
             });
         }
@@ -144,7 +164,17 @@ pub(super) async fn drive_raise(
     };
     *meta.deps.lock() = wired;
     grimoire.restore_ownership();
+}
 
+async fn finish_raise(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    grimoire: &Arc<Grimoire>,
+    instruction: crate::entity::ProcessInstruction,
+    progress: Option<crate::supervisor::progress::Emitter>,
+    raise_in_flight: &mut Option<tokio::task::JoinHandle<()>>,
+    birth_preset: &mut Option<crate::entity::PresetName>,
+) {
     // 0.5. THE DEFERRED GATE — if THIS preset is `deferred: true`, wait
     //      until every dependee currently raising it resolves (no 30s
     //      timeout; preempts on `Dying`). Step 0 already acquired this

@@ -102,7 +102,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
-| `GET /tasks/{name}/exec` | optional `?framed=true` | Start one run and stream its output. The response header `x-task-input` grants input to this run; `x-task-stdin` is `executor`, or `hook` when the last `before_init` hook pipes the task's stdin to EOF and the executor's bytes have no way in. |
+| `GET /tasks/{name}/exec` | optional `?framed=true` | Gate process dependencies, start one run and stream its output. The response header `x-task-input` grants input to this run; `x-task-stdin` is `executor`, or `hook` when the last `before_init` hook pipes the task's stdin to EOF and the executor's bytes have no way in. |
 | `POST /tasks/{name}/input` | `x-task-input` and streamed bytes | 204 on completion. A missing run, wrong grant, second writer or hook-piped stdin returns 409. |
 | `POST /tasks/{name}/abort` | — | `AbortTaskResponse { state, stopped }` after cleanup; `stopped` is false when already at rest. |
 | `GET /tasks/{name}/trail` | — | Latest terminal history followed by live bytes until this run ends. |
@@ -132,10 +132,16 @@ probing the daemon and exit non-zero. Both routes are absent there.
 ### Task streams
 
 `exec`, `inspect` and `abort` can summon the daemon. On macOS, `exec`
-checks the task and its `before_init` hooks for secret consumption.
+checks the task, its `before_init` hooks and the process dependencies it
+will start or retry for secret use and seal requirements.
 `inspect` and `abort` never prompt. A task stays outside process listings.
 Unknown task names return 404; a process name or a second execution
 returns 409. An idle task's trail reads `NAME has never run`.
+
+While dependencies start, the run is `summoning`. A refused dependency
+gate ends the stream with `deps-failed` and exit code 1 before task
+initialization. Every run releases its dependencies before sending the
+exit frame. Shared and pinned processes stay up.
 
 An interactive executor claims `/sse/resize-seat` and posts `/resize`
 before starting. The executor forwards raw input, including Ctrl-C.
@@ -151,6 +157,10 @@ single exit-code byte. The CLI writes only data to stdout and fails if
 the stream ends before the exit frame.
 
 ### Start conflicts
+
+`GET /tasks/{name}/exec` checks new dependency starts before opening
+the stream. A `conflict_with` refusal returns HTTP 409 and leaves the
+previous trail intact. Task execution has no force override.
 
 `POST /pin` keeps an identical live or in-flight pin. A same-preset pin
 on a crashed or `deps-failed` root starts a retry, whether already pinned

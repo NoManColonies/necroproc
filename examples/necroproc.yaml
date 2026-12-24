@@ -322,6 +322,7 @@ tasks:
       - name: task-secret
         env: TASK_SUPER_SECURE_SECRET
         namespace: some-task
+    depends_on: [redis]
     before_init:
       - cmd: echo
         args: [Preparing task...]

@@ -175,7 +175,12 @@ impl ApiState {
         } else {
             names
         };
-        let mut pending: Vec<_> = roots.iter().cloned().map(|n| (n, Intent::Root)).collect();
+        let intent = if matches!(scope, Scope::Exec(_)) {
+            Intent::Retry
+        } else {
+            Intent::Root
+        };
+        let mut pending: Vec<_> = roots.iter().cloned().map(|n| (n, intent)).collect();
         let mut seen = BTreeSet::new();
         while let Some((name, intent)) = pending.pop() {
             if !seen.insert((name.clone(), intent)) {
@@ -315,7 +320,10 @@ impl ApiState {
             }
         }
         let needs_owner = match scope {
-            Scope::Exec(body) => consumes(body, true),
+            Scope::Exec(body) => {
+                let deps = self.inspect(&mut plan, &body.depends_on, scope)?;
+                deps || consumes(body, true)
+            }
             _ => !names.is_empty() && self.inspect(&mut plan, names, scope)?,
         };
         if !(needs_owner || self.config.has_seal() && matches!(scope, Scope::Apply(..))) {

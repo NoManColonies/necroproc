@@ -1,6 +1,164 @@
 use super::*;
 
 #[tokio::test]
+async fn tasks_abort_while_gating_and_ignore_a_later_dependency_crash() {
+    let yaml = format!(
+        "{CONFIG}
+  - name: waiting
+    cmd: /bin/sleep
+    args: ['30']
+    check: {{log: {{pattern: never}}}}
+  - name: transient
+    cwd: .
+    cmd: /bin/sh
+    args: [-c, 'while [ ! -e go ]; do sleep 0.05; done; exit 7']
+tasks:
+  - {{name: early, cmd: /bin/false, depends_on: [waiting]}}
+  - {{name: late, cmd: /bin/sleep, args: ['30'], depends_on: [transient]}}"
+    );
+    let f = Fixture::configured(&yaml, |_, _| false).await;
+    let dir = f.socket.parent().unwrap();
+    let client = reqwest::Client::builder()
+        .unix_socket(f.socket.clone())
+        .build()
+        .unwrap();
+    let g = &f.api.grimoire;
+    for (task, dep) in [("early", "waiting"), ("late", "transient")] {
+        let response = client
+            .get(format!("http://necroproc/tasks/{task}/exec"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let run = g.tasks.get(&ProcessName::new(task)).unwrap().unwrap();
+        let name = ProcessName::new(dep);
+        let meta = g.metadata(&name).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            if task == "early" {
+                drop(
+                    meta.state
+                        .subscribe()
+                        .wait_for(|s| *s == State::Rising)
+                        .await
+                        .unwrap(),
+                );
+                assert_eq!(*run.meta.state.borrow(), State::Summoning);
+            } else {
+                drop(
+                    run.meta
+                        .state
+                        .subscribe()
+                        .wait_for(|s| *s == State::Alive)
+                        .await
+                        .unwrap(),
+                );
+                std::fs::write(dir.join("go"), "").unwrap();
+                drop(
+                    meta.state
+                        .subscribe()
+                        .wait_for(|s| matches!(s, State::Crashed(_)))
+                        .await
+                        .unwrap(),
+                );
+                assert_eq!(*run.meta.state.borrow(), State::Alive);
+            }
+            assert!(g.is_pin_rooted(&name) && !g.is_pinned(&name));
+            f.request(&format!("/tasks/{task}/abort"), "", "200").await;
+        })
+        .await
+        .unwrap();
+        assert_eq!(*run.meta.state.borrow(), State::Banished);
+        assert_eq!(*meta.state.borrow(), State::Banished);
+        assert!(!g.is_pin_rooted(&name));
+    }
+}
+
+#[tokio::test]
+async fn tasks_check_transitive_approval_and_conflicts_before_claiming() {
+    let yaml = format!(
+        "{CONFIG}
+  - {{name: middle, cmd: /bin/true, depends_on: [locked]}}
+  - {{name: left, cmd: /bin/true, conflict_with: [right]}}
+  - {{name: right, cmd: /bin/true}}
+tasks:
+  - {{name: gated, cmd: /bin/true, depends_on: [middle]}}
+  - {{name: blocked, cmd: /bin/true, depends_on: [left, right]}}"
+    );
+    let f = Fixture::configured(&yaml, |reason, _| {
+        assert_eq!(reason, "Execute task: gated");
+        false
+    })
+    .await;
+    for (task, status) in [("gated", "403"), ("blocked", "409")] {
+        let (head, text) = get(&f.socket, &format!("/tasks/{task}/exec")).await;
+        assert!(head.contains(status), "{head} {text}");
+        if status == "409" {
+            assert!(text.contains("conflict_with:"), "{text}");
+        }
+        assert!(
+            f.api
+                .grimoire
+                .tasks
+                .get(&ProcessName::new(task))
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[tokio::test]
+async fn tasks_release_on_every_exit_and_skip_init_on_gate_failure() {
+    let yaml = format!(
+        "{CONFIG}
+  - {{name: service, cmd: /bin/sleep, args: ['30']}}
+  - {{name: broken, cmd: /bin/false, check: {{log: {{pattern: never}}}}}}
+tasks:
+  - {{name: ok, cmd: /bin/true, depends_on: [service]}}
+  - {{name: bad, cmd: /bin/false, depends_on: [service]}}
+  - name: refused
+    depends_on: [broken, service]
+    before_init: [{{cmd: /bin/echo, args: [unexpected]}}]
+    cmd: /bin/true"
+    );
+    let f = Fixture::configured(&yaml, |_, _| false).await;
+    let g = &f.api.grimoire;
+    for (task, expected) in [
+        ("ok", State::Done),
+        (
+            "bad",
+            State::Crashed(crate::entity::CrashReason::Exited(Some(1))),
+        ),
+        ("refused", State::DepsFailed),
+    ] {
+        let (head, text) = get(&f.socket, &format!("/tasks/{task}/exec")).await;
+        assert!(head.contains("200"), "{head} {text}");
+        let run = g.tasks.get(&ProcessName::new(task)).unwrap().unwrap();
+        assert_eq!(*run.meta.state.borrow(), expected, "{text}");
+        assert!(run.meta.deps.lock().is_empty());
+        if task == "refused" {
+            assert!(
+                text.contains("deps-failed") && !text.contains("unexpected"),
+                "{text}"
+            );
+            assert_eq!(
+                *g.metadata(&ProcessName::new("broken"))
+                    .unwrap()
+                    .state
+                    .borrow(),
+                State::Banished
+            );
+        }
+        assert_eq!(
+            *g.metadata(&ProcessName::new("service"))
+                .unwrap()
+                .state
+                .borrow(),
+            State::Banished
+        );
+    }
+}
+
+#[tokio::test]
 async fn tasks_ignore_head_and_refuse_a_stale_input_grant() {
     let yaml = format!("{CONFIG}\ntasks: [{{name: probe, cmd: /bin/sleep, args: ['30']}}]");
     let f = Fixture::configured(&yaml, |_, _| false).await;

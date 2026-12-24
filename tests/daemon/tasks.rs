@@ -4,6 +4,122 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
+fn tasks_cannot_target_another_task_at_verify_or_boot() {
+    let dir = temp_e2e_dir("tasks-invalid-");
+    let config = dir.join("config.yaml");
+    let socket = dir.join("daemon.sock");
+    std::fs::write(&config, format!("server: {{socket: {}}}\ntasks:\n  - {{name: a, cmd: x, depends_on: [b]}}\n  - {{name: b, cmd: y}}\n", socket.display())).unwrap();
+    let verify = run_cli(
+        &dir,
+        &["config", "verify", "--config", config.to_str().unwrap()],
+    );
+    assert!(!verify.status.success());
+    let mut child = spawn_daemon(&config, &[])
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    assert!(!wait_exit(&mut child, 5).success());
+    assert!(!socket.exists());
+    let output = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("depends on `b`"), "{stderr}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn tasks_share_healthy_processes_across_unpin_and_release_the_last_holder() {
+    let dir = temp_e2e_dir("tasks-deps-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("config.yaml");
+    let path = config.to_str().unwrap();
+    let tool = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server: {{socket: {}}}
+processes:
+  - name: store
+    cmd: {tool}
+  - name: db
+    default_pin_preset: manual
+    default_dep_preset: shared
+    presets:
+      - {{name: manual, cmd: {tool}}}
+      - name: shared
+        cmd: /bin/sh
+        args: [-c, "sleep 0.3; touch {}/ready; echo DB_READY; exec {tool}"]
+        check: {{log: {{pattern: DB_READY}}}}
+        depends_on: [store]
+tasks:
+  - name: job
+    depends_on: [db]
+    before_init: [{{cmd: /bin/test, args: [-f, {}/ready]}}]
+    cmd: {tool}
+    args: [--stdout-text, job-running, --stdout-every, '100']
+  - {{name: other, cmd: /bin/true, depends_on: [db]}}
+"#,
+            socket.display(),
+            dir.display(),
+            dir.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let mut job = spawn_cli(&dir, &["exec", "job", "--config", path], &[])
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pipe = Pipe::take(&mut job);
+    wait_pipe(&pipe, "job-running", 6);
+    let snapshot = processes(&socket);
+    let db = summary(&snapshot, "db");
+    assert_eq!(db["active_preset"], "shared");
+    assert_eq!(db["pinned"], false);
+    assert_eq!(db["state"], "alive");
+    let pid = db["pid"].as_u64().unwrap();
+    let other = || {
+        assert!(
+            run_cli(&dir, &["exec", "other", "--config", path])
+                .status
+                .success()
+        )
+    };
+    other();
+    assert!(
+        post_json(&socket, "/pin", r#"{"names":["db"],"preset":"shared"}"#)
+            .0
+            .contains("200")
+    );
+    other();
+    assert!(
+        post_json(&socket, "/unpin", r#"{"names":["db"]}"#)
+            .0
+            .contains("200")
+    );
+    assert_eq!(summary(&processes(&socket), "db")["pid"], pid);
+    post_json(&socket, "/tasks/job/abort", "");
+    assert!(!wait_exit(&mut job, 8).success());
+    for name in ["db", "store"] {
+        wait_for_process(&socket, name, |p| p["state"] == "banished");
+    }
+    assert!(
+        post_json(&socket, "/pin", r#"{"names":["db"]}"#)
+            .0
+            .contains("200")
+    );
+    other();
+    let snapshot = processes(&socket);
+    let db = summary(&snapshot, "db");
+    assert_eq!(db["active_preset"], "manual");
+    assert_eq!(db["state"], "alive");
+    assert_eq!(db["pinned"], true);
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+}
+
+#[test]
 fn tasks_pipe_the_last_init_hook_into_a_stdin_closed_behind_it() {
     let dir = temp_e2e_dir("tasks-pipe-");
     let socket = dir.join("daemon.sock");

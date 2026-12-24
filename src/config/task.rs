@@ -9,6 +9,9 @@ pub struct Task {
     pub cmd: String,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Visible processes to start and gate before `before_init`. Held through cleanup.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
     pub cwd: Option<PathBuf>,
     #[serde(
         default,
@@ -50,6 +53,7 @@ impl Task {
             name: self.name,
             cmd: Some(self.cmd),
             args: self.args,
+            depends_on: self.depends_on,
             cwd: self.cwd,
             env_files: self.env_files,
             env: self.env,

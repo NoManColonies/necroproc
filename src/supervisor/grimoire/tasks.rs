@@ -7,6 +7,8 @@ use tokio::sync::watch;
 
 #[derive(Default)]
 struct Slot {
+    // Protect direct dependencies from unpin even during acquisition.
+    roots: Vec<ProcessName>,
     retired: bool,
     geometry: Option<ScreenGeometry>,
     last: Option<Arc<Run>>,
@@ -48,6 +50,21 @@ impl Run {
 }
 
 impl Registry {
+    pub(super) fn holds(&self, name: &ProcessName) -> bool {
+        self.slots
+            .lock()
+            .values()
+            .any(|slot| slot.roots.contains(name))
+    }
+
+    pub(super) fn roots(&self) -> std::collections::BTreeSet<ProcessName> {
+        self.slots
+            .lock()
+            .values()
+            .flat_map(|s| s.roots.iter().cloned())
+            .collect()
+    }
+
     pub fn new(config: &ResolvedConfig) -> Self {
         let registry = Self::default();
         registry.sync(config);
@@ -121,11 +138,19 @@ impl Registry {
     }
 }
 
+/// Keep admission stable through the gate, never for the task's lifetime.
+pub(crate) struct Start {
+    pub plan: crate::supervisor::forest::Plan,
+    pub commit: tokio::sync::OwnedRwLockReadGuard<()>,
+    pub reservation: Option<Arc<crate::supervisor::admission::Reservation>>,
+}
+
 impl Grimoire {
     pub(crate) fn claim_task(
         self: &Arc<Self>,
         body: ProcessInstruction,
         token: String,
+        start: Start,
     ) -> Option<(Arc<Run>, broadcast::Receiver<crate::entity::OutputChunk>)> {
         let name = body.process.clone();
         let mut slots = self.tasks.slots.lock();
@@ -155,6 +180,16 @@ impl Grimoire {
             size.scrollback_capacity,
         );
         meta.banner_zone = self.banner_zone.clone();
+        // Bridge live handles until acquisition installs the full edge
+        // list. An unpin between claim and worker dispatch may otherwise
+        // drop the last Arc even though the slot already counts as a root.
+        *meta.deps.lock() = body
+            .depends_on
+            .iter()
+            .filter_map(|dep| self.handle(dep))
+            .filter(|h| !matches!(*h.state.borrow(), State::Dying | State::Banished))
+            .map(|h| crate::entity::DependencyEdge::direct(h, false))
+            .collect();
         meta.selection.send_replace(Some(body.clone()));
         meta.state.send_replace(State::Summoning);
         meta.attempts.store(1, std::sync::atomic::Ordering::Relaxed);
@@ -169,10 +204,12 @@ impl Grimoire {
             piped_stdin: body.pipes_stdin(),
         });
         slot.last = Some(run.clone());
+        slot.roots.clone_from(&body.depends_on);
         let active = run.clone();
         let owner = self.clone();
         tokio::spawn(async move {
-            let code = watcher::task::drive(&active, body, input).await;
+            let code = watcher::task::drive(&owner, &active, body, input, start).await;
+            owner.release_task_edges(&name, &active).await;
             let mut slots = owner.tasks.slots.lock();
             active.exit.send_replace(Some(code));
             if let Some(slot) = slots.get_mut(&name) {
@@ -183,5 +220,40 @@ impl Grimoire {
             }
         });
         Some((run, output))
+    }
+
+    async fn release_task_edges(&self, name: &ProcessName, run: &Run) {
+        self.tasks
+            .slots
+            .lock()
+            .get_mut(name)
+            .expect("active task retains its slot")
+            .roots
+            .clear();
+        let edges = std::mem::take(&mut *run.meta.deps.lock());
+        if edges.is_empty() {
+            return;
+        }
+        self.restore_ownership();
+        let mut waits = Vec::new();
+        for edge in &edges {
+            if let Some(handle) = edge.direct_handle() {
+                self.release_mark(handle, name);
+                if matches!(*handle.state.borrow(), State::Dying) {
+                    waits.push(handle.state.subscribe());
+                }
+            }
+        }
+        drop(edges);
+        let deadline = tokio::time::Instant::now() + super::LANDING_LIMIT;
+        for mut state in waits {
+            if tokio::time::timeout_at(deadline, state.wait_for(|s| !matches!(s, State::Dying)))
+                .await
+                .is_err()
+            {
+                tracing::warn!(%name, "task dependency teardown timed out");
+                break;
+            }
+        }
     }
 }

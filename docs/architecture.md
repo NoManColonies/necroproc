@@ -939,6 +939,8 @@ events, the TUI and snapshots. Tasks have no file watcher.
 `server/tasks.rs` checks approval against the current configuration
 and claims a slot under the same apply lock as process selection.
 Each claim creates a fresh `ProcessMetadata`, parser and input channel.
+The run stays `summoning` while it acquires and gates its dependencies.
+Gate refusal ends the run as `deps-failed` before any task hooks run.
 `supervisor/watcher/task.rs` runs `before_init`, raises the child,
 drains its output and runs `post_cleanup`. The final screen query
 orders the exit notification after the last banner. `cli/task.rs`
@@ -1287,6 +1289,8 @@ For a peer that remains in the forest, only `idle` and `banished`
 permit a start. Every other state blocks, including `crashed`,
 `deps-failed` and `dying`. The daemon checks state, not PID or readiness.
 
+`exec` checks new starts in the task's dependency closure against each
+other, active processes and pending reservations. It has no force option.
 Both `pin` and `config apply` check the forest the request leaves.
 A swap replaces the root's edges and reuses active dependency selections.
 Apply uses the incoming bodies and removes deleted processes and their
@@ -1314,6 +1318,21 @@ rules. A refused start returns HTTP 409. `POST /pin?force=true` allows
 coexistence for that request only and leaves peers running.
 
 ### Dependency planning
+
+Task `depends_on` edges target visible processes only. `plan_task` starts
+the forest walk at these edges, preserving live selections and choosing
+`default_dep_preset` for fresh processes. The daemon publishes selections
+before acquisition. Processes and tasks share `acquire_edges` and
+`walk_gate`, including deferred dependencies. Readiness gates startup
+only: a later dependency crash leaves the task running.
+
+Each run holds direct handles through `post_cleanup`. Its direct
+dependencies join the ownership roots for as long as it holds them,
+without creating pins or adding the task to the process catalog. Every
+exit, including gate refusal, abort and disconnect, removes those roots,
+restores ownership and releases the edges. The daemon waits for the
+solely held direct processes to stop before reporting the exit code.
+Their watchdogs release descendants through the usual prune cascade.
 
 Pinning is the raise verb: selecting a preset for a process and starting its
 whole dependency closure. The closure rises BREADTH-PARALLEL — each node

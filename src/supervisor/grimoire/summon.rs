@@ -218,7 +218,16 @@ impl Grimoire {
         name: &ProcessName,
         retry_failed: bool,
     ) -> Option<Acquired> {
-        let caller_meta = self.metadata(caller);
+        self.acquire_from(self.metadata(caller), name, retry_failed)
+            .await
+    }
+
+    pub(in crate::supervisor) async fn acquire_from(
+        self: &Arc<Self>,
+        caller_meta: Option<Arc<ProcessMetadata>>,
+        name: &ProcessName,
+        retry_failed: bool,
+    ) -> Option<Acquired> {
         let meta = self.metadata(name)?;
         if let Some(live) = self.handle(name) {
             if retry_failed && let Some(parent) = caller_meta.as_deref() {

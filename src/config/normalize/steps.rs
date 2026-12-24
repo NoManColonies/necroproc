@@ -713,30 +713,30 @@ pub(crate) fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
 
 /// Every `depends_on` edge must name a declared process — across ALL
 /// presets, since any preset can become live through a pin or dep role.
-pub(super) fn check_dependencies(
+pub(super) fn check_dependencies<'a>(
     processes: &BTreeMap<ProcessName, ResolvedProcess>,
+    bodies: impl Iterator<Item = &'a ProcessInstruction>,
 ) -> Result<(), ConfigError> {
-    for (name, node) in processes {
-        for instruction in node.presets.values() {
-            for peer in &instruction.conflict_with {
-                if !processes.contains_key(peer) {
-                    return crate::error::config::ConflictSnafu {
-                        message: format!(
-                            "{name} ({}) lists undeclared process `{peer}`",
-                            instruction.preset
-                        ),
-                    }
-                    .fail();
+    for instruction in bodies {
+        let name = &instruction.process;
+        for peer in &instruction.conflict_with {
+            if !processes.contains_key(peer) {
+                return crate::error::config::ConflictSnafu {
+                    message: format!(
+                        "{name} ({}) lists undeclared process `{peer}`",
+                        instruction.preset
+                    ),
                 }
+                .fail();
             }
-            for dep in &instruction.depends_on {
-                if !processes.contains_key(dep) {
-                    return UnknownDependencySnafu {
-                        process: name.clone(),
-                        dep: dep.clone(),
-                    }
-                    .fail();
+        }
+        for dep in &instruction.depends_on {
+            if !processes.contains_key(dep) {
+                return UnknownDependencySnafu {
+                    process: name.clone(),
+                    dep: dep.clone(),
                 }
+                .fail();
             }
         }
     }
@@ -753,47 +753,46 @@ pub(super) fn check_dependencies(
 /// hand-built config) has no declaring file — vacuous. Existence is
 /// [`check_dependencies`]' verdict, unchanged: this pass only bites
 /// DECLARED targets the declaring file cannot see.
-pub(super) fn check_visibility(
-    processes: &BTreeMap<ProcessName, ResolvedProcess>,
+pub(super) fn check_visibility<'a>(
+    bodies: impl Iterator<Item = &'a ProcessInstruction>,
     composition: &crate::config::compose::Composition,
 ) -> Result<(), ConfigError> {
-    for (name, node) in processes {
-        for instruction in node.presets.values() {
-            for dep in instruction
-                .depends_on
-                .iter()
-                .chain(&instruction.conflict_with)
-            {
-                let (Some(file), Some(dep_file)) =
-                    (composition.files.get(name), composition.files.get(dep))
-                else {
-                    // Untracked by the composition (hand-built): vacuous.
-                    continue;
-                };
-                if file == dep_file || composition.visible_from(file).contains(dep_file) {
-                    continue;
-                }
-                if instruction.conflict_with.contains(dep) {
-                    return crate::error::config::ConflictSnafu {
-                        message: format!(
-                            "{name} ({}) in {} cannot see `{dep}` in {}",
-                            instruction.preset,
-                            file.display(),
-                            dep_file.display()
-                        ),
-                    }
-                    .fail();
-                }
-                return HiddenDependencySnafu {
-                    edge: Box::new(crate::error::config::HiddenEdge {
-                        process: name.clone(),
-                        dep: dep.clone(),
-                        file: file.clone(),
-                        dep_file: dep_file.clone(),
-                    }),
+    for instruction in bodies {
+        let name = &instruction.process;
+        for dep in instruction
+            .depends_on
+            .iter()
+            .chain(&instruction.conflict_with)
+        {
+            let (Some(file), Some(dep_file)) =
+                (composition.files.get(name), composition.files.get(dep))
+            else {
+                // Untracked by the composition (hand-built): vacuous.
+                continue;
+            };
+            if file == dep_file || composition.visible_from(file).contains(dep_file) {
+                continue;
+            }
+            if instruction.conflict_with.contains(dep) {
+                return crate::error::config::ConflictSnafu {
+                    message: format!(
+                        "{name} ({}) in {} cannot see `{dep}` in {}",
+                        instruction.preset,
+                        file.display(),
+                        dep_file.display()
+                    ),
                 }
                 .fail();
             }
+            return HiddenDependencySnafu {
+                edge: Box::new(crate::error::config::HiddenEdge {
+                    process: name.clone(),
+                    dep: dep.clone(),
+                    file: file.clone(),
+                    dep_file: dep_file.clone(),
+                }),
+            }
+            .fail();
         }
     }
     Ok(())

@@ -2909,6 +2909,14 @@
             "null"
           ]
         },
+        "depends_on": {
+          "description": "Visible processes to start and gate before `before_init`. Held through cleanup.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "env": {
           "type": "object",
           "additionalProperties": {

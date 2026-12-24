@@ -142,8 +142,12 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
                 .expect("one shorthand instruction"),
         );
     }
-    check_dependencies(&processes)?;
-    check_visibility(&processes, &composition)?;
+    let bodies = processes
+        .values()
+        .flat_map(|p| p.presets.values())
+        .chain(tasks.values());
+    check_dependencies(&processes, bodies.clone())?;
+    check_visibility(bodies, &composition)?;
     check_categories(&config.processes, &composition)?;
     check_deferred_cycles(&processes)?;
     conflicts::validate(&processes)?;

@@ -196,13 +196,20 @@ plus the split key:
 - `tasks` — short commands started by `necroproc exec NAME`. Each task
   requires `name` and `cmd`. Optional fields: `args`, `cwd`, `env`,
   `env_files` (`env_file`), `env_whitelist` (`env_filters`),
-  `strip_env_prefixes`, `secrets`, `seals`, `categories`, `before_init`
+  `strip_env_prefixes`, `secrets`, `seals`, `categories`, `depends_on`, `before_init`
   and `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
   `pre_spawn`, `postmortem`, `on_restart` and `on_healthy`, are rejected.
   Names are unique across tasks and processes. Categories must be declared
   in the same file; category commands select processes only. Paths and
   environment expansion follow process shorthand. Env files are read
   afresh on each run; edits leave a running task alone.
+
+  `depends_on: [db, cache]` names processes visible from the task's file.
+  Tasks cannot be dependency targets. `exec` starts missing dependencies
+  at their dependency presets and waits for readiness before `before_init`.
+  The same deferred ordering applies as for processes. After cleanup,
+  the daemon releases the task's handles even on failure or abort.
+  A pin or another holder keeps a shared process running.
 
   Task `before_init` hooks accept the same `stdout_piped_to` settings as
   process `pre_spawn`: `screen` (default), `env_bequest` for `KEY=VALUE`

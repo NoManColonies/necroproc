@@ -71,6 +71,23 @@ pub fn plan_closure(
     })
 }
 
+/// A task contributes only edges. The plan contains processes exclusively.
+pub(crate) fn plan_task(
+    catalog: &HashMap<ProcessName, Arc<ProcessMetadata>>,
+    task: &ProcessInstruction,
+) -> Result<Plan, ForestError> {
+    let mut walk = Walk {
+        catalog,
+        instructions: HashMap::new(),
+        order: Vec::new(),
+    };
+    walk.visit_deps(task)?;
+    Ok(Plan {
+        order: walk.order,
+        instructions: walk.instructions,
+    })
+}
+
 struct Walk<'a> {
     catalog: &'a HashMap<ProcessName, Arc<ProcessMetadata>>,
     instructions: HashMap<ProcessName, ProcessInstruction>,
@@ -92,11 +109,16 @@ impl<'a> Walk<'a> {
         }
 
         self.instructions.insert(node.clone(), instruction.clone());
+        self.visit_deps(&instruction)?;
+        self.order.push(node.clone());
+        Ok(())
+    }
 
+    fn visit_deps(&mut self, instruction: &ProcessInstruction) -> Result<(), ForestError> {
         for dep in &instruction.depends_on {
             let dep_meta = self.catalog.get(dep).ok_or_else(|| {
                 MissingDepSnafu {
-                    node: node.clone(),
+                    node: instruction.process.clone(),
                     dep: dep.clone(),
                 }
                 .build()
@@ -111,7 +133,6 @@ impl<'a> Walk<'a> {
             self.visit(dep, dep_instruction)?;
         }
 
-        self.order.push(node.clone());
         Ok(())
     }
 }

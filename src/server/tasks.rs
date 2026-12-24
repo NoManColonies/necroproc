@@ -59,15 +59,24 @@ pub(super) async fn exec(
     }
     let config = api.config.current();
     let body = config.tasks.get(&name).ok_or_else(super::approval::stale)?;
+    let scope = Scope::Exec(body);
+    api.starts(scope, &[], false, false)?;
     let plan = api
         .approve(
             config.clone(),
             "Execute task",
             std::slice::from_ref(&name),
-            Scope::Exec(body),
+            scope,
         )
         .await?;
-    let _commit = api.commit_selection(&plan)?;
+    let commit = api.commit_selection(&plan)?;
+    let reservation = api.starts(scope, &[], false, true)?;
+    let plan = crate::supervisor::forest::plan_task(&api.grimoire.metadata.read(), body)?;
+    let start = crate::supervisor::grimoire::tasks::Start {
+        plan,
+        commit,
+        reservation,
+    };
     let mut key = [0u8; 16];
     std::fs::File::open("/dev/urandom")
         .and_then(|mut f| f.read_exact(&mut key))
@@ -75,7 +84,7 @@ pub(super) async fn exec(
     let token = format!("{:032x}", u128::from_ne_bytes(key));
     let (run, rx) = api
         .grimoire
-        .claim_task(body.clone(), token.clone())
+        .claim_task(body.clone(), token.clone(), start)
         .ok_or_else(busy)?;
     let stream = output(run, rx, None, true, options.framed);
     // `hook`: the last startup hook pipes this task's stdin to EOF, and

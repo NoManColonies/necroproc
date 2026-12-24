@@ -32,7 +32,7 @@ fn tasks_refuse_process_only_keys() {
         "conflict_with",
         "description",
         "summary",
-        "depends_on",
+        "depend_on",
     ] {
         let yaml = format!("tasks: [{{name: job, cmd: x, {key}: []}}]");
         let err = yaml_serde::from_str::<Config>(&yaml)
@@ -56,8 +56,10 @@ fn tasks_use_the_declaring_files_categories_and_shorthand_rules() {
     .unwrap();
     let yaml = r#"
 categories: [local]
+processes: [{name: db, cmd: x}, {name: cache, cmd: y}]
 tasks:
   - name: job
+    depends_on: [db, cache]
     cmd: tool
     args: ["$ARG"]
     cwd: .
@@ -86,7 +88,25 @@ tasks:
     );
     assert_eq!(task.post_cleanup.len(), 1);
     assert_eq!(task.seals, [std::path::PathBuf::from("seal-me")]);
-    assert_eq!(resolved.processes.len(), 1);
+    assert_eq!(resolved.processes.len(), 3);
+    assert_eq!(
+        task.depends_on,
+        [ProcessName::new("db"), ProcessName::new("cache")]
+    );
+    for target in ["job", "missing"] {
+        assert!(matches!(
+            load(&yaml.replace("[db, cache]", &format!("[{target}]"))),
+            Err(ConfigError::UnknownDependency { .. })
+        ));
+    }
+    assert!(matches!(
+        load(&yaml.replace("cmd: x", "cmd: x, depends_on: [job]")),
+        Err(ConfigError::UnknownDependency { .. })
+    ));
+    assert!(matches!(
+        load(&yaml.replace("[db, cache]", "[app]")),
+        Err(ConfigError::HiddenDependency { .. })
+    ));
     for (from, to) in [
         ("name: job", "name: app"),
         ("    categories: [local]", "    categories: [root]"),

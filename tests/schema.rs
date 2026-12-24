@@ -30,6 +30,7 @@ fn tasks_have_a_closed_flat_schema() {
         "#/$defs/LifecycleHook"
     );
     assert_eq!(task["properties"]["seals"]["items"]["type"], "string");
+    assert_eq!(task["properties"]["depends_on"]["items"]["type"], "string");
     for field in [
         "before_init",
         "post_cleanup",
