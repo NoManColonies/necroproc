@@ -33,6 +33,8 @@ fn resolve(config: &ResolvedConfig, dir: &Path) -> BTreeSet<PathBuf> {
         .processes
         .values()
         .flat_map(|p| p.presets.values())
+        // A task's instruction seals exactly as a preset's does.
+        .chain(config.tasks.values())
         .filter(|body| !body.seals.is_empty())
         .peekable();
     if bodies.peek().is_none() {

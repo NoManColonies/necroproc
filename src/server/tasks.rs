@@ -78,10 +78,18 @@ pub(super) async fn exec(
         .claim_task(body.clone(), token.clone())
         .ok_or_else(busy)?;
     let stream = output(run, rx, None, true, options.framed);
+    // `hook`: the last startup hook pipes this task's stdin to EOF, and
+    // the executor's bytes never reach it.
+    let stdin = if body.pipes_stdin() {
+        "hook"
+    } else {
+        "executor"
+    };
     Ok((
         [
             ("content-type", "application/octet-stream"),
             ("x-task-input", &token),
+            ("x-task-stdin", stdin),
         ],
         stream,
     )
@@ -192,6 +200,11 @@ pub(super) async fn input(
         .ok_or_else(|| conflict(format!("{name} is not running")))?;
     if headers.get("x-task-input").and_then(|v| v.to_str().ok()) != Some(&run.token) {
         return Err(conflict("only the executing client can send input".into()));
+    }
+    if run.piped_stdin {
+        return Err(conflict(
+            "the task's stdin is piped from its last before_init hook".into(),
+        ));
     }
     let tx = run
         .input

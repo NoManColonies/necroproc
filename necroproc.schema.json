@@ -2954,6 +2954,14 @@
             "$ref": "#/$defs/LifecycleHook"
           }
         },
+        "seals": {
+          "description": "Files and directories folded into the daemon's seal, as a\nprocess's are: a change breaks the seal until `config seal`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "secrets": {
           "type": "array",
           "default": [],

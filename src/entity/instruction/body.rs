@@ -732,3 +732,15 @@ pub struct ProcessInstruction {
     #[serde(default)]
     pub secrets: Vec<SecretRef>,
 }
+
+impl ProcessInstruction {
+    /// Whether the LAST startup hook pipes its stdout into the main
+    /// command's stdin — the feed the walk carries past its final
+    /// hook. A process receives it through its terminal; a task gets
+    /// it as the whole of its stdin, closed behind.
+    pub fn pipes_stdin(&self) -> bool {
+        self.pre_spawn
+            .last()
+            .is_some_and(|hook| matches!(hook.stdout_piped_to, StdoutPipe::Stdin))
+    }
+}

@@ -30,6 +30,10 @@ pub struct Task {
     pub strip_env_prefixes: Vec<String>,
     #[serde(default)]
     pub secrets: Vec<crate::entity::SecretRef>,
+    /// Files and directories folded into the daemon's seal, as a
+    /// process's are: a change breaks the seal until `config seal`.
+    #[serde(default)]
+    pub seals: Vec<PathBuf>,
     /// Route stdout to the screen, the next command's stdin, or the environment.
     #[serde(default)]
     pub before_init: Vec<crate::entity::HookScript>,
@@ -52,6 +56,7 @@ impl Task {
             env_whitelist: self.env_whitelist,
             strip_env_prefixes: self.strip_env_prefixes,
             secrets: self.secrets,
+            seals: self.seals,
             // Tasks have one startup stage. Use the instruction's pipe-capable
             // hook list while keeping the public name `before_init`.
             pre_spawn: self.before_init,

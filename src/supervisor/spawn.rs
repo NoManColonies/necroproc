@@ -154,7 +154,9 @@ pub(super) fn master_input(master: &dyn MasterPty) -> anyhow::Result<std::fs::Fi
 ///
 /// stdin is the pty slave — portable-pty wires it and offers no override
 /// (the crate has no stdin knob). Hook feeds, task input and the
-/// watcher's stop byte write through the master.
+/// watcher's stop byte write through the master. The one exception is
+/// a task whose last startup hook pipes its stdin: that child reads a
+/// real pipe, closed behind the hook's bytes.
 pub fn raise(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -218,7 +220,7 @@ fn raise_inner(
     attempt: u32,
     reason: RaiseReason,
     progress: Option<&crate::supervisor::progress::Emitter>,
-    input: Option<TaskInput>,
+    mut input: Option<TaskInput>,
 ) -> Result<Raised, SpawnError> {
     // Capture the daemon base env ONCE per attempt (the inherited
     // environment, verbatim, then THE SERVER LAYER folded above it —
@@ -313,7 +315,7 @@ fn raise_inner(
     } else {
         super::hooks::Startup::PreSpawn
     };
-    let (deltas, stdin_bytes) =
+    let (deltas, mut stdin_bytes) =
         super::hooks::run_startup(name, meta, instruction, &plan, attempt, &base_env, stage)?;
 
     // THE DELIVERED ENV: the deltas OVERLAY the
@@ -425,16 +427,47 @@ fn raise_inner(
     // Allocate input descriptors before exec: a failed clone cannot
     // strand a live child. The feed may block independently of Ctrl-C.
     let interrupt = master_input(&*pair.master).context(WriterSnafu)?;
+
+    // THE CHILD'S STDIN, THREE SHAPES. A process reads the PTY slave,
+    // a hook's piped stdout riding the master ahead of the watcher's
+    // stop byte; so does a task while no hook pipes into it — the
+    // executor's keystrokes arrive through the master. A task whose
+    // LAST startup hook pipes its stdin gets a real PIPE instead:
+    // exactly the hook's bytes, then EOF (ruled — the task's stdin is
+    // closed behind the redirected value). Nothing typed joins them,
+    // the line discipline echoes nothing, and no canonical line cap
+    // trims them. The executor's channel is dropped undrained.
+    let piped = input.is_some() && stdin_bytes.is_some();
+    let pipe = if piped {
+        input = None;
+        stdin_bytes.take()
+    } else {
+        None
+    };
     let feed = (stdin_bytes.is_some() || input.is_some())
         .then(|| master_input(&*pair.master))
         .transpose()
         .context(WriterSnafu)?;
     write_separator(meta, instruction, attempt, reason);
 
-    let mut child =
-        crate::supervisor::pty_alloc::exec_with_retry(&*pair.slave, &cmd).context(ExecSnafu {
-            cmd: plan.cmd.clone(),
-        })?;
+    let (mut child, pipe) = if piped {
+        let (child, stdin) =
+            crate::supervisor::pty_alloc::exec_with_piped_stdin(&*pair.master, &cmd).context(
+                ExecSnafu {
+                    cmd: plan.cmd.clone(),
+                },
+            )?;
+        (child, pipe.map(|bytes| (stdin, bytes)))
+    } else {
+        (
+            crate::supervisor::pty_alloc::exec_with_retry(&*pair.slave, &cmd).context(
+                ExecSnafu {
+                    cmd: plan.cmd.clone(),
+                },
+            )?,
+            None,
+        )
+    };
     let pid = child
         .process_id()
         .expect("a spawned child always has a pid");
@@ -460,12 +493,22 @@ fn raise_inner(
         }
     };
 
-    if let Some(mut feed) = feed {
+    if let Some((mut stdin, bytes)) = pipe {
         std::thread::Builder::new()
             .name(format!("stdin-feed-{name}"))
             .spawn(move || {
-                // One writer keeps queued exec input (including EOF) behind
-                // the last hook's bytes, even when the PTY blocks.
+                // The hook's bytes, then EOF — the writer's drop. A
+                // child that exits without reading ends this in EPIPE.
+                let _ = stdin.write_all(&bytes);
+            })
+            .expect("the stdin feed thread spawns");
+    } else if let Some(mut feed) = feed {
+        std::thread::Builder::new()
+            .name(format!("stdin-feed-{name}"))
+            .spawn(move || {
+                // A process's hook bytes ride the PTY first; a task's
+                // queued exec input (EOF included) follows the PTY's
+                // pace, however long it blocks.
                 if let Some(bytes) = stdin_bytes
                     && feed.write_all(&bytes).is_err()
                 {

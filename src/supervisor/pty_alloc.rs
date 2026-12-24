@@ -15,6 +15,9 @@ use portable_pty::PtySize;
 use portable_pty::native_pty_system;
 
 use std::io::Error as IoError;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// The asks each pressure point gets before the raise gives up. FIVE,
@@ -128,6 +131,133 @@ pub(crate) fn exec_with_retry(
     cmd: &CommandBuilder,
 ) -> anyhow::Result<Box<dyn portable_pty::Child + Send + Sync>> {
     with_retry("the exec", || slave.spawn_command(cmd.clone()))
+}
+
+/// [`SlavePty::spawn_command`] for the one child whose stdin is a
+/// PIPE — a task whose last startup hook pipes its stdin. The crate
+/// wires the slave to all three descriptors and keeps its `Command`
+/// conversion private, so this rebuilds that command from the
+/// builder's public parts and repeats the crate's pre-exec ritual step
+/// for step: the same signal resets, the unblocked mask, `setsid`, the
+/// PTY as the controlling terminal (asked through stdout — stdin is
+/// the pipe), the swept descriptors. stdout and stderr stay the slave;
+/// the env, the cwd and the argv keep the crate's laws — the declared
+/// directory while it exists else `HOME`, `SHELL` beside the builder's
+/// entries, the first argument as `argv[0]`, a cwd-relative program
+/// resolved against that directory. The ONE divergence is the voice of
+/// a program nothing can run: the exec's own refusal, not the crate's
+/// PATH census — the same `spawn failed` either way. The
+/// caller owns the returned writer; its drop is the child's EOF.
+pub(crate) fn exec_with_piped_stdin(
+    master: &dyn portable_pty::MasterPty,
+    cmd: &CommandBuilder,
+) -> anyhow::Result<(
+    Box<dyn portable_pty::Child + Send + Sync>,
+    std::process::ChildStdin,
+)> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let tty = master
+        .tty_name()
+        .ok_or_else(|| anyhow::anyhow!("the pty slave has no name"))?;
+    let slave = || {
+        std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            // The parent's copies close at its own execs; the child's
+            // are dup2'd onto the descriptors and then swept.
+            .custom_flags(libc::O_CLOEXEC)
+            .open(&tty)
+    };
+    with_retry("the exec", || {
+        let mut command = command_like_the_crate(cmd);
+        command
+            .stdin(std::process::Stdio::piped())
+            .stdout(slave()?)
+            .stderr(slave()?);
+        // SAFETY: the ritual is the crate's own — async-signal-safe
+        // calls between the fork and the exec.
+        #[allow(unsafe_code)]
+        unsafe {
+            command.pre_exec(the_crate_ritual);
+        }
+        let mut child = command.spawn()?;
+        let stdin = child.stdin.take().expect("stdin was piped");
+        let child: Box<dyn portable_pty::Child + Send + Sync> = Box::new(child);
+        Ok((child, stdin))
+    })
+}
+
+/// The crate's `Command`, built from what the builder publishes.
+fn command_like_the_crate(cmd: &CommandBuilder) -> std::process::Command {
+    let argv = cmd.get_argv();
+    // The crate's cwd law: the declared directory while it exists,
+    // else `HOME`.
+    let dir = cmd
+        .get_cwd()
+        .map(PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .or_else(|| cmd.get_env("HOME").map(PathBuf::from));
+    // The crate resolves a cwd-relative program (`./x`, `../x`) against
+    // that directory before the exec — a shebang script's `$0` is
+    // absolute there. A bare name's PATH walk and an absolute path read
+    // the same through `execvp`.
+    let program = Path::new(&argv[0]);
+    let cwd_relative = matches!(
+        program.components().next(),
+        Some(std::path::Component::CurDir | std::path::Component::ParentDir)
+    );
+    let program = match (cwd_relative, dir.as_deref()) {
+        (true, Some(dir)) => dir.join(program),
+        _ => program.to_path_buf(),
+    };
+    let mut command = std::process::Command::new(program);
+    command.arg0(&argv[0]);
+    command.args(&argv[1..]);
+    if let Some(dir) = dir {
+        command.current_dir(dir);
+    }
+    command.env_clear();
+    command.env("SHELL", cmd.get_shell());
+    command.envs(cmd.iter_full_env_as_str());
+    command
+}
+
+/// The crate's pre-exec ritual, in its order.
+fn the_crate_ritual() -> std::io::Result<()> {
+    // SAFETY: between the fork and the exec this closure may call only
+    // what is async-signal-safe — these are: `signal`, `sigprocmask`,
+    // `setsid`, `ioctl`, and the crate's own fd sweep. Each borrows
+    // only its arguments; nothing allocates.
+    #[allow(unsafe_code)]
+    unsafe {
+        // The inherited dispositions the child must not keep.
+        for signo in [
+            libc::SIGCHLD,
+            libc::SIGHUP,
+            libc::SIGINT,
+            libc::SIGQUIT,
+            libc::SIGTERM,
+            libc::SIGALRM,
+        ] {
+            libc::signal(signo, libc::SIG_DFL);
+        }
+        // The empty set: no signal stays blocked.
+        let empty: libc::sigset_t = std::mem::zeroed();
+        libc::sigprocmask(libc::SIG_SETMASK, &empty, std::ptr::null_mut());
+        // The session's leader; a fresh fork never leads one, so the
+        // call cannot fail — and must refuse rather than run ungrouped.
+        if libc::setsid() == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // The PTY as the controlling terminal. std wired the
+        // descriptors before this ran, and stdout is the slave.
+        #[allow(clippy::cast_lossless)]
+        if libc::ioctl(libc::STDOUT_FILENO, libc::TIOCSCTTY as _, 0) == -1 {
+            return Err(std::io::Error::last_os_error());
+        }
+        portable_pty::unix::close_random_fds();
+        Ok(())
+    }
 }
 
 /// [`MasterPty::try_clone_reader`] behind the same retry — fd

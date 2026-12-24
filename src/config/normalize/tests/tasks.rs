@@ -25,7 +25,6 @@ fn tasks_refuse_process_only_keys() {
         "on_healthy",
         "check",
         "watches",
-        "seals",
         "screen",
         "snapshot_file",
         "stop_timeout",
@@ -67,6 +66,7 @@ tasks:
     env_file: vars
     strip_env_prefixes: [CI_]
     secrets: [{name: password, env: PASSWORD}]
+    seals: [seal-me]
     before_init: [{cmd: prepare, stdout_piped_to: stdin}]
     post_cleanup: [{cmd: tidy}]
     categories: [local]
@@ -85,6 +85,7 @@ tasks:
         crate::entity::StdoutPipe::Stdin
     );
     assert_eq!(task.post_cleanup.len(), 1);
+    assert_eq!(task.seals, [std::path::PathBuf::from("seal-me")]);
     assert_eq!(resolved.processes.len(), 1);
     for (from, to) in [
         ("name: job", "name: app"),

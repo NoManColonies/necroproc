@@ -196,8 +196,8 @@ plus the split key:
 - `tasks` — short commands started by `necroproc exec NAME`. Each task
   requires `name` and `cmd`. Optional fields: `args`, `cwd`, `env`,
   `env_files` (`env_file`), `env_whitelist` (`env_filters`),
-  `strip_env_prefixes`, `secrets`, `categories`, `before_init` and
-  `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
+  `strip_env_prefixes`, `secrets`, `seals`, `categories`, `before_init`
+  and `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
   `pre_spawn`, `postmortem`, `on_restart` and `on_healthy`, are rejected.
   Names are unique across tasks and processes. Categories must be declared
   in the same file; category commands select processes only. Paths and
@@ -207,10 +207,14 @@ plus the split key:
   Task `before_init` hooks accept the same `stdout_piped_to` settings as
   process `pre_spawn`: `screen` (default), `env_bequest` for `KEY=VALUE`
   lines passed to later hooks and the task, or `stdin` to feed the next
-  hook. On the last hook, `stdin` feeds the task before `exec` input.
-  Task `post_cleanup` and process `before_init` remain screen-only.
+  hook. When the LAST hook uses `stdin`, its output is the task's whole
+  stdin: a pipe that closes behind the value, so the task reads it once,
+  untrimmed and with a real EOF. `exec` then forwards nothing from the
+  terminal; its ctrl-c still stops the task. Task `post_cleanup` and
+  process `before_init` remain screen-only.
 
-  Only one run per name can be active. `exec` forwards stdin and returns
+  Only one run per name can be active. `exec` forwards stdin unless the
+  last hook pipes it, and returns
   the child's exit code. Closing it stops the task, as does `necroproc
   abort NAME`. `necroproc inspect NAME` prints the latest terminal history
   and follows an active run. Starting again replaces the history.
@@ -283,12 +287,14 @@ plus the split key:
   watcher re-targets onto the fresh set. A deleted file
   restarts nothing — the failure surfaces at the next raise, through
   the spawn-failure family (a vanished tree root the same way).
-  `seals` lists files and directories at process level only. For example,
+  `seals` lists files and directories at process and task level, never
+  in a preset. For example,
   `seals: [./launch.sh, ./scripts]` covers the script and the entire
   directory. Paths expand like process-level `watches`, using each
-  preset's effective working directory. On macOS a nonempty list
-  requires the same owner approval as `secrets`. `config seal` records
-  every preset's paths, including missing paths and idle processes.
+  preset's or task's effective working directory. On macOS a nonempty
+  list requires the same owner approval as `secrets` — for a task, at
+  `exec`. `config seal` records every preset's and task's paths,
+  including missing paths and idle processes.
   A content change, deletion or creation breaks the seal until you run
   `config seal` again. Editing the list or its files causes no restart
   on its own. `watches` and `env_files` keep their usual restart rules.

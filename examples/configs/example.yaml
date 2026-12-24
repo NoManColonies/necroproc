@@ -85,6 +85,7 @@ processes:
 
 tasks:
   - name: stdin-redirecter
+    categories: [task_B]
     cmd: cat
     cwd: "~"
     before_init:

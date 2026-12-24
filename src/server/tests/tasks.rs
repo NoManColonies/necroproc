@@ -14,6 +14,7 @@ async fn tasks_ignore_head_and_refuse_a_stale_input_grant() {
     let name = ProcessName::new("probe");
     assert!(f.api.grimoire.tasks.get(&name).unwrap().is_none());
     let first = client.get(format!("{url}/exec")).send().await.unwrap();
+    assert_eq!(first.headers()["x-task-stdin"], "executor");
     let old = first.headers()["x-task-input"].clone();
     f.request("/tasks/probe/abort", "", "200").await;
     let next = client.get(format!("{url}/exec")).send().await.unwrap();
@@ -111,4 +112,63 @@ async fn tasks_land_on_done_and_crash_and_keep_the_process_catalog_unchanged() {
         assert!(f.api.grimoire.metadata(&name).is_none());
     }
     assert_eq!(serde_json::to_string(&State::Done).unwrap(), "\"done\"");
+}
+
+#[tokio::test]
+async fn tasks_with_a_piped_stdin_refuse_executor_input_and_echo_nothing() {
+    let yaml = format!(
+        "{CONFIG}\ntasks:\n  - {{name: fed, cmd: /bin/cat, before_init: [{{cmd: /bin/echo, args: [ONLY-ONCE-7f3a], stdout_piped_to: stdin}}]}}\n"
+    );
+    let f = Fixture::configured(&yaml, |_, _| false).await;
+    let client = reqwest::Client::builder()
+        .unix_socket(f.socket.clone())
+        .build()
+        .unwrap();
+    let url = "http://necroproc/tasks/fed";
+    let response = client.get(format!("{url}/exec")).send().await.unwrap();
+    assert_eq!(response.headers()["x-task-stdin"], "hook");
+    let token = response.headers()["x-task-input"].clone();
+    let text = String::from_utf8_lossy(&response.bytes().await.unwrap()).into_owned();
+    // The hook's banner, then `cat`'s copy — never a terminal echo between.
+    assert_eq!(text.matches("ONLY-ONCE-7f3a").count(), 2, "{text}");
+    let status = client
+        .post(format!("{url}/input"))
+        .header("x-task-input", token)
+        .body("typed")
+        .send()
+        .await
+        .unwrap()
+        .status();
+    assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn task_seals_join_the_daemon_seal_and_exec_asks_once_one_breaks() {
+    let yaml =
+        format!("{CONFIG}\ntasks:\n  - {{name: deploy, cmd: /bin/true, seals: [./deploy.sh]}}\n");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let prompts = seen.clone();
+    let f = Fixture::configured(&yaml, move |reason, _| {
+        prompts.lock().push(reason.clone());
+        reason == "Seal configuration"
+    })
+    .await;
+    let script = f.socket.parent().unwrap().join("deploy.sh");
+    std::fs::write(&script, "one").unwrap();
+    // Unsealed: a task with seals consumes, so `exec` asks — and refuses.
+    assert!(get(&f.socket, "/tasks/deploy/exec").await.0.contains("403"));
+    assert_eq!(*seen.lock(), ["Execute task: deploy"]);
+    f.request("/config/seal", "", "200").await;
+    assert!(
+        f.api.config.seal_paths().contains(&script),
+        "the task's path is the daemon seal's"
+    );
+    assert!(get(&f.socket, "/tasks/deploy/exec").await.0.contains("200"));
+    assert_eq!(seen.lock().len(), 2, "the intact seal bypassed the exec");
+    // The sealed script changes: the next exec rechecks, finds the seal
+    // broken and asks again.
+    std::fs::write(&script, "two").unwrap();
+    assert!(get(&f.socket, "/tasks/deploy/exec").await.0.contains("403"));
+    assert_eq!(seen.lock().last().unwrap(), "Execute task: deploy");
+    assert!(!f.api.config.seal_state().1);
 }

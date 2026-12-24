@@ -4,8 +4,8 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
-fn tasks_route_init_stdout_through_hooks_before_exec_input() {
-    let dir = temp_e2e_dir("tasks-init-");
+fn tasks_pipe_the_last_init_hook_into_a_stdin_closed_behind_it() {
+    let dir = temp_e2e_dir("tasks-pipe-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("config.yaml");
     std::fs::write(
@@ -14,18 +14,21 @@ fn tasks_route_init_stdout_through_hooks_before_exec_input() {
             r#"
 server: {{socket: {}}}
 tasks:
+  - name: redirecter
+    cmd: cat
+    cwd: "~"
+    before_init: [{{cmd: /bin/echo, args: ["Hello world!"], stdout_piped_to: stdin}}]
   - name: chain
     before_init:
-      - cmd: /bin/echo
-        args: [TASK_COLOR=blue]
-        stdout_piped_to: stdin
-      - cmd: /bin/cat
-        stdout_piped_to: env_bequest
-      - cmd: /bin/echo
-        args: ["hook-$TASK_COLOR"]
-        stdout_piped_to: stdin
+      - {{cmd: /bin/echo, args: [TASK_COLOR=blue], stdout_piped_to: stdin}}
+      - {{cmd: /bin/cat, stdout_piped_to: env_bequest}}
+      - {{cmd: /bin/echo, args: ["hook-$TASK_COLOR"], stdout_piped_to: stdin}}
     cmd: /bin/sh
-    args: ["-c", 'read first && read second && echo "result:$$TASK_COLOR:$$first:$$second"']
+    args: ["-c", 'read line; printf "got:%s:%s\n" "$$TASK_COLOR" "$$line"; exit 3']
+  - name: long
+    cmd: wc
+    args: [-c]
+    before_init: [{{cmd: /bin/sh, args: [-c, "printf 'x%.0s' $$(seq 6000)"], stdout_piped_to: stdin}}]
 "#,
             socket.display()
         ),
@@ -33,26 +36,52 @@ tasks:
     .unwrap();
     let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
     assert!(wait_for_socket(&socket));
-    let mut child = spawn_cli(
-        &dir,
-        &["exec", "chain", "--config", config.to_str().unwrap()],
-        &[],
-    )
-    .stdin(Stdio::piped())
-    .spawn()
-    .unwrap();
-    child.stdin.take().unwrap().write_all(b"client\n").unwrap();
+    let path = config.to_str().unwrap();
+
+    // The executor's stdin stays OPEN: only the hook's EOF can end `cat`.
+    // The value shows twice — the hook's banner, then `cat`'s copy — never
+    // a third time as the terminal's echo of "typed" bytes.
+    let mut child = spawn_cli(&dir, &["exec", "redirecter", "--config", path], &[])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let held = child.stdin.take().unwrap();
     let status = wait_exit(&mut child, 8);
     let out = child.wait_with_output().unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
+    assert!(status.success(), "{text}");
+    assert_eq!(text.matches("Hello world!").count(), 2, "{text}");
+    drop(held);
+
+    // A bequest before the pipe; the executor's typed line never joins.
+    let mut child = spawn_cli(&dir, &["exec", "chain", "--config", path], &[])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"typed-by-executor\n")
+        .unwrap();
+    let status = wait_exit(&mut child, 8);
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(status.code(), Some(3), "{text}");
     assert!(
-        status.success() && text.contains("result:blue:hook-blue:client"),
+        text.contains("got:blue:hook-blue") && !text.contains("typed-by-executor"),
         "{text}"
     );
     assert!(
         text.contains("before-init #3") && !text.contains("pre-spawn"),
         "{text}"
     );
+
+    // Past the terminal's line cap: no canonical buffer trims a pipe.
+    let out = run_cli(&dir, &["exec", "long", "--config", path]);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success() && text.contains("6000"), "{text}");
+
     post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
 }

@@ -24,6 +24,9 @@ pub(crate) struct Run {
     pub exit: watch::Sender<Option<u8>>,
     pub input: Mutex<Option<mpsc::Sender<bytes::Bytes>>>,
     pub token: String,
+    /// The last startup hook pipes this task's stdin: the executor's
+    /// bytes have no way in and are refused.
+    pub piped_stdin: bool,
 }
 
 impl Run {
@@ -163,6 +166,7 @@ impl Grimoire {
             exit: watch::channel(None).0,
             input: Mutex::new(Some(tx)),
             token,
+            piped_stdin: body.pipes_stdin(),
         });
         slot.last = Some(run.clone());
         let active = run.clone();

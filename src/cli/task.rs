@@ -143,6 +143,14 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
 
     let route = format!("/tasks/{name}/exec?framed=true");
     let mut reply = client.task_stream(&route).await.map_err(task_refusal)?;
+    // A task whose last startup hook pipes its stdin takes nothing from
+    // this terminal: no raw mode and no forwarded bytes — its Ctrl-C
+    // stays the terminal's own and ends this client like any hang-up.
+    let piped = reply
+        .headers()
+        .get("x-task-stdin")
+        .and_then(|v| v.to_str().ok())
+        == Some("hook");
     let token = reply
         .headers()
         .get("x-task-input")
@@ -154,14 +162,22 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
             .build()
         })?
         .to_owned();
-    let _raw = if std::io::stdin().is_terminal() {
+    let _raw = if !piped && std::io::stdin().is_terminal() {
         crossterm::terminal::enable_raw_mode().context(IoSnafu)?;
         Some(Raw)
     } else {
         None
     };
     let input_route = format!("/tasks/{name}/input");
-    let mut input = std::pin::pin!(client.task_input(&input_route, &token, stdin_body()));
+    let mut input = std::pin::pin!(async {
+        if piped {
+            return;
+        }
+        // A short task may exit before the input POST reaches it.
+        if let Err(err) = client.task_input(&input_route, &token, stdin_body()).await {
+            tracing::debug!("task input ended: {err}");
+        }
+    });
     let mut sending = true;
     let mut out = stdout();
     let mut buffer = BytesMut::new();
@@ -170,11 +186,7 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
             _ = terminate.recv() => return Ok(ExitCode::FAILURE),
             _ = hangup.recv() => return Ok(ExitCode::FAILURE),
             _ = winch.recv() => if let Some((_, grant)) = &seat { resize(&client, grant).await?; },
-            result = &mut input, if sending => {
-                sending = false;
-                // A short task may exit before the input POST reaches it.
-                if let Err(err) = result { tracing::debug!("task input ended: {err}"); }
-            }
+            _ = &mut input, if sending => sending = false,
             data = reply.chunk() => {
                 let bytes = data.context(RequestSnafu { route: route.clone() })?
                     .ok_or_else(|| StreamEndedSnafu { route: route.clone() }.build())?;
