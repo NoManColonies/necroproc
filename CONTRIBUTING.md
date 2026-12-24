@@ -204,6 +204,12 @@ plus the split key:
   environment expansion follow process shorthand. Env files are read
   afresh on each run; edits leave a running task alone.
 
+  Task `before_init` hooks accept the same `stdout_piped_to` settings as
+  process `pre_spawn`: `screen` (default), `env_bequest` for `KEY=VALUE`
+  lines passed to later hooks and the task, or `stdin` to feed the next
+  hook. On the last hook, `stdin` feeds the task before `exec` input.
+  Task `post_cleanup` and process `before_init` remain screen-only.
+
   Only one run per name can be active. `exec` forwards stdin and returns
   the child's exit code. Closing it stops the task, as does `necroproc
   abort NAME`. `necroproc inspect NAME` prints the latest terminal history

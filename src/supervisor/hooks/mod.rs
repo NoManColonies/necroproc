@@ -92,7 +92,10 @@
 //! stops only the hook list, never the ending) with none
 //! either — the ending's walk needs no verdict, only the last rites.
 //! Both take [`LifecycleHook`]s — plain scripts, the screen voice is
-//! their only voice, so they stream live from birth.
+//! their only voice, so they stream live from birth. A task's
+//! `before_init` hooks are the exception: they ride the pre-spawn
+//! body as `Startup::TaskInit`, pipes and bequest included, under
+//! the book-end's banners and `BeforeInit` failure.
 
 mod build;
 mod run;
@@ -214,6 +217,16 @@ impl Watch {
 /// the walk's end) — the main command's stdin bytes.
 pub(super) type PreSpawnYield = (BTreeMap<String, String>, Option<Vec<u8>>);
 
+/// The stage a startup walk speaks: a process's `pre_spawn` liturgy,
+/// or a task's `before_init` hooks riding the same body. The stage
+/// owns the banners' label and the failure's variant and nothing
+/// else — the pipes, the bequest and the chain are one law.
+#[derive(Clone, Copy)]
+pub(super) enum Startup {
+    PreSpawn,
+    TaskInit,
+}
+
 /// The spawn-time agg — daemon ⊕ the plan's four expanded env maps
 /// (process file, process map, preset file, preset map, in merge
 /// order), its `PWD` set to the plan's EFFECTIVE directory (121 — the
@@ -248,16 +261,8 @@ pub(super) fn spawn_agg_base(
     base
 }
 
-/// THE PRE-SPAWN WALK: every hook in order, its deltas accumulating,
-/// its stdout — when it pipes — carried to the NEXT hook's stdin (or,
-/// past the last hook, returned for the main command's injection).
-/// Any hook failure (non-zero exit, the script refusing to spawn, its
-/// timeout) crashes the WHOLE raise — `Err(PreSpawn)`, the raise lands
-/// as `Crashed(PreSpawnFailed)` and revives re-walk the liturgy. The
-/// `Dying` abort (the state leaving `Rising` mid-walk) returns
-/// `Err(Abandoned)` — the killer owns the ending, nothing here speaks
-/// a crash over it. No hooks → an empty delta set, no bytes, zero
-/// work: the caller keeps yesterday's env rule byte-for-byte.
+/// The pre-spawn stage of `run_startup`, for the walk's unit pins.
+#[cfg(test)]
 pub(super) fn run_pre_spawn(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -265,6 +270,37 @@ pub(super) fn run_pre_spawn(
     plan: &SpawnPlan,
     attempt: u32,
     daemon_env: &BTreeMap<String, String>,
+) -> Result<PreSpawnYield, SpawnError> {
+    run_startup(
+        name,
+        meta,
+        instruction,
+        plan,
+        attempt,
+        daemon_env,
+        Startup::PreSpawn,
+    )
+}
+
+/// THE STARTUP WALK: every hook in order, its deltas accumulating,
+/// its stdout — when it pipes — carried to the NEXT hook's stdin (or,
+/// past the last hook, returned for the main command's injection).
+/// Any hook failure (non-zero exit, the script refusing to spawn, its
+/// timeout) crashes the WHOLE raise — `Err(PreSpawn)` on a process's
+/// stage, the raise landing `Crashed(PreSpawnFailed)` and revives
+/// re-walking the liturgy; `Err(BeforeInit)` on a task's. The
+/// `Dying` abort (the state leaving `Rising` mid-walk) returns
+/// `Err(Abandoned)` — the killer owns the ending, nothing here speaks
+/// a crash over it. No hooks → an empty delta set, no bytes, zero
+/// work: the caller keeps yesterday's env rule byte-for-byte.
+pub(super) fn run_startup(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    plan: &SpawnPlan,
+    attempt: u32,
+    daemon_env: &BTreeMap<String, String>,
+    stage: Startup,
 ) -> Result<PreSpawnYield, SpawnError> {
     let hooks = &instruction.pre_spawn;
     if hooks.is_empty() {
@@ -291,8 +327,30 @@ pub(super) fn run_pre_spawn(
     // feed is hook N−1's capture; past the last hook the carry is the
     // return, headed for the main command's injection.
     let mut carried: Option<Vec<u8>> = None;
+    let label = match stage {
+        Startup::PreSpawn => "pre-spawn",
+        Startup::TaskInit => "before-init",
+    };
     for (index, hook) in hooks.iter().enumerate() {
         let number = index + 1;
+        let failure = |detail: String| {
+            meta.write_banner(&format!("{label} #{number} failed ({detail})"));
+            let cmd = hook.cmd.clone();
+            match stage {
+                Startup::PreSpawn => PreSpawnSnafu {
+                    index: number,
+                    cmd,
+                    detail,
+                }
+                .build(),
+                Startup::TaskInit => BeforeInitSnafu {
+                    index: number,
+                    cmd,
+                    detail,
+                }
+                .build(),
+            }
+        };
         let built = match build_hook(
             &facts,
             hook,
@@ -302,20 +360,12 @@ pub(super) fn run_pre_spawn(
             plan.cwd.as_deref(),
         ) {
             Ok(built) => built,
-            Err(err) => {
-                meta.write_banner(&format!("pre-spawn #{number} failed ({err})"));
-                return Err(PreSpawnSnafu {
-                    index: number,
-                    cmd: hook.cmd.clone(),
-                    detail: err.to_string(),
-                }
-                .build());
-            }
+            Err(err) => return Err(failure(err.to_string())),
         };
 
         // The start separator — the daemon signs the edges, the hook
         // speaks between them.
-        meta.write_banner(&format!("pre-spawn #{number}: {}", argv_line(&built)));
+        meta.write_banner(&format!("{label} #{number}: {}", argv_line(&built)));
 
         let run = run_one_hook(
             meta,
@@ -327,27 +377,20 @@ pub(super) fn run_pre_spawn(
         );
         match run.ending {
             HookEnding::Abandoned => {
-                meta.write_banner(&format!("pre-spawn #{number} aborted"));
+                meta.write_banner(&format!("{label} #{number} aborted"));
                 return Err(AbandonedSnafu {
-                    detail: format!("pre-spawn hook #{number} was aborted mid-run"),
+                    detail: format!("{label} hook #{number} was aborted mid-run"),
                 }
                 .build());
             }
             HookEnding::TimedOut(window) => {
-                let detail = format!("timeout after {}", humanize(window));
-                meta.write_banner(&format!("pre-spawn #{number} failed ({detail})"));
-                return Err(PreSpawnSnafu {
-                    index: number,
-                    cmd: hook.cmd.clone(),
-                    detail,
-                }
-                .build());
+                return Err(failure(format!("timeout after {}", humanize(window))));
             }
             HookEnding::Exited(status) if status.success() => {
                 settle_ok_hook(
                     &facts,
                     meta,
-                    &format!("pre-spawn #{number}"),
+                    &format!("{label} #{number}"),
                     hook.stdout_piped_to,
                     &run,
                     &built,
@@ -376,13 +419,7 @@ pub(super) fn run_pre_spawn(
                     meta.write_output(&run.stdout);
                     meta.write_output(&run.stderr);
                 }
-                meta.write_banner(&format!("pre-spawn #{number} failed ({detail})"));
-                return Err(PreSpawnSnafu {
-                    index: number,
-                    cmd: hook.cmd.clone(),
-                    detail,
-                }
-                .build());
+                return Err(failure(detail));
             }
         }
     }

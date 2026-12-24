@@ -153,8 +153,8 @@ pub(super) fn master_input(master: &dyn MasterPty) -> anyhow::Result<std::fs::Fi
 /// before the pump exists), so ordering on the screen is exact.
 ///
 /// stdin is the pty slave — portable-pty wires it and offers no override
-/// (the crate has no stdin knob). Only a pre-spawn stdin feed and
-/// the watcher's stop byte write through the master.
+/// (the crate has no stdin knob). Hook feeds, task input and the
+/// watcher's stop byte write through the master.
 pub fn raise(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -163,7 +163,40 @@ pub fn raise(
     reason: RaiseReason,
     progress: Option<&crate::supervisor::progress::Emitter>,
 ) -> Result<Raised, SpawnError> {
-    let result = raise_inner(name, meta, instruction, attempt, reason, progress);
+    raise_with_input(name, meta, instruction, attempt, reason, progress, None)
+}
+
+type TaskInput = tokio::sync::mpsc::Receiver<bytes::Bytes>;
+
+/// A task's one attempt: the same body as `raise`, walked as the
+/// task's `before_init` stage, the executor's queued input handed to
+/// the PTY writer behind the last hook's stdin bytes.
+pub(super) fn raise_task(
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    input: TaskInput,
+) -> Result<Raised, SpawnError> {
+    raise_with_input(
+        &instruction.process,
+        meta,
+        instruction,
+        1,
+        RaiseReason::Spawn,
+        None,
+        Some(input),
+    )
+}
+
+fn raise_with_input(
+    name: &ProcessName,
+    meta: &Arc<ProcessMetadata>,
+    instruction: &ProcessInstruction,
+    attempt: u32,
+    reason: RaiseReason,
+    progress: Option<&crate::supervisor::progress::Emitter>,
+    input: Option<TaskInput>,
+) -> Result<Raised, SpawnError> {
+    let result = raise_inner(name, meta, instruction, attempt, reason, progress, input);
     if let Err(ref err) = result
         && !matches!(
             err,
@@ -185,6 +218,7 @@ fn raise_inner(
     attempt: u32,
     reason: RaiseReason,
     progress: Option<&crate::supervisor::progress::Emitter>,
+    input: Option<TaskInput>,
 ) -> Result<Raised, SpawnError> {
     // Capture the daemon base env ONCE per attempt (the inherited
     // environment, verbatim, then THE SERVER LAYER folded above it —
@@ -272,8 +306,15 @@ fn raise_inner(
     if let Some(emitter) = progress {
         emitter.waiting_pre_spawn();
     }
+    // Only a task brings an input channel, and a task's startup hooks
+    // are its `before_init`: the stage follows the channel.
+    let stage = if input.is_some() {
+        super::hooks::Startup::TaskInit
+    } else {
+        super::hooks::Startup::PreSpawn
+    };
     let (deltas, stdin_bytes) =
-        super::hooks::run_pre_spawn(name, meta, instruction, &plan, attempt, &base_env)?;
+        super::hooks::run_startup(name, meta, instruction, &plan, attempt, &base_env, stage)?;
 
     // THE DELIVERED ENV: the deltas OVERLAY the
     // expanded, agg'ed env maps — the full spawn-time env ⊕
@@ -384,8 +425,8 @@ fn raise_inner(
     // Allocate input descriptors before exec: a failed clone cannot
     // strand a live child. The feed may block independently of Ctrl-C.
     let interrupt = master_input(&*pair.master).context(WriterSnafu)?;
-    let feed = stdin_bytes
-        .map(|bytes| master_input(&*pair.master).map(|file| (file, bytes)))
+    let feed = (stdin_bytes.is_some() || input.is_some())
+        .then(|| master_input(&*pair.master))
         .transpose()
         .context(WriterSnafu)?;
     write_separator(meta, instruction, attempt, reason);
@@ -419,11 +460,24 @@ fn raise_inner(
         }
     };
 
-    if let Some((mut feed, bytes)) = feed {
+    if let Some(mut feed) = feed {
         std::thread::Builder::new()
             .name(format!("stdin-feed-{name}"))
             .spawn(move || {
-                let _ = feed.write_all(&bytes);
+                // One writer keeps queued exec input (including EOF) behind
+                // the last hook's bytes, even when the PTY blocks.
+                if let Some(bytes) = stdin_bytes
+                    && feed.write_all(&bytes).is_err()
+                {
+                    return;
+                }
+                if let Some(mut input) = input {
+                    while let Some(chunk) = input.blocking_recv() {
+                        if feed.write_all(&chunk).is_err() {
+                            break;
+                        }
+                    }
+                }
             })
             .expect("the stdin feed thread spawns");
     }

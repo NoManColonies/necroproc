@@ -30,8 +30,9 @@ pub struct Task {
     pub strip_env_prefixes: Vec<String>,
     #[serde(default)]
     pub secrets: Vec<crate::entity::SecretRef>,
+    /// Route stdout to the screen, the next command's stdin, or the environment.
     #[serde(default)]
-    pub before_init: Vec<crate::entity::LifecycleHook>,
+    pub before_init: Vec<crate::entity::HookScript>,
     #[serde(default)]
     pub post_cleanup: Vec<crate::entity::LifecycleHook>,
     /// Labels declared in this file. Category commands select processes only.
@@ -51,7 +52,9 @@ impl Task {
             env_whitelist: self.env_whitelist,
             strip_env_prefixes: self.strip_env_prefixes,
             secrets: self.secrets,
-            before_init: self.before_init,
+            // Tasks have one startup stage. Use the instruction's pipe-capable
+            // hook list while keeping the public name `before_init`.
+            pre_spawn: self.before_init,
             post_cleanup: self.post_cleanup,
             categories: self.categories,
             ..Default::default()

@@ -2,6 +2,7 @@
 categories:
   - unstable
   - weirdo
+  - task_B
 
 processes:
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
@@ -81,3 +82,14 @@ processes:
       - "3000"
     depends_on: [bad-dependency]
     categories: [unstable]
+
+tasks:
+  - name: stdin-redirecter
+    cmd: cat
+    cwd: "~"
+    before_init:
+      - cmd: echo
+        args:
+          - "Hello world!"
+        stdout_piped_to: stdin
+

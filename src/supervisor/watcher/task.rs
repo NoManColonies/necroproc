@@ -8,10 +8,8 @@ use crate::entity::DeathReason;
 use crate::entity::ProcessInstruction;
 use crate::entity::State;
 use crate::error::spawn::SpawnError;
-use crate::supervisor::RaiseReason;
 use crate::supervisor::grimoire::tasks::Run;
 use crate::supervisor::spawn;
-use std::io::Write;
 use std::sync::Arc;
 use tokio::sync::mpsc;
 
@@ -33,12 +31,10 @@ pub(in crate::supervisor) async fn drive(
         }) {
             return Err(CrashReason::SpawnFailed);
         }
-        spawn::raise(&body.process, &meta, &body, 1, RaiseReason::Spawn, None).map_err(
-            |e| match e {
-                SpawnError::BeforeInit { .. } => CrashReason::BeforeInitFailed,
-                _ => CrashReason::SpawnFailed,
-            },
-        )
+        spawn::raise_task(&meta, &body, input).map_err(|e| match e {
+            SpawnError::BeforeInit { .. } => CrashReason::BeforeInitFailed,
+            _ => CrashReason::SpawnFailed,
+        })
     })
     .await
     .unwrap_or(Err(CrashReason::SpawnFailed));
@@ -48,17 +44,6 @@ pub(in crate::supervisor) async fn drive(
         Ok(raised) => {
             let mut child = ChildGuard::new(raised.child);
             let mut pump = Some(raised.pump);
-            if let Ok(mut writer) = spawn::master_input(&*raised.master) {
-                let mut input = input;
-                // A full PTY may block. Keep the stop ladder independent.
-                std::thread::spawn(move || {
-                    while let Some(chunk) = input.blocking_recv() {
-                        if writer.write_all(&chunk).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
             meta.state.send_if_modified(|state| {
                 if *state != State::Rising {
                     return false;

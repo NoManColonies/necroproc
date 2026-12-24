@@ -119,7 +119,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
             .get(&name)
             .and_then(|file| file.parent().map(Path::to_path_buf))
             .unwrap_or_else(|| dir.clone());
-        let normalized = normalize_process(process, &anchor, home)?;
+        let normalized = normalize_process(process, &anchor, home, "pre_spawn")?;
         processes.insert(name, normalized);
     }
 
@@ -132,7 +132,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
             .get(&name)
             .and_then(|p| p.parent())
             .unwrap_or(&dir);
-        let node = normalize_process(&process, anchor, home)?;
+        let node = normalize_process(&process, anchor, home, "before_init")?;
         check_categories(std::slice::from_ref(&process), &composition)?;
         tasks.insert(
             name,

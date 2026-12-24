@@ -41,11 +41,14 @@ const IMPLICIT_PRESET: &str = "default";
 /// Validate one process and map it to its resolved node. Unique
 /// process and preset names are the composer's guarantee (the name
 /// map's birthplace names the prior declaring file); this step owns
-/// the semantics.
+/// the semantics. `startup_key` is the config's name for the hooks on
+/// the `pre_spawn` list — a process's own, or a task's `before_init`,
+/// which rides that list — and names their secret defects' site.
 pub(super) fn normalize_process(
     process: &Process,
     config_dir: &Path,
     home: &Path,
+    startup_key: &'static str,
 ) -> Result<ResolvedProcess, ConfigError> {
     let name = ProcessName::new(process.name.clone());
 
@@ -113,7 +116,7 @@ pub(super) fn normalize_process(
         .map(|preset| {
             Ok((
                 PresetName::new(preset.name.clone()),
-                build_instruction(process, preset, config_dir, home)?,
+                build_instruction(process, preset, config_dir, home, startup_key)?,
             ))
         })
         .collect::<Result<BTreeMap<_, _>, ConfigError>>()?;
@@ -241,6 +244,7 @@ fn build_instruction(
     preset: &Preset,
     config_dir: &Path,
     home: &Path,
+    startup_key: &'static str,
 ) -> Result<ProcessInstruction, ConfigError> {
     // THE LOAD CHECK'S ANCHOR — WHERE THE WALK WILL READ (122's law,
     // the user's find): each static entry is checked at the anchor its
@@ -333,7 +337,7 @@ fn build_instruction(
         check_secret_refs(
             process,
             &hook.secrets,
-            Some(("pre_spawn", index + 1, &hook.cmd)),
+            Some((startup_key, index + 1, &hook.cmd)),
         )?;
     }
     for (index, hook) in preset.before_init.iter().enumerate() {

@@ -21,6 +21,14 @@ fn tasks_have_a_closed_flat_schema() {
     );
     let task = &schema["$defs"]["Task"];
     assert_eq!(task["additionalProperties"], false);
+    assert_eq!(
+        task["properties"]["before_init"]["items"]["$ref"],
+        "#/$defs/HookScript"
+    );
+    assert_eq!(
+        task["properties"]["post_cleanup"]["items"]["$ref"],
+        "#/$defs/LifecycleHook"
+    );
     for field in [
         "before_init",
         "post_cleanup",

@@ -87,7 +87,7 @@ async fn tasks_land_on_done_and_crash_and_keep_the_process_catalog_unchanged() {
         "{CONFIG}\ntasks:
   - {{name: ok, cmd: /bin/true}}
   - {{name: failed, cmd: /bin/false}}
-  - {{name: refused, cmd: /bin/true, before_init: [{{cmd: /bin/false}}]}}
+  - {{name: refused, cmd: /bin/true, before_init: [{{cmd: /bin/false, stdout_piped_to: stdin}}]}}
 "
     );
     let f = Fixture::configured(&yaml, |_, _| false).await;

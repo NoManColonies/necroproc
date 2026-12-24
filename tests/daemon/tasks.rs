@@ -4,6 +4,60 @@ use std::io::Write;
 use std::process::Stdio;
 
 #[test]
+fn tasks_route_init_stdout_through_hooks_before_exec_input() {
+    let dir = temp_e2e_dir("tasks-init-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("config.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server: {{socket: {}}}
+tasks:
+  - name: chain
+    before_init:
+      - cmd: /bin/echo
+        args: [TASK_COLOR=blue]
+        stdout_piped_to: stdin
+      - cmd: /bin/cat
+        stdout_piped_to: env_bequest
+      - cmd: /bin/echo
+        args: ["hook-$TASK_COLOR"]
+        stdout_piped_to: stdin
+    cmd: /bin/sh
+    args: ["-c", 'read first && read second && echo "result:$$TASK_COLOR:$$first:$$second"']
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let mut child = spawn_cli(
+        &dir,
+        &["exec", "chain", "--config", config.to_str().unwrap()],
+        &[],
+    )
+    .stdin(Stdio::piped())
+    .spawn()
+    .unwrap();
+    child.stdin.take().unwrap().write_all(b"client\n").unwrap();
+    let status = wait_exit(&mut child, 8);
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        status.success() && text.contains("result:blue:hook-blue:client"),
+        "{text}"
+    );
+    assert!(
+        text.contains("before-init #3") && !text.contains("pre-spawn"),
+        "{text}"
+    );
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+}
+
+#[test]
 fn tasks_take_terminal_geometry_and_receive_ctrl_c() {
     let dir = temp_e2e_dir("tasks-tty-");
     let socket = dir.join("daemon.sock");

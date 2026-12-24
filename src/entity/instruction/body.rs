@@ -191,10 +191,8 @@ pub struct SecretRef {
     pub env: String,
 }
 
-/// One hook script: a MINI-INSTRUCTION the daemon execs beside the
-/// process's own command — the unit of BOTH liturgies, the preset's
-/// `pre_spawn` walk (before the command) and its `postmortem` walk
-/// (after a witnessed death), run on the process's screen between the
+/// A hook script for task `before_init`, process `pre_spawn`, or
+/// process `postmortem`. It runs on the command's screen between the
 /// daemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE
 /// the forest — no pinning, no deps, never summary rows. The launcher
 /// fields are config vocabulary exactly like the main command's
@@ -426,7 +424,7 @@ impl<'de> Deserialize<'de> for HookScript {
     }
 }
 
-/// A plain lifecycle hook for `before_init`, `post_cleanup`,
+/// A plain lifecycle hook for process `before_init`, `post_cleanup`,
 /// `on_restart`, or `on_healthy`. Its output goes to the screen.
 /// The struct carries no `stdout_piped_to`, and `deny_unknown_fields`
 /// makes a stray stdout key (new or deprecated alias) a parse error

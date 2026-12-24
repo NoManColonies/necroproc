@@ -1,6 +1,21 @@
 use super::*;
 
 #[test]
+fn tasks_only_allow_stdout_routing_during_init() {
+    let yaml =
+        "tasks: [{name: job, cmd: x, before_init: [{cmd: prepare, stdout_piped_to: env_bequest}]}]";
+    assert!(yaml_serde::from_str::<Config>(yaml).is_ok());
+    for bad in [
+        yaml.replace("before_init", "post_cleanup"),
+        yaml.replace("tasks:", "processes:"),
+        yaml.replace("env_bequest", "unknown"),
+        yaml.replace("env_bequest", "stdin, stdout_as_env_bequest: true"),
+    ] {
+        assert!(yaml_serde::from_str::<Config>(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
 fn tasks_refuse_process_only_keys() {
     for key in [
         "presets",
@@ -52,7 +67,7 @@ tasks:
     env_file: vars
     strip_env_prefixes: [CI_]
     secrets: [{name: password, env: PASSWORD}]
-    before_init: [{cmd: prepare}]
+    before_init: [{cmd: prepare, stdout_piped_to: stdin}]
     post_cleanup: [{cmd: tidy}]
     categories: [local]
 "#;
@@ -65,7 +80,10 @@ tasks:
     let task = &resolved.tasks[&ProcessName::new("job")];
     assert_eq!(task.config_dir, nested.canonicalize().unwrap());
     assert!(task.implicit_default && task.preset.as_str() == "default");
-    assert_eq!(task.before_init.len(), 1);
+    assert_eq!(
+        task.pre_spawn[0].stdout_piped_to,
+        crate::entity::StdoutPipe::Stdin
+    );
     assert_eq!(task.post_cleanup.len(), 1);
     assert_eq!(resolved.processes.len(), 1);
     for (from, to) in [

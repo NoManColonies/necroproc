@@ -779,7 +779,7 @@
       ]
     },
     "HookScript": {
-      "description": "One hook script: a MINI-INSTRUCTION the daemon execs beside the\nprocess's own command — the unit of BOTH liturgies, the preset's\n`pre_spawn` walk (before the command) and its `postmortem` walk\n(after a witnessed death), run on the process's screen between the\ndaemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE\nthe forest — no pinning, no deps, never summary rows. The launcher\nfields are config vocabulary exactly like the main command's\n(inline `$VAR` references expand at run time, `$$` escapes;\nrelative paths anchor against the config dir), carried AS WRITTEN\non the instruction.",
+      "description": "A hook script for task `before_init`, process `pre_spawn`, or\nprocess `postmortem`. It runs on the command's screen between the\ndaemon's stamped separators. Ad-hoc by ruling: hooks live OUTSIDE\nthe forest — no pinning, no deps, never summary rows. The launcher\nfields are config vocabulary exactly like the main command's\n(inline `$VAR` references expand at run time, `$$` escapes;\nrelative paths anchor against the config dir), carried AS WRITTEN\non the instruction.",
       "type": "object",
       "properties": {
         "args": {
@@ -910,7 +910,7 @@
       "additionalProperties": false
     },
     "LifecycleHook": {
-      "description": "A plain lifecycle hook for `before_init`, `post_cleanup`,\n`on_restart`, or `on_healthy`. Its output goes to the screen.\nThe struct carries no `stdout_piped_to`, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",
+      "description": "A plain lifecycle hook for process `before_init`, `post_cleanup`,\n`on_restart`, or `on_healthy`. Its output goes to the screen.\nThe struct carries no `stdout_piped_to`, and `deny_unknown_fields`\nmakes a stray stdout key (new or deprecated alias) a parse error\nnaming the key. Everything else — the expansion law, the env\nlayering, the process-group discipline, the timeout group-kill —\nis the main hook's own law ([`HookScript`]), shared verbatim.",
       "type": "object",
       "properties": {
         "args": {
@@ -2885,10 +2885,11 @@
           }
         },
         "before_init": {
+          "description": "Route stdout to the screen, the next command's stdin, or the environment.",
           "type": "array",
           "default": [],
           "items": {
-            "$ref": "#/$defs/LifecycleHook"
+            "$ref": "#/$defs/HookScript"
           }
         },
         "categories": {

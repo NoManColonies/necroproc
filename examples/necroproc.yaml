@@ -303,6 +303,7 @@ tasks:
     cwd: ..
     args:
       - --print-env
+      - --color
       - --stdout-text
       - "Doing some works"
       - --stdout-every
@@ -324,6 +325,12 @@ tasks:
     before_init:
       - cmd: echo
         args: [Preparing task...]
+      - cmd: sh
+        args:
+          - "-c"
+          - "export TEST_VAR=$OTHER_VAR; export"
+        env: { OTHER_VAR: 'some_value' }
+        stdout_piped_to: env_bequest
     post_cleanup:
       - cmd: echo
         args: [cleaning up task resource...]

@@ -945,6 +945,11 @@ orders the exit notification after the last banner. `cli/task.rs`
 forwards stdin only for `exec`; `inspect` subscribes and snapshots
 the current run without claiming its geometry.
 
+Task `before_init` uses the instruction's `pre_spawn` list internally
+to share stdout routing and secret checks. Banners and failures retain
+the `before-init` label. One PTY writer sends the last hook's stdin
+feed before draining the executor's input channel, including EOF.
+
 Applying an edit changes the next run. Removal cancels the active run
 and retires its slot after cleanup. New names start idle. The daemon
 holds all trails in memory within the configured scrollback budget.
