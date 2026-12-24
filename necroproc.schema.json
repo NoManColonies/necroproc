@@ -622,7 +622,7 @@
               }
             },
             "secrets": {
-              "description": "The secret NAMES declared on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
+              "description": "Secret names (`namespace/name` outside `default`) on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
               "type": "array",
               "default": [],
               "items": {
@@ -2031,7 +2031,7 @@
           "default": {}
         },
         "secrets": {
-          "description": "THIS preset's secrets — the process-level field's law at this\nsite: read fresh at raise time, the last env stroke (a value\nwins a duplicate silently, never an expansion base), a\nmissing name refusing the raise, nothing cached. ISOLATED AT\nITS SITE: the process-level list — the shorthand's — never\nmerges into a preset's; only THIS list reaches THIS preset's\ncommand. A preset swap swaps the list; an edit restarts the\nrunning attempt in place.",
+          "description": "THIS preset's secrets — the process-level field's law at this\nsite: `namespace` defaults to `default`. Read fresh at raise time, the last env stroke (a value\nwins a duplicate silently, never an expansion base), a\nmissing name refusing the raise, nothing cached. ISOLATED AT\nITS SITE: the process-level list — the shorthand's — never\nmerges into a preset's; only THIS list reaches THIS preset's\ncommand. A preset swap swaps the list; an edit restarts the\nrunning attempt in place.",
           "type": "array",
           "default": [],
           "items": {
@@ -2345,7 +2345,7 @@
           "default": {}
         },
         "secrets": {
-          "description": "Secrets injected into THIS process's env at raise time — a\nlist of `{name, env}` tables (`crate::entity::SecretRef`):\n`name` selects the value in the OS keychain (`necroproc\nsecret create` stores it), `env` names the variable it\narrives as. THE LAST STROKE: read fresh at every raise, after\nevery layer and the hooks' env bequests, right before the\nexec — a value wins a duplicate silently and is never an\nexpansion base (a field naming its variable refuses the\nattempt, the variable named). A name the keychain does not\nhold refuses the raise. Never cached: a rotated value is\npicked up by the next raise. ISOLATED AT ITS SITE: the hooks'\nsecrets are their own — a hook sees only what IT declares.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthis is the implicit default preset's list; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Part of the implicit `default`\npreset.",
+          "description": "Secrets injected into THIS process's env at raise time — a\nlist of `{name, env}` tables with optional `namespace` (default: `default`):\n`name` selects the value in the OS keychain (`necroproc\nsecret create` stores it), `env` names the variable it\narrives as. THE LAST STROKE: read fresh at every raise, after\nevery layer and the hooks' env bequests, right before the\nexec — a value wins a duplicate silently and is never an\nexpansion base (a field naming its variable refuses the\nattempt, the variable named). A name the keychain does not\nhold refuses the raise. Never cached: a rotated value is\npicked up by the next raise. ISOLATED AT ITS SITE: the hooks'\nsecrets are their own — a hook sees only what IT declares.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthis is the implicit default preset's list; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Part of the implicit `default`\npreset.",
           "type": "array",
           "default": [],
           "items": {
@@ -2460,7 +2460,7 @@
           }
         },
         "secrets": {
-          "description": "The secret NAMES declared on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
+          "description": "Secret names (`namespace/name` outside `default`) on the default-pin instruction — the\nkeychain names alone, never the env var names, never a value\n(the injection reads at raise time; the surface speaks the\nreferences).",
           "type": "array",
           "default": [],
           "items": {
@@ -2669,6 +2669,11 @@
         "name": {
           "description": "The secret's name in the OS keychain, under necroproc's one\nservice name — what `necroproc secret create` stores and\n`necroproc secret list` enumerates. Required; empty refuses\nthe config at load, and a name the keychain does not hold\nrefuses the raise.",
           "type": "string"
+        },
+        "namespace": {
+          "description": "Vault namespace. Omit for `default`; an empty namespace is invalid.",
+          "type": "string",
+          "default": "default"
         }
       },
       "additionalProperties": false,

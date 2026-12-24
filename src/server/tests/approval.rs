@@ -354,6 +354,20 @@ async fn changed_selection_discards_approval_and_a_new_command_asks_again() {
 }
 
 #[tokio::test]
+async fn secret_approval_binds_the_namespace_even_when_names_match() {
+    let config = CONFIG.replacen("name: token", "name: token, namespace: prod", 1);
+    let f = Fixture::configured(&config, |reason, _| reason.contains("prod/token")).await;
+    let route = "/secrets/token/approve?namespace=prod";
+    f.request(route, r#"["web"]"#, "409").await;
+    let ticket = f.request(route, r#"["api"]"#, "200").await;
+    f.request("/secrets/token/restart", &ticket, "409").await;
+    let batch = r#"{"names":["token","unused"],"targets":["api"]}"#;
+    f.request("/secrets/token/approve", batch, "409").await;
+    let ticket = f.request(route, batch, "200").await;
+    f.request("/secrets/token/restart", &ticket, "409").await;
+}
+
+#[tokio::test]
 async fn import_approval_binds_the_union_of_readers() {
     let config = CONFIG.replacen("name: token", "name: other", 1);
     let f = Fixture::configured(&config, |_, _| true).await;

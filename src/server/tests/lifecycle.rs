@@ -246,16 +246,19 @@ fn the_describe_speaks_the_secret_names_alone() {
     let mut shorthand = instruction("api", "default");
     shorthand.secrets = vec![
         crate::entity::SecretRef {
+            namespace: "default".into(),
             name: String::from("db-pass"),
             env: String::from("DB_PASS"),
         },
         crate::entity::SecretRef {
+            namespace: "default".into(),
             name: String::from("api-token"),
             env: String::from("API_TOKEN"),
         },
     ];
     let mut staging = instruction("svc", "staging");
     staging.secrets = vec![crate::entity::SecretRef {
+        namespace: "default".into(),
         name: String::from("staging-db"),
         env: String::from("DB_PASS"),
     }];

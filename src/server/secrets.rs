@@ -16,8 +16,10 @@
 //! to an empty list, never a refusal — the keychain's truth is not
 //! the daemon's to check.
 
+use crate::secret::Key;
 use axum::Json;
 use axum::extract::Path;
+use axum::extract::Query;
 use axum::extract::State;
 use axum::response::Response;
 use std::io::Read;
@@ -36,16 +38,22 @@ use crate::supervisor::Grimoire;
 use crate::wire::SecretReference;
 use crate::wire::SecretReferencesResponse;
 
+#[derive(serde::Deserialize)]
+pub(super) struct Namespace {
+    #[serde(default = "crate::secret::default_namespace")]
+    namespace: String,
+}
+
 // The CLI alone holds the new value. Between approval and the write's
 // acknowledgement the daemon retains only the exact, single-use plan.
 pub(super) struct Rotation {
-    names: Vec<String>,
+    names: Vec<Key>,
     targets: Vec<ProcessName>,
     plan: Plan,
     expires: Instant,
 }
 
-fn readers(api: &ApiState, names: &[String]) -> Vec<ProcessName> {
+fn readers(api: &ApiState, names: &[Key]) -> Vec<ProcessName> {
     let rows = references_for(names, &api.config.current(), &api.grimoire);
     rows.live_names()
 }
@@ -63,25 +71,42 @@ pub(super) enum Approval {
 pub(super) async fn approve(
     State(api): State<ApiState>,
     Path(name): Path<String>,
+    Query(Namespace { namespace }): Query<Namespace>,
     Json(request): Json<Approval>,
 ) -> Result<Json<[u8; 32]>, Failure> {
+    let name = Key { namespace, name };
     let (names, targets) = match request {
-        Approval::Single(targets) => (vec![name], targets),
-        Approval::Batch { names, targets } => {
-            if names.first() != Some(&name) || names.windows(2).any(|pair| pair[0] >= pair[1]) {
-                return Err(stale());
-            }
-            (names, targets)
-        }
+        Approval::Single(targets) => (vec![name.clone()], targets),
+        Approval::Batch { names, targets } => (
+            names
+                .into_iter()
+                .map(|entry| Key {
+                    namespace: name.namespace.clone(),
+                    name: entry,
+                })
+                .collect(),
+            targets,
+        ),
     };
+    if names.first() != Some(&name) || names.windows(2).any(|pair| pair[0] >= pair[1]) {
+        return Err(stale());
+    }
     let current = api.config.current();
-    if targets.is_empty() || targets != readers(&api, &names) {
+    if names
+        .iter()
+        .any(|key| key.namespace.is_empty() || key.name.is_empty())
+        || targets.is_empty()
+        || targets != readers(&api, &names)
+    {
         return Err(stale());
     }
     let plan = api
         .approve(
             current,
-            &format!("Replace secret {} and restart", names.join(", ")),
+            &format!(
+                "Replace secret {} and restart",
+                crate::secret::labels(&names).join(", ")
+            ),
             &targets,
             super::approval::Scope::Overwrite,
         )
@@ -117,6 +142,7 @@ pub(super) async fn approve(
 pub(super) async fn restart(
     State(api): State<ApiState>,
     Path(name): Path<String>,
+    Query(Namespace { namespace }): Query<Namespace>,
     Json(ticket): Json<[u8; 32]>,
 ) -> Result<Response, Failure> {
     let rotation = api
@@ -126,7 +152,7 @@ pub(super) async fn restart(
         .remove(&ticket)
         .ok_or_else(stale)?;
     let guard = api.commit(&rotation.plan)?;
-    if rotation.names.first() != Some(&name)
+    if rotation.names.first() != Some(&Key { namespace, name })
         || Instant::now() >= rotation.expires
         || rotation.targets != readers(&api, &rotation.names)
     {
@@ -167,8 +193,13 @@ pub(super) async fn references(
     State(ledger): State<super::ConfigShared>,
     State(grimoire): State<super::Shared>,
     Path(name): Path<String>,
+    Query(Namespace { namespace }): Query<Namespace>,
 ) -> Json<SecretReferencesResponse> {
-    Json(references_of(&name, &ledger.current(), &grimoire))
+    Json(references_of(
+        Key { namespace, name },
+        &ledger.current(),
+        &grimoire,
+    ))
 }
 
 /// The references walk: one row per (process, preset) whose
@@ -177,15 +208,15 @@ pub(super) async fn references(
 /// in a flat list. `pub(crate)`: the same law as `describe_of` — the
 /// unit tests reach past the endpoint.
 pub(crate) fn references_of(
-    name: &str,
+    name: impl Into<Key>,
     config: &ResolvedConfig,
     grimoire: &Grimoire,
 ) -> SecretReferencesResponse {
-    references_for(&[name.to_owned()], config, grimoire)
+    references_for(&[name.into()], config, grimoire)
 }
 
 fn references_for(
-    names: &[String],
+    names: &[Key],
     config: &ResolvedConfig,
     grimoire: &Grimoire,
 ) -> SecretReferencesResponse {
@@ -208,7 +239,7 @@ fn references_for(
             if instruction
                 .secrets
                 .iter()
-                .any(|reference| names.binary_search(&reference.name).is_ok())
+                .any(|reference| names.binary_search(&reference.key()).is_ok())
             {
                 rows.push(SecretReference {
                     process: process.clone(),

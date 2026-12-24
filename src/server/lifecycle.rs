@@ -311,7 +311,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                 secrets: pin_default
                     .secrets
                     .iter()
-                    .map(|reference| reference.name.clone())
+                    .map(|reference| reference.key().to_string())
                     .collect(),
                 // THE LAUNCH FACTS are `implicit_default`-only: a
                 // multi-preset process speaks per-preset below.
@@ -343,7 +343,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                             secrets: preset
                                 .secrets
                                 .iter()
-                                .map(|reference| reference.name.clone())
+                                .map(|reference| reference.key().to_string())
                                 .collect(),
                             deferred: preset.deferred,
                         })

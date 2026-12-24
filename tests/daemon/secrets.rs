@@ -19,6 +19,81 @@ use crate::common::*;
 use crate::helpers::*;
 use crate::secret::vault::fixture_on;
 
+#[test]
+fn rotation_only_restarts_readers_of_the_selected_namespace() {
+    use crate::secret::run_secret;
+    let ring = keyring::raise("secret-ns");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    for payload in [
+        r#"{"version":2,"namespace":"default","secrets":{"db":"plain"}}"#,
+        r#"{"version":2,"namespace":"prod","secrets":{"db":"live"}}"#,
+    ] {
+        assert!(
+            run_secret(&env, &["secret", "import"], Some(payload))
+                .status
+                .success()
+        );
+    }
+    let dir = temp_e2e_dir("secret-ns-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("necroproc.yaml");
+    let cmd = env!("CARGO_BIN_EXE_poltergeist");
+    let mut yaml = format!("server:\n  socket: {}\nprocesses:\n", socket.display());
+    for (name, ns) in [
+        ("local", ""),
+        ("remote", ", namespace: prod"),
+        ("missing", ", namespace: absent"),
+    ] {
+        yaml.push_str(&format!("  - name: {name}\n    cmd: {cmd}\n    args: [--print-env, --stdout-text, heartbeat, --stdout-every, '200']\n    secrets: [{{name: db, env: DB_PASS{ns}}}]\n"));
+        if name == "local" {
+            // A hook reads prod independently and never joins the reader walk.
+            yaml.push_str("    pre_spawn:\n      - cmd: /usr/bin/env\n        secrets: [{name: db, namespace: prod, env: HOOK_PASS}]\n");
+        }
+    }
+    std::fs::write(&config, yaml).unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &env));
+    assert!(wait_for_socket(&socket));
+    post_json(&socket, "/pin", r#"{"names":["local","remote"]}"#);
+    wait_for_dump(&socket, "local", "DB_PASS=plain");
+    wait_for_dump(&socket, "local", "HOOK_PASS=live");
+    wait_for_dump(&socket, "remote", "DB_PASS=live");
+    post_json(&socket, "/pin", r#"{"names":["missing"]}"#);
+    wait_for_dump(&socket, "missing", "secret absent/db");
+    let (_, body) = get(&socket, "/describe");
+    assert!(body.contains("\"prod/db\"") && !body.contains("\"live\""));
+    let local = summary(&processes(&socket), "local")["pid"].clone();
+    let rotated = run_secret(
+        &[env[0], ("NECROPROC_SOCKET", socket.to_str().unwrap())],
+        &[
+            "secret",
+            "create",
+            "db",
+            "-n",
+            "prod",
+            "--force",
+            "--restart",
+        ],
+        Some("fresh"),
+    );
+    assert!(rotated.status.success(), "{}", stderr_of(&rotated));
+    assert!(!String::from_utf8_lossy(&rotated.stdout).contains("local (default)"));
+    wait_for_dump(&socket, "remote", "DB_PASS=fresh");
+    assert_eq!(summary(&processes(&socket), "local")["pid"], local);
+    // Change only the process reference's namespace and apply in place.
+    let edited = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("env: DB_PASS}", "env: DB_PASS, namespace: prod}");
+    std::fs::write(&config, edited).unwrap();
+    wait_for_pending(&socket);
+    assert!(post_json(&socket, "/config/apply", "").0.contains("200"));
+    wait_for_dump(&socket, "local", "DB_PASS=fresh");
+    assert_eq!(summary(&processes(&socket), "local")["restarts"], 1);
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+    drop(daemon);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A `secret create` as a child: the scrubbed-env skeleton, the bus
 /// address riding the overrides, the value piped (the CLI's pipe
 /// door — no terminal in the harness).

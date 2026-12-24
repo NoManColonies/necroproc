@@ -214,18 +214,21 @@ enum ConfigCommand {
 /// The vault stays local; only a restart offer needs the daemon.
 #[derive(Debug, Subcommand)]
 enum SecretCommand {
-    /// Write selected secrets as plaintext version 1 vault JSON to stdout.
+    /// Write selected secrets from one namespace as plaintext version 2 vault JSON to stdout.
     /// With no names, Space toggles unchecked entries and Enter confirms.
     /// macOS requires device owner authentication before reading the store
     Export {
+        /// Select a namespace (default for explicit names; otherwise pick interactively)
+        #[arg(short, long, value_name = "NAME")]
+        namespace: Option<String>,
         /// Skip the picker, e.g. --export API_KEY TOKEN. May be repeated
         #[arg(long, num_args = 1.., value_name = "NAME", conflicts_with = "names")]
         export: Vec<String>,
         #[arg(value_name = "NAME")]
         names: Vec<String>,
     },
-    /// Merge version 1 vault JSON from stdin or --file. Stop older writers
-    /// first: import automatically migrates legacy secrets and immediately
+    /// Merge one namespace from version 1 or 2 vault JSON on stdin or --file. Stop older writers
+    /// first: import into default automatically migrates legacy secrets and immediately
     /// removes verified originals. macOS requires approval for overwrites
     Import {
         /// Read JSON from this file, leaving terminal input for confirmations
@@ -249,10 +252,13 @@ enum SecretCommand {
     /// a piped overwrite needs --force. An overwrite is an UPDATE:
     /// the daemon is asked who reads the secret, and the living
     /// readers are offered the batch restart. Legacy stores require
-    /// migration before input; run `necroproc secret migrate` before
-    /// piping. The whole encoded vault is limited to 64 KiB. On macOS
+    /// migration before input in default; run `necroproc secret migrate` before
+    /// piping into default. Each namespace has its own 64 KiB limit. On macOS
     /// overwrites require device owner approval
     Create {
+        /// Vault namespace
+        #[arg(short, long, default_value = "default", value_name = "NAME")]
+        namespace: String,
         /// The secret's name in the vault
         #[arg(value_name = "NAME")]
         name: String,
@@ -269,6 +275,9 @@ enum SecretCommand {
     /// Remove NAME's value from the keychain — a missing name is a
     /// warning, never a refusal
     Delete {
+        /// Vault namespace
+        #[arg(short, long, default_value = "default", value_name = "NAME")]
+        namespace: String,
         /// The secret's name
         #[arg(value_name = "NAME")]
         name: String,
@@ -358,13 +367,14 @@ fn main() -> ExitCode {
             ConfigCommand::Rescan => client_verb(cli::config_rescan(config)),
         },
         Some(Command::Secret { command }) => match command {
-            SecretCommand::Export { export, names } => {
-                client_verb(cli::secret::export(if export.is_empty() {
-                    names
-                } else {
-                    export
-                }))
-            }
+            SecretCommand::Export {
+                export,
+                names,
+                namespace,
+            } => client_verb(cli::secret::export(
+                namespace,
+                if export.is_empty() { names } else { export },
+            )),
             SecretCommand::Import {
                 file,
                 force,
@@ -378,14 +388,19 @@ fn main() -> ExitCode {
             // update's batch restart rides the walks' progress face
             // (delete/list stay plain, the keychain's own English).
             SecretCommand::Create {
+                namespace,
                 name,
                 force,
                 restart,
             } => {
                 let glyphs = glyphs::resolve_theme(nerd_font, config, setting);
-                client_verb(cli::secret::create(name, force, restart, config, glyphs))
+                client_verb(cli::secret::create(
+                    namespace, name, force, restart, config, glyphs,
+                ))
             }
-            SecretCommand::Delete { name } => client_verb(cli::secret::delete(name)),
+            SecretCommand::Delete { namespace, name } => {
+                client_verb(cli::secret::delete(namespace, name))
+            }
             SecretCommand::List => client_verb(cli::secret::list()),
         },
         Some(Command::Schema) => {

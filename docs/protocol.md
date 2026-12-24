@@ -33,10 +33,18 @@ start a secret consumer without restarting its parent. A request cannot
 claim an internal origin. A watched configuration edit follows the
 same apply rule. Silent plans are revalidated too.
 
+The references, approve and restart routes accept `?namespace=prod`.
+Omission selects `default`. Encode the name and namespace separately;
+`namespace/name` is the display form in `/describe` outside `default`.
+Upgrade the daemon before rotating namespaced secrets: older daemons
+can ignore the query and return readers of the same name in `default`.
+
 For a secret overwrite with restarts, `POST /secrets/{name}/approve`
 takes the sorted, deduplicated list of active readers. For multiple
 replacements the body is `{"names":["a","b"],"targets":["api","web"]}`.
-Both lists are sorted and unique. The first name anchors both routes;
+An import covers one namespace. The query on both routes selects that
+namespace for every name in the batch. Both lists are unique and sorted.
+The first name and its namespace anchor both routes;
 the targets are the union of the names' active readers. The daemon checks
 the list against its own references and asks for approval before the CLI
 writes to Keychain. The response is an opaque, short-lived byte array.
@@ -83,7 +91,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — restart in place without waiting for dependencies, killing the old child if live. On `deps-failed` or `degraded(dependency)`, flip to `retrying-deps` and repair the closure first. The plain reply predicts the next attempt; the stream reports the settled verdict. |
 | `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
-| `GET /secrets/{name}/references` | — | `SecretReferencesResponse` — the rotated secret's readers: one flat row per (process, preset) whose instruction's top-level `secrets` list declares the name, each row `{ process, preset, state }` carrying the process's CURRENT state, read at query time (a multi-preset process yields one row per referencing preset), the rows sorted preset-major, name-sorted within. The hooks never answer — they live outside the forest, their secrets read at their own run; a name nobody declares is an empty list, never a refusal (the keychain's truth is not the daemon's to check) |
+| `GET /secrets/{name}/references` | — | `SecretReferencesResponse` — the rotated secret's readers: one flat row per (process, preset) whose instruction's top-level `secrets` list declares the requested namespace and name, each row `{ process, preset, state }` carrying the process's CURRENT state, read at query time (a multi-preset process yields one row per referencing preset), the rows sorted preset-major, name-sorted within. The hooks never answer — they live outside the forest, their secrets read at their own run; a name nobody declares is an empty list, never a refusal (the keychain's truth is not the daemon's to check) |
 | `POST /pin` | `PinRequest { names, preset?, categories? }` — names and categories are exclusive (both non-empty refuses); `categories` names entries of the respected config's registry, each resolving to its member processes in the catalog's name order, an unknown category AND a declared-but-unmembered one refusing the verb with the category named. The explicit `preset` seats ONLY on the single-name aim — a multi-name or category pin drops it (no single preset can be known to fit every process), and the arming sweep resolves every targeted name its own preset instead: a pinned name keeps its armed preset (a bare re-pin never re-configures it — the explicit single-name `--preset` is the only preset-change gesture), an unpinned name arms its `default_pin_preset`, duplicates dedupe; an unknown preset on the aimed name refuses whole before anything arms | `PinResponse` — per-name outcomes (the RESOLVED set); the armed walks run CONCURRENTLY and RIDE TO END: a walk's refusal never stops its peers, the landed staying pinned (the pin declaration's own law), and the verb fails only when something refused — the aggregate naming every refused root with its verdict. Pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
 | `POST /unpin` | `UnpinRequest { names, categories? }` — the same exclusive aim, the same resolution, the same named refusals; every aimed name must exist — a stranger refuses the whole request (the frozen 404) before any pin moves | `UnpinResponse` — the released names; the batch walk is TOLERANT: a not-pinned target skips (never in the reply), the request succeeds when at least one target released, and only a batch that released nothing fails — the aggregate naming every held target with its verdict, in the request's order. Each release lands at rest (the kill ladder walked, the child reaped); death only when nothing else holds the process |
 | `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |

@@ -7,7 +7,7 @@ pub fn migrate() -> Result<usize, SecretError> {
 }
 
 pub(super) fn cutover(store: &impl Store) -> Result<usize, SecretError> {
-    let existing = store.vault()?;
+    let existing = store.vault(DEFAULT)?;
     let names = store.names()?;
     if names.is_empty() {
         return Ok(0);
@@ -19,14 +19,14 @@ pub(super) fn cutover(store: &impl Store) -> Result<usize, SecretError> {
         for name in &names {
             values.insert(name.clone(), store.legacy(name)?);
         }
-        let candidate = Vault::new(values);
+        let candidate = Vault::new(DEFAULT, values);
         let uncertain = || {
             failure(
                 "vault cutover uncertain; originals retained — check access and retry `necroproc secret migrate`",
             )
         };
-        store.write(&candidate.encode()?).map_err(|_| uncertain())?;
-        let verified = store.vault().ok().flatten().ok_or_else(uncertain)?;
+        store.save(&candidate).map_err(|_| uncertain())?;
+        let verified = store.vault(DEFAULT).ok().flatten().ok_or_else(uncertain)?;
         if candidate.secrets != verified.secrets {
             return Err(uncertain());
         }

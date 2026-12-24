@@ -499,6 +499,12 @@ fn check_secret_refs(
         reason,
     };
     for reference in refs {
+        if reference.namespace.is_empty() {
+            return crate::error::config::SecretRefSnafu {
+                defect: Box::new(defect("a secret declares an empty `namespace`".into())),
+            }
+            .fail();
+        }
         if reference.name.is_empty() {
             return crate::error::config::SecretRefSnafu {
                 defect: Box::new(defect(String::from(
@@ -527,7 +533,8 @@ fn check_secret_refs(
                 defect: Box::new(defect(format!(
                     "secret `{}` injects the reserved env `{}` — `PWD`, `DAEMON_PWD` \
                      and the `NECROPROC_*` facts outrank every stroke",
-                    reference.name, reference.env
+                    reference.key(),
+                    reference.env
                 ))),
             }
             .fail();

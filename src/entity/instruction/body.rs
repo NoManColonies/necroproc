@@ -173,6 +173,9 @@ pub struct EnvLayers {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SecretRef {
+    /// Vault namespace. Omit for `default`; an empty namespace is invalid.
+    #[serde(default = "crate::secret::default_namespace")]
+    pub namespace: String,
     /// The secret's name in the OS keychain, under necroproc's one
     /// service name — what `necroproc secret create` stores and
     /// `necroproc secret list` enumerates. Required; empty refuses

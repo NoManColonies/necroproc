@@ -131,7 +131,7 @@ pub struct PresetSummary {
     pub deferred: bool,
 }
 
-/// `GET /secrets/{name}/references` — one row of the rotated secret's
+/// `GET /secrets/{name}/references?namespace=...` — one row of the rotated secret's
 /// readers: the process, the preset whose instruction names the
 /// secret, and the process's CURRENT state, read at query time (the
 /// client filters the rests against its own excluded set). A
@@ -283,7 +283,7 @@ pub struct ProcessDescription {
     /// time; the config's vocabulary, not the resolved strings).
     pub command: Option<String>,
     pub depends_on: Vec<ProcessName>,
-    /// The secret NAMES declared on the default-pin instruction — the
+    /// Secret names (`namespace/name` outside `default`) on the default-pin instruction — the
     /// keychain names alone, never the env var names, never a value
     /// (the injection reads at raise time; the surface speaks the
     /// references).

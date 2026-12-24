@@ -257,21 +257,34 @@ util · entity → error → config + schema + wire → supervisor → server �
   necroproc operations; login Keychain access controls still govern
   other readers.
 - `secret/` — macOS login Keychain and Linux Secret Service each hold
-  one credential (service `necroproc.vault`, account `default`). Its
-  JSON contains `version: 1` and a `secrets` map of names to strings.
-  The write limit is 64 KiB for the entire encoded document, including
+  one credential per namespace under service `necroproc.vault`. The account
+  is `default:<namespace>`, including `default:default`. Each version 2
+  document has a top-level `namespace` and a flat `secrets` map. A mismatch
+  between account and document refuses the read. The same name can hold different
+  values in different namespaces. `secret create` and `secret delete`
+  accept `-n NAME` (`--namespace NAME`), defaulting to `default`.
+  The first create opens the namespace. Deleting the last entry removes
+  a non-default account. An empty `default` account stays in place to
+  prevent legacy credentials from resurfacing.
+  `secret list` sorts the displayed names: bare in `default`, otherwise
+  `namespace/name`. This spelling is for display only. Use `-n` to select
+  a namespace, even when the name itself contains a slash.
+  Each namespace has its own 64 KiB limit for the encoded document, including
   escaping. An oversized update fails before the store is touched.
   Writers serialize per OS user, read again under the lock and update
   the credential in place to preserve access controls. An overwrite
   fails if the value changed during confirmation. The lock file holds
-  no data. The last deletion leaves an empty vault.
+  no data.
 
-  Each process attempt with secret references reads the vault once,
-  before birth hooks. Each hook with references reads once for itself.
+  A reference such as `{name: db, namespace: prod, env: DB_PASS}` selects
+  one exact pair. Omitting `namespace` selects `default`. Each process
+  attempt reads each referenced namespace once before birth hooks.
+  Each hook independently reads each namespace it declares once.
+  A snapshot spanning several accounts can observe separate write times.
   Without references there is no read. A rotation during a hook can
   reach a later hook while the process still gets its original snapshot.
-  The daemon keeps only the store handle between attempts. One read
-  gives access to the whole vault, including for `secret list`. The OS
+  The daemon keeps only the store handle between attempts. `secret list`
+  reads every namespace. Keychain can prompt separately per account. The OS
   controls prompts and **Always Allow** for the executable; that choice
   never approves a restart.
 
@@ -281,8 +294,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   command builder or child. Children can disclose their environment
   through their own output.
 
-  **Migration:** Stop legacy writers and upgrade the daemon first.
-  Run `necroproc secret migrate`. With no vault, the command reads all
+  **Migration:** Stop older writers and upgrade the daemon first.
+  Version 1 vaults and import files place every name in `default`.
+  Reading or exporting a version 1 vault leaves it unchanged. The first
+  write to `default` stores version 2 at `default:default`, reads it back
+  and compares the full result before removing the old `default` account.
+  Writes elsewhere leave version 1 alone. Older binaries cannot read
+  the new accounts. Only `default` can fall back to version 1 or legacy
+  entries, and only when the newer credential is absent.
+
+  For legacy credentials (one account per secret, all in `default`),
+  run `necroproc secret migrate`. With no vault, the command reads all
   `necroproc` accounts (each may prompt), writes once, reads back and
   compares the entire result. It immediately removes verified matching
   originals. Older binaries lose access; downgrading does not restore
@@ -291,14 +313,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   Check access and retry. With a vault, migration only retries cleanup,
   reporting unmatched or undeletable names without importing them.
 
-  Only confirmed vault absence permits ordinary legacy reads or deletes.
+  Only confirmed default vault absence permits legacy reads or deletes.
   A missing name, access denial, invalid data or unknown version never
   triggers fallback. On a legacy installation, interactive `secret create`
-  offers migration before asking for a value or overwrite confirmation.
+  in `default` offers migration before asking for a value or confirmation.
   Declining stops creation. Piped input requires explicit migration
   first, even with `--force`. Fresh installations create a vault directly.
 
-  **Transferring secrets.** `necroproc secret export` shows sorted names
+  **Transferring secrets.** `necroproc secret export` asks for a namespace
+  when more than one exists. `-n NAME` (`--namespace NAME`) skips that
+  question. Discovery uses account metadata. The picker reads only the
+  selected namespace and shows its sorted names
   on stderr, all unchecked. Space toggles a name and Enter confirms.
   Escape, an empty selection or an empty store produces no JSON.
   The command reads the selected values again after confirmation.
@@ -306,12 +331,14 @@ util · entity → error → config + schema + wire → supervisor → server �
   `necroproc secret export --export API_KEY TOKEN` skips the picker
   and never reads stdin. Use this form when stdin or stderr is not a
   terminal. You can repeat `--export`; each exact name appears once.
-  Positional names also work. Both forms write one **plaintext** UTF-8
+  Positional names also work. Explicit names select `default` unless
+  `-n` specifies another namespace. Without a terminal you must give
+  names even with `-n`. Both forms write one **plaintext** UTF-8
   document to stdout. Protect any saved copy. One name uses the same
   format as several:
 
   ```json
-  {"version":1,"secrets":{"API_KEY":"example","TOKEN":"sample"}}
+  {"version":2,"namespace":"prod","secrets":{"API_KEY":"example","TOKEN":"sample"}}
   ```
 
   On macOS each export asks for Touch ID or the system password once,
@@ -322,10 +349,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   Pipe JSON to `necroproc secret import` or use `necroproc secret import
   --file secrets.json` to keep the terminal available for prompts.
   Values retain all newlines. Input is limited to 512 KiB; the encoded
-  merged vault must fit in 64 KiB. Names must be nonempty and unique
-  and contain no control characters.
+  merged vault must fit in 64 KiB. Each import or export covers exactly
+  one namespace. Import takes its destination from the document. A nested
+  namespace map or multiple documents are invalid. The namespace and
+  secret names must be nonempty and free of control characters. Duplicate
+  names refuse the entire import.
 
-  Stop older writers first. After validating the document, import
+  Stop older writers first. After validation, import into `default`
   automatically migrates a legacy-only store and removes verified
   originals, even with piped input. This migration stands if an
   overwrite is declined. An existing vault takes precedence.

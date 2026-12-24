@@ -739,7 +739,7 @@ pub struct Process {
     #[serde(default)]
     pub on_healthy: Vec<crate::entity::LifecycleHook>,
     /// Secrets injected into THIS process's env at raise time — a
-    /// list of `{name, env}` tables (`crate::entity::SecretRef`):
+    /// list of `{name, env}` tables with optional `namespace` (default: `default`):
     /// `name` selects the value in the OS keychain (`necroproc
     /// secret create` stores it), `env` names the variable it
     /// arrives as. THE LAST STROKE: read fresh at every raise, after
@@ -975,7 +975,7 @@ pub struct Preset {
     #[serde(default)]
     pub on_healthy: Vec<crate::entity::LifecycleHook>,
     /// THIS preset's secrets — the process-level field's law at this
-    /// site: read fresh at raise time, the last env stroke (a value
+    /// site: `namespace` defaults to `default`. Read fresh at raise time, the last env stroke (a value
     /// wins a duplicate silently, never an expansion base), a
     /// missing name refusing the raise, nothing cached. ISOLATED AT
     /// ITS SITE: the process-level list — the shorthand's — never

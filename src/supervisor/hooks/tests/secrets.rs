@@ -26,6 +26,7 @@ fn seed(name: &str, value: &str) {
 
 fn hook_secret(name: &str, env: &str) -> SecretRef {
     SecretRef {
+        namespace: "default".into(),
         name: name.to_string(),
         env: env.to_string(),
     }

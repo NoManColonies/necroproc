@@ -70,6 +70,7 @@ fn node(presets: Vec<(&str, Vec<&str>)>, implicit_default: bool) -> ResolvedProc
                 built.secrets = secrets
                     .iter()
                     .map(|name| SecretRef {
+                        namespace: "default".into(),
                         name: (*name).to_owned(),
                         env: "DB_PASS".to_owned(),
                     })
@@ -153,6 +154,7 @@ fn the_hooks_stay_out_of_the_answer() {
         ..Default::default()
     };
     hook.secrets = vec![SecretRef {
+        namespace: "default".into(),
         name: "e2e-pass".to_owned(),
         env: "DB_PASS".to_owned(),
     }];
@@ -266,7 +268,21 @@ async fn the_route_serves_the_walkers_json_face() {
         ),
         ("api", node(vec![("default", vec!["e2e-pass"])], true)),
     ]);
+    let mut config = config;
+    let zed = config.processes.get_mut(&ProcessName::new("zed")).unwrap();
+    let secret = &mut zed
+        .presets
+        .get_mut(&PresetName::new("default"))
+        .unwrap()
+        .secrets[0];
+    secret.name = "e2e-pass".into();
+    secret.namespace = "p +/d".into();
     let path = spawn_with_config(grimoire, config).await;
+    let (head, body) = get(&path, "/secrets/e2e-pass/references?namespace=p%20%2B%2Fd").await;
+    assert!(head.starts_with("HTTP/1.1 200"));
+    let reply: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(reply["references"].as_array().unwrap().len(), 1);
+    assert_eq!(reply["references"][0]["process"], "zed");
 
     let (head, body) = get(&path, "/secrets/e2e-pass/references").await;
     assert!(head.starts_with("HTTP/1.1 200"), "{head}");

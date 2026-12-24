@@ -243,7 +243,7 @@ pub(super) fn run_hook(
         }
     };
     for reference in &built.secrets {
-        command.env(&reference.env, secrets[&reference.name].as_str());
+        command.env(&reference.env, secrets[&reference.key()].as_str());
     }
     drop(secrets);
     if let Some(dir) = &built.cwd {

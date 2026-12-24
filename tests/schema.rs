@@ -23,6 +23,20 @@ fn committed_schema_matches_the_dtos() {
 }
 
 #[test]
+fn secret_namespace_is_optional() {
+    let schema: Value = serde_json::from_str(COMMITTED).unwrap();
+    let reference = &schema["$defs"]["SecretRef"];
+    assert_eq!(reference["properties"]["namespace"]["default"], "default");
+    assert!(
+        !reference["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field == "namespace")
+    );
+}
+
+#[test]
 fn legacy_lists_match_their_canonical_schemas() {
     let schema: Value = serde_json::from_str(COMMITTED).unwrap();
     let defs = schema["$defs"].as_object().unwrap();

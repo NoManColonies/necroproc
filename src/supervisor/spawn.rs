@@ -353,7 +353,7 @@ fn raise_inner(
 
     // Last pairs win; secrets never enter the expansion or hook base.
     for reference in &instruction.secrets {
-        cmd.env(&reference.env, secrets[&reference.name].as_str());
+        cmd.env(&reference.env, secrets[&reference.key()].as_str());
     }
     drop(secrets);
     if let Some(dir) = plan.cwd.as_deref() {

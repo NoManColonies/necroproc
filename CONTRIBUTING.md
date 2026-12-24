@@ -297,8 +297,8 @@ plus the split key:
   `timeout` (bare or humanized; absent: unbounded — the deadline
   group-kills a hung hook and the raise crashes as `pre_spawn_failed`).
   A birth-walk hook may also declare `secrets` — its OWN references
-  (`{name, env}` tables: the keychain name, the env var the value
-  arrives as), read fresh at the hook's own spawn and handed
+  (`{name, env}` tables with optional `namespace`, defaulting to
+  `default`), read fresh at the hook's own spawn and handed
   straight to its env: a hook sees exactly what IT declares, never
   the process's list. An empty field, or a reserved env var (`PWD`,
   `DAEMON_PWD`, the `NECROPROC_*` facts), refuses the config at
@@ -374,13 +374,14 @@ plus the split key:
     born UNDECLARED name of its remainder, silently; the
     process-level list unions with the preset's own;
     the gate above read the ORIGINAL name) -> THE SECRETS' STROKE (the declared
-    `secrets` read from one fresh vault snapshot before birth hooks,
+    `secrets` keyed by `(namespace, name)`, default namespace `default`,
+    read once per referenced namespace before birth hooks,
     independently once per hook that declares secrets — the LAST env pairs, after
     every layer above and the hooks' env bequests: a value wins a
     duplicate silently, is never an expansion base (a field naming its
     variable refuses, the variable named), and a name the keychain
     does not hold refuses the raise; THE UPDATE'S BATCH rides the same
-    truth — `secret create` on an existing name (the overwrite doors)
+    truth — `secret create` on an existing pair (`-n` selects the namespace)
     probes the daemon (no summon, no retry) for the readers and offers
     the batch restart: the excluded rests (idle / banished / crashed /
     deps-failed, read at query time) filtered client-side, one walk

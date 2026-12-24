@@ -16,6 +16,7 @@ use crate::common::keyring;
 use crate::common::*;
 use crate::helpers::*;
 
+mod namespaces;
 pub(crate) mod vault;
 
 /// A `secret` verb as a child: the spawn_cli skeleton (scrubbed env,

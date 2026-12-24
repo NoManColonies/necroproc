@@ -43,19 +43,43 @@ use crate::error::client::ClientError;
 use crate::error::secret::IoSnafu;
 use crate::error::secret::SecretError;
 use crate::secret;
+use crate::secret::Key;
 use crate::wire::SecretReference;
 use crate::wire::SecretReferencesResponse;
 use crate::wire::WalkReceipt;
 
 const CUTOVER: &str = "Stop older writers first. Migration immediately removes verified originals; older binaries will lose access. Each legacy entry may prompt.";
 
-pub async fn export(mut names: Vec<String>) -> Result<(), Error> {
-    if names.is_empty() && (!stdin().is_terminal() || !std::io::stderr().is_terminal()) {
+#[derive(Debug, PartialEq)]
+enum ExportChoice {
+    Explicit(String),
+    Pick(Option<String>),
+    Refuse,
+}
+fn export_choice(named: bool, namespace: Option<String>, terminal: bool) -> ExportChoice {
+    if named {
+        ExportChoice::Explicit(namespace.unwrap_or_else(secret::default_namespace))
+    } else if terminal {
+        ExportChoice::Pick(namespace)
+    } else {
+        ExportChoice::Refuse
+    }
+}
+pub async fn export(namespace: Option<String>, mut names: Vec<String>) -> Result<(), Error> {
+    let choice = export_choice(
+        !names.is_empty(),
+        namespace,
+        stdin().is_terminal() && std::io::stderr().is_terminal(),
+    );
+    if choice == ExportChoice::Refuse {
         return Err(VerdictSnafu {
             message: "select secrets with --export NAME... when stdin or stderr is not a terminal"
                 .to_owned(),
         }
         .build());
+    }
+    if let ExportChoice::Explicit(ns) | ExportChoice::Pick(Some(ns)) = &choice {
+        check_namespace(ns)?;
     }
     for name in &names {
         check_name(name)?;
@@ -64,31 +88,68 @@ pub async fn export(mut names: Vec<String>) -> Result<(), Error> {
         .await
         .map_err(|message| VerdictSnafu { message }.build())?;
     secret::install_store()?;
-    if names.is_empty() {
-        // Listing decodes the vault. Keep only the displayed names across
-        // the prompt, then fetch their current values in one fresh read.
-        let displayed = secret::list()?;
-        if displayed.is_empty() {
-            return Ok(());
-        }
-        let selected = MultiSelect::new()
-            .with_prompt("Secrets to export (Space to toggle, Enter to confirm)")
-            // Legacy names can contain terminal controls.
-            .items(displayed.iter().map(|name| name.escape_debug()))
-            .interact_opt()
-            .map_err(|error| {
-                VerdictSnafu {
-                    message: format!("could not select secrets: {error}"),
+    let namespace = match choice {
+        ExportChoice::Refuse => unreachable!(),
+        ExportChoice::Explicit(ns) => ns,
+        ExportChoice::Pick(requested) => {
+            // Discover accounts without opening unrelated vaults. Drop all
+            // values before the prompt and read the selection fresh afterward.
+            let namespace = if let Some(ns) = requested {
+                ns
+            } else {
+                let spaces = secret::namespaces()?;
+                match spaces.as_slice() {
+                    [] => return Ok(()),
+                    [only] => only.clone(),
+                    _ => {
+                        let Some(i) = dialoguer::Select::new()
+                            .with_prompt("Namespace to export")
+                            .items(spaces.iter().map(|s| s.escape_debug()))
+                            .default(0)
+                            .interact_opt()
+                            .map_err(|error| {
+                                VerdictSnafu {
+                                    message: format!("could not select namespace: {error}"),
+                                }
+                                .build()
+                            })?
+                        else {
+                            return Ok(());
+                        };
+                        spaces[i].clone()
+                    }
                 }
-                .build()
-            })?
-            .unwrap_or_default();
-        if selected.is_empty() {
-            return Ok(());
+            };
+            let displayed = secret::names_in(&namespace)?;
+            if displayed.is_empty() {
+                if namespace == secret::DEFAULT {
+                    return Ok(());
+                }
+                return Err(VerdictSnafu {
+                    message: format!("no namespace named {}", namespace.escape_debug()),
+                }
+                .build());
+            }
+            let selected = MultiSelect::new()
+                .with_prompt("Secrets to export (Space to toggle, Enter to confirm)")
+                // Legacy names can contain terminal controls.
+                .items(displayed.iter().map(|name| name.escape_debug()))
+                .interact_opt()
+                .map_err(|error| {
+                    VerdictSnafu {
+                        message: format!("could not select secrets: {error}"),
+                    }
+                    .build()
+                })?
+                .unwrap_or_default();
+            if selected.is_empty() {
+                return Ok(());
+            }
+            names = selected.into_iter().map(|i| displayed[i].clone()).collect();
+            namespace
         }
-        names = selected.into_iter().map(|i| displayed[i].clone()).collect();
-    }
-    let bytes = secret::export(names)?;
+    };
+    let bytes = secret::export(&namespace, names)?;
     emit(&mut std::io::stdout().lock(), &bytes)
 }
 
@@ -126,7 +187,7 @@ pub async fn import(
     let plan = secret::Import::prepare(raw)?;
     let conflicts = plan.conflicts();
     for name in &conflicts {
-        if !confirm_replace(name, force)? {
+        if !confirm_replace(&name.to_string(), force)? {
             return emit(
                 &mut anstream::stdout(),
                 b"import declined; no secrets imported\n",
@@ -158,7 +219,7 @@ pub async fn migrate() -> Result<(), Error> {
     run_migration()
 }
 
-/// `secret create <NAME> [--force] [--restart]`: store a value under
+/// `secret create <NAME> [-n NS] [--force] [--restart]`: store a value under
 /// the name. An existing name asks first at a terminal (`Confirm`,
 /// default no; `--force` is the answer without asking) — a pipe
 /// cannot answer, so without `--force` it refuses. Then one line: the
@@ -167,6 +228,7 @@ pub async fn migrate() -> Result<(), Error> {
 /// readers and offers the batch restart ([`offer_batch_restart`]); a
 /// fresh create never queries.
 pub async fn create(
+    namespace: String,
     name: String,
     force: bool,
     restart: bool,
@@ -174,8 +236,11 @@ pub async fn create(
     glyphs: &'static Glyphs,
 ) -> Result<(), Error> {
     check_name(&name)?;
+    check_namespace(&namespace)?;
+    let key = Key { namespace, name };
+    let name = key.to_string();
     secret::install_store()?;
-    let previous = match secret::prepare(&name)? {
+    let previous = match secret::prepare(&key)? {
         secret::Create::Ready(previous) => previous,
         secret::Create::Migrate => {
             if !stdin().is_terminal() {
@@ -201,7 +266,7 @@ pub async fn create(
                 );
             }
             run_migration()?;
-            let secret::Create::Ready(previous) = secret::prepare(&name)? else {
+            let secret::Create::Ready(previous) = secret::prepare(&key)? else {
                 return Err(VerdictSnafu {
                     message: "store changed; retry migration".to_owned(),
                 }
@@ -223,7 +288,7 @@ pub async fn create(
         piped_value()?
     };
     let conflicts = if existed {
-        std::slice::from_ref(&name)
+        std::slice::from_ref(&key)
     } else {
         &[]
     };
@@ -233,7 +298,7 @@ pub async fn create(
         config,
         glyphs,
         format!("secret {name} created\n"),
-        || Ok(secret::set(&name, value, previous)?),
+        || Ok(secret::set(&key, value, previous)?),
     )
     .await
 }
@@ -267,7 +332,7 @@ fn confirm_replace(name: &str, force: bool) -> Result<bool, Error> {
 }
 
 async fn store_and_restart(
-    names: &[String],
+    names: &[Key],
     restart: bool,
     config: Option<&Path>,
     glyphs: &'static Glyphs,
@@ -277,30 +342,33 @@ async fn store_and_restart(
     let mut approved = None;
     if cfg!(target_os = "macos") && !names.is_empty() {
         if let Some((client, walkers)) = offer_batch_restart(names, restart, config).await? {
-            let base = secret_route(&names[0]);
-            let route = format!("{base}/approve");
+            let route = secret_route(&names[0], "approve");
             let ticket: [u8; 32] = if names.len() == 1 {
                 client.post_json(&route, &walkers).await?
             } else {
+                let batch: Vec<_> = names.iter().map(|key| &key.name).collect();
                 client
                     .post_json(
                         &route,
-                        &serde_json::json!({"names":names,"targets":walkers}),
+                        &serde_json::json!({"names":batch,"targets":walkers}),
                     )
                     .await?
             };
-            approved = Some((client, ticket, base));
+            approved = Some((client, ticket));
         } else {
-            crate::owner::authenticate(format!("Replace secret {}", names.join(", ")))
-                .await
-                .map_err(|message| VerdictSnafu { message }.build())?;
+            crate::owner::authenticate(format!(
+                "Replace secret {}",
+                secret::labels(names).join(", ")
+            ))
+            .await
+            .map_err(|message| VerdictSnafu { message }.build())?;
         }
     }
     write()?;
     let mut out = anstream::stdout();
     emit(&mut out, status.as_bytes())?;
-    if let Some((client, ticket, base)) = approved {
-        let route = format!("{base}/restart");
+    if let Some((client, ticket)) = approved {
+        let route = secret_route(&names[0], "restart");
         let mut stream = client.post_sse(&route, &ticket).await?;
         let receipt = pump_progress(
             &mut stream,
@@ -330,8 +398,16 @@ async fn store_and_restart(
     Ok(())
 }
 
-fn secret_route(name: &str) -> String {
-    let mut path = String::from("/secrets/");
+fn secret_route(key: &Key, action: &str) -> String {
+    let mut route = format!("/secrets/{}/{action}", encoded(&key.name));
+    if key.namespace != secret::DEFAULT {
+        route.push_str("?namespace=");
+        route.push_str(&encoded(&key.namespace));
+    }
+    route
+}
+fn encoded(name: &str) -> String {
+    let mut path = String::new();
     for byte in name.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
             path.push(char::from(byte));
@@ -367,7 +443,7 @@ fn secret_route(name: &str) -> String {
 /// `--restart` assumes yes. The value never rides the wire — only
 /// the name does.
 async fn offer_batch_restart(
-    names: &[String],
+    names: &[Key],
     restart: bool,
     config: Option<&Path>,
 ) -> Result<Option<(crate::rpc::Client, Vec<ProcessName>)>, Error> {
@@ -377,7 +453,7 @@ async fn offer_batch_restart(
     };
     let mut riders = Vec::new();
     for name in names {
-        let route = format!("{}/references", secret_route(name));
+        let route = secret_route(name, "references");
         let reply: SecretReferencesResponse = match client.get_json(&route).await {
             Ok(reply) => reply,
             Err(ClientError::Api { status: 404, .. }) => {
@@ -524,14 +600,17 @@ fn rider_lines(walkers: &[ProcessName], riders: &[SecretReference]) -> Vec<Strin
         .collect()
 }
 
-/// `secret delete <NAME>`: remove the credential. Missing is the
+/// `secret delete <NAME> [-n NS]`: remove the credential. Missing is the
 /// styled warning — the `NotFound` voice's own words, one source —
 /// and a clean exit (as written: a warning, never a refusal). No
 /// prompt.
-pub async fn delete(name: String) -> Result<(), Error> {
+pub async fn delete(namespace: String, name: String) -> Result<(), Error> {
     check_name(&name)?;
+    check_namespace(&namespace)?;
+    let key = Key { namespace, name };
+    let name = key.to_string();
     secret::install_store()?;
-    match secret::delete(&name) {
+    match secret::delete(&key) {
         Ok(()) => {
             let mut out = anstream::stdout();
             emit(&mut out, format!("secret {name} deleted\n").as_bytes())
@@ -552,6 +631,16 @@ pub async fn list() -> Result<(), Error> {
     let mut out = anstream::stdout();
     for name in &names {
         emit(&mut out, format!("{name}\n").as_bytes())?;
+    }
+    Ok(())
+}
+
+fn check_namespace(namespace: &str) -> Result<(), Error> {
+    if namespace.is_empty() {
+        return Err(VerdictSnafu {
+            message: "a secret's namespace cannot be empty".to_owned(),
+        }
+        .build());
     }
     Ok(())
 }
@@ -649,6 +738,38 @@ mod tests {
         assert_eq!(trim_trailing_newline("\n"), "");
         assert_eq!(trim_trailing_newline(""), "");
         assert_eq!(trim_trailing_newline("\r\n"), "");
+    }
+
+    #[test]
+    fn export_selection_and_routes_keep_names_and_namespaces_separate() {
+        use super::ExportChoice::*;
+        use super::Key;
+        use super::export_choice;
+        use super::secret_route;
+        for tty in [false, true] {
+            assert_eq!(export_choice(true, None, tty), Explicit("default".into()));
+            assert_eq!(
+                export_choice(true, Some("prod".into()), tty),
+                Explicit("prod".into())
+            );
+        }
+        for ns in [None, Some("prod".into())] {
+            assert_eq!(export_choice(false, ns.clone(), false), Refuse);
+            assert_eq!(export_choice(false, ns.clone(), true), Pick(ns));
+        }
+        assert!(super::check_namespace("").is_err());
+        assert_eq!(
+            secret_route(&"a/b".into(), "references"),
+            "/secrets/a%2Fb/references"
+        );
+        let key = Key {
+            namespace: "a+b &".into(),
+            name: "x/y".into(),
+        };
+        assert_eq!(
+            secret_route(&key, "approve"),
+            "/secrets/x%2Fy/approve?namespace=a%2Bb%20%26"
+        );
     }
 
     /// The name's one law of ours.

@@ -7,6 +7,7 @@ use super::*;
 
 fn secret(name: &str, env: &str) -> crate::entity::SecretRef {
     crate::entity::SecretRef {
+        namespace: "default".into(),
         name: name.to_string(),
         env: env.to_string(),
     }
@@ -197,6 +198,34 @@ fn restart_and_readiness_hooks_reject_secrets_in_shorthand_and_presets() {
             );
         }
     }
+}
+
+#[test]
+fn namespace_defaults_at_load_and_refuses_empty() {
+    let parse = |json| serde_json::from_str::<crate::entity::SecretRef>(json).unwrap();
+    let omitted = parse(r#"{"name":"db","env":"KEY"}"#);
+    assert_eq!(
+        omitted,
+        parse(r#"{"name":"db","env":"KEY","namespace":"default"}"#)
+    );
+    let config = Config {
+        processes: vec![Process {
+            name: "api".into(),
+            cmd: Some("node".into()),
+            secrets: vec![crate::entity::SecretRef {
+                namespace: String::new(),
+                ..omitted
+            }],
+            ..Process::default()
+        }],
+        ..Config::default()
+    };
+    assert!(
+        normalize_of(config)
+            .unwrap_err()
+            .to_string()
+            .contains("empty `namespace`")
+    );
 }
 
 /// THE FIELD CHECKS: an empty `name` or `env` refuses — on the

@@ -101,6 +101,7 @@ processes:
     secrets:
       - name: redis-secret
         env: REDIS_SUPER_SECURE_SECRET
+        namespace: redis
     pre_spawn:
       - cmd: sh
         args:

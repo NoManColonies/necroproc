@@ -17,10 +17,12 @@ use super::failure;
 // fixed slice: neither growth nor an error can leave an old allocation.
 pub(super) const LIMIT: usize = 64 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Vault {
-    version: u64,
+    pub version: u64,
+    #[serde(default = "super::default_namespace")]
+    pub namespace: String,
     #[serde(deserialize_with = "unique_names")]
     pub secrets: Values,
 }
@@ -49,9 +51,10 @@ fn unique_names<'de, D: Deserializer<'de>>(decoder: D) -> Result<Values, D::Erro
 }
 
 impl Vault {
-    pub fn new(secrets: Values) -> Self {
+    pub fn new(namespace: &str, secrets: Values) -> Self {
         Self {
-            version: 1,
+            version: 2,
+            namespace: namespace.to_owned(),
             secrets,
         }
     }
@@ -63,7 +66,10 @@ impl Vault {
             return Err(malformed());
         }
         let vault: Self = serde_json::from_str(&raw).map_err(|_| malformed())?;
-        if vault.version != 1 {
+        if vault.namespace.is_empty() || (vault.version == 1 && vault.namespace != super::DEFAULT) {
+            return Err(malformed());
+        }
+        if !matches!(vault.version, 1 | 2) {
             return Err(failure("unsupported secret vault version"));
         }
         Ok(vault)
@@ -72,8 +78,25 @@ impl Vault {
     pub fn encode(&self) -> Result<Zeroizing<Vec<u8>>, SecretError> {
         let mut bytes = Zeroizing::new(vec![0; LIMIT]);
         let mut remaining = bytes.as_mut_slice();
-        serde_json::to_writer(&mut remaining, self)
-            .map_err(|_| failure("encoded secret vault exceeds 64 KiB"))?;
+        if self.namespace.is_empty() || self.secrets.keys().any(String::is_empty) {
+            return Err(failure("malformed secret vault"));
+        }
+        // A decoded v1 retains its source version only for cutover.
+        #[derive(Serialize)]
+        struct Output<'a> {
+            version: u64,
+            namespace: &'a str,
+            secrets: &'a Values,
+        }
+        serde_json::to_writer(
+            &mut remaining,
+            &Output {
+                version: 2,
+                namespace: &self.namespace,
+                secrets: &self.secrets,
+            },
+        )
+        .map_err(|_| failure("encoded secret vault exceeds 64 KiB"))?;
         let used = LIMIT - remaining.len();
         bytes.truncate(used);
         Ok(bytes)
@@ -85,8 +108,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn v1_reencodes_as_one_default_namespace() {
+        let vault = Vault::decode(Zeroizing::new(
+            r#"{"version":1,"secrets":{"a":"one"}}"#.into(),
+        ))
+        .unwrap();
+        assert_eq!(vault.namespace, "default");
+        assert_eq!(
+            &**vault.encode().unwrap(),
+            br#"{"version":2,"namespace":"default","secrets":{"a":"one"}}"#
+        );
+    }
+
+    #[test]
     fn escaped_values_round_trip_and_size_counts_escaping() {
-        let mut vault = Vault::new(Values::new());
+        let mut vault = Vault::new("prod", Values::new());
         vault
             .secrets
             .insert("a\"b".into(), Zeroizing::new("雪\n\\\"".into()));
@@ -106,7 +142,12 @@ mod tests {
     fn invalid_payloads_are_redacted() {
         for raw in [
             r#"{"version":1,"secrets":{"x":"private","\u0078":"other"}}"#,
-            r#"{"version":2,"secrets":{"x":"private"}}"#,
+            r#"{"version":3,"secrets":{"x":"private"}}"#,
+            r#"{"version":2,"namespace":"","secrets":{"x":"private"}}"#,
+            r#"{"version":2,"namespace":"a","namespace":"b","secrets":{"x":"private"}}"#,
+            r#"{"version":2,"namespace":"a","secrets":{"x":"private","x":"other"}}"#,
+            r#"{"version":2,"secrets":{"prod":{"x":"private"}}}"#,
+            r#"{"version":1,"namespace":"prod","secrets":{"x":"private"}}"#,
             r#"{"version":1,"secrets":{"x":{"private":true}}}"#,
             r#"{"version":1,"secrets":{},"private":0}"#,
             r#"{"version":1,"secrets":{"":"private"}}"#,
