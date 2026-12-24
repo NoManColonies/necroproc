@@ -361,7 +361,12 @@ plus the split key:
   Every hook's own fields go through the same env
   expansion process as any other instruction — the full layered agg,
   its own `env`/`env_files` joining last. Unflagged hooks echo both
-  channels and parse nothing. Any hook failure — non-zero exit,
+  channels and parse nothing. `stdout_piped_to: stdin` hands a hook's
+  stdout to the next hook's stdin — and, on the LAST hook, to the
+  process itself as the whole of its stdin: a pipe that closes behind
+  the bytes, so nothing echoes, no terminal line cap trims them and
+  the read meets a real EOF (the process's screen and its ctrl-c path
+  stay the terminal's). Any hook failure — non-zero exit,
   the script refusing to spawn, its timeout — crashes the WHOLE raise
   as `pre_spawn_failed`, revivable (a revive re-walks the hooks).
   `postmortem` is the SAME shape at the SAME layer — the preset's

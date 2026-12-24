@@ -34,7 +34,22 @@
   // words. The CLI tracks the rig by its id-label (never the name), so
   // reuse and recreation are untouched; a rig created before this line
   // adopts the name on its next recreation.
-  "runArgs": ["--name", "necroproc-dev"],
+  // `--tmpfs /tmp`, CAPPED: the E2E harness never cleans its own
+  // temp dirs (29,566 of them, ~120 MB, measured 2026-12-24) and its
+  // daemon logs (`NECROPROC_DAEMON_LOG_DIR` below — one ~160 KB file
+  // per daemon PID) reached 247 MB in six days, all of it on the
+  // rig's disk until the rig was rebuilt. A tmpfs dies with the rig at
+  // every teardown and costs RAM only for what it holds — a few
+  // hundred MB after days of testing. The cap bounds the worst case
+  // at an eighth of the VM's 8 GB (a battery leaves ~2 GB spare):
+  // exceeding it fails loudly (ENOSPC) instead of squeezing memory,
+  // and a rig restart clears it. `exec` is spelled out — the tests
+  // run scripts out of their temp dirs — and `nosuid,nodev` keep a
+  // world-writable mount harmless.
+  "runArgs": [
+    "--name", "necroproc-dev",
+    "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g,mode=1777"
+  ],
 
   // The same-path mount: the workspace bind-mounted AT ITS OWN HOST
   // ABSOLUTE PATH. The committed file names no path — the spec's own

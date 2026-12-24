@@ -44,9 +44,11 @@
 //! against the env the hook was actually SENT, and only the DELTAS
 //! bequeathed; `stdin` pipes the captured stdout into the NEXT
 //! process's stdin — the next pre-spawn hook, or the main command
-//! when the hook is the walk's last (injected through the tty line
-//! discipline, as if typed). Deltas accumulate across the walk (hook
-//! N sees hook N−1's deltas in its env); the main command then runs
+//! when the hook is the walk's last: there the bytes are its whole
+//! stdin, a pipe closed behind them (never typed through the tty line
+//! discipline — no echo, no line cap, a real EOF). Deltas accumulate
+//! across the walk (hook N sees hook N−1's deltas in its env); the
+//! main command then runs
 //! on the FULL spawn-time env ⊕ the accumulated deltas — the deltas
 //! OVERLAY the expanded, agg'ed env maps, never displacing them (the
 //! config's env layers always stand beneath the hooks' contributions;
@@ -284,7 +286,7 @@ pub(super) fn run_pre_spawn(
 
 /// THE STARTUP WALK: every hook in order, its deltas accumulating,
 /// its stdout — when it pipes — carried to the NEXT hook's stdin (or,
-/// past the last hook, returned for the main command's injection).
+/// past the last hook, returned for the main command's stdin).
 /// Any hook failure (non-zero exit, the script refusing to spawn, its
 /// timeout) crashes the WHOLE raise — `Err(PreSpawn)` on a process's
 /// stage, the raise landing `Crashed(PreSpawnFailed)` and revives
@@ -325,7 +327,7 @@ pub(super) fn run_startup(
     let mut deltas: BTreeMap<String, String> = BTreeMap::new();
     // THE CHAIN: the previous hook's stdout when it pipes — hook N's
     // feed is hook N−1's capture; past the last hook the carry is the
-    // return, headed for the main command's injection.
+    // return, headed for the main command's stdin.
     let mut carried: Option<Vec<u8>> = None;
     let label = match stage {
         Startup::PreSpawn => "pre-spawn",

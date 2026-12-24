@@ -153,10 +153,10 @@ pub(super) fn master_input(master: &dyn MasterPty) -> anyhow::Result<std::fs::Fi
 /// before the pump exists), so ordering on the screen is exact.
 ///
 /// stdin is the pty slave — portable-pty wires it and offers no override
-/// (the crate has no stdin knob). Hook feeds, task input and the
-/// watcher's stop byte write through the master. The one exception is
-/// a task whose last startup hook pipes its stdin: that child reads a
-/// real pipe, closed behind the hook's bytes.
+/// (the crate has no stdin knob). Task input and the watcher's stop
+/// byte write through the master. The one exception is a child whose
+/// last startup hook pipes its stdin: that child reads a real pipe,
+/// closed behind the hook's bytes.
 pub fn raise(
     name: &ProcessName,
     meta: &Arc<ProcessMetadata>,
@@ -428,36 +428,37 @@ fn raise_inner(
     // strand a live child. The feed may block independently of Ctrl-C.
     let interrupt = master_input(&*pair.master).context(WriterSnafu)?;
 
-    // THE CHILD'S STDIN, THREE SHAPES. A process reads the PTY slave,
-    // a hook's piped stdout riding the master ahead of the watcher's
-    // stop byte; so does a task while no hook pipes into it — the
-    // executor's keystrokes arrive through the master. A task whose
-    // LAST startup hook pipes its stdin gets a real PIPE instead:
-    // exactly the hook's bytes, then EOF (ruled — the task's stdin is
-    // closed behind the redirected value). Nothing typed joins them,
-    // the line discipline echoes nothing, and no canonical line cap
-    // trims them. The executor's channel is dropped undrained.
-    let piped = input.is_some() && stdin_bytes.is_some();
-    let pipe = if piped {
+    // THE CHILD'S STDIN, TWO SHAPES. The PTY slave by default — a
+    // process's own terminal, and a task's while no hook pipes into it
+    // (the executor's keystrokes arrive through the master). The moment
+    // a walk's LAST startup hook pipes its stdin, a real PIPE replaces
+    // it, for a process exactly as for a task (ruled): exactly the
+    // hook's bytes, then EOF — the stdin is closed behind the
+    // redirected value. Nothing typed joins them, the line discipline
+    // echoes nothing, and no canonical line cap trims them; a task's
+    // executor channel is dropped undrained. The watcher's stop byte
+    // still rides the master either way: it is a signal to the
+    // terminal, not input.
+    let pipe = stdin_bytes.take();
+    let piped = pipe.is_some();
+    if piped {
         input = None;
-        stdin_bytes.take()
-    } else {
-        None
-    };
-    let feed = (stdin_bytes.is_some() || input.is_some())
+    }
+    let feed = input
+        .is_some()
         .then(|| master_input(&*pair.master))
         .transpose()
         .context(WriterSnafu)?;
     write_separator(meta, instruction, attempt, reason);
 
-    let (mut child, pipe) = if piped {
+    let (mut child, pipe) = if let Some(bytes) = pipe {
         let (child, stdin) =
             crate::supervisor::pty_alloc::exec_with_piped_stdin(&*pair.master, &cmd).context(
                 ExecSnafu {
                     cmd: plan.cmd.clone(),
                 },
             )?;
-        (child, pipe.map(|bytes| (stdin, bytes)))
+        (child, Some((stdin, bytes)))
     } else {
         (
             crate::supervisor::pty_alloc::exec_with_retry(&*pair.slave, &cmd).context(
@@ -506,19 +507,12 @@ fn raise_inner(
         std::thread::Builder::new()
             .name(format!("stdin-feed-{name}"))
             .spawn(move || {
-                // A process's hook bytes ride the PTY first; a task's
-                // queued exec input (EOF included) follows the PTY's
-                // pace, however long it blocks.
-                if let Some(bytes) = stdin_bytes
-                    && feed.write_all(&bytes).is_err()
-                {
-                    return;
-                }
-                if let Some(mut input) = input {
-                    while let Some(chunk) = input.blocking_recv() {
-                        if feed.write_all(&chunk).is_err() {
-                            break;
-                        }
+                // A task's queued exec input (EOF included) follows the
+                // PTY's pace, however long it blocks.
+                let mut input = input.expect("the feed is a task's channel");
+                while let Some(chunk) = input.blocking_recv() {
+                    if feed.write_all(&chunk).is_err() {
+                        break;
                     }
                 }
             })

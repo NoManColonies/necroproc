@@ -947,13 +947,14 @@ the current run without claiming its geometry.
 
 Task `before_init` uses the instruction's `pre_spawn` list internally
 to share stdout routing and secret checks. Banners and failures retain
-the `before-init` label. When the last hook pipes its stdin, the task
-is spawned with a pipe there (`pty_alloc::exec_with_piped_stdin`: the
-crate's command and pre-exec ritual, stdin aside); the feed thread
-writes the hook's bytes and drops the writer, and the executor's input
-channel is never drained. The exec reply says so in `x-task-stdin`, so
-the CLI takes no raw mode and forwards nothing. A task's `seals` join
-the daemon seal through `config::seal::resolve`.
+the `before-init` label. When the last startup hook of a process or a
+task pipes its stdin, the child is spawned with a pipe there
+(`pty_alloc::exec_with_piped_stdin`: the crate's command and pre-exec
+ritual, stdin aside); the feed thread writes the hook's bytes and
+drops the writer, so the read meets EOF. For a task the executor's
+input channel is never drained; the exec reply says so in
+`x-task-stdin`, so the CLI takes no raw mode and forwards nothing. A
+task's `seals` join the daemon seal through `config::seal::resolve`.
 
 Applying an edit changes the next run. Removal cancels the active run
 and retires its slot after cleanup. New names start idle. The daemon

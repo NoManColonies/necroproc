@@ -856,7 +856,7 @@
           "deprecated": true
         },
         "stdout_piped_to": {
-          "description": "Where this hook's captured STDOUT goes — `screen` (the\ndefault), `stdin` (piped to the next process's stdin), or\n`env_bequest` (parsed as the env protocol). The hook's stderr\nstays the debugging channel in every voice. THE DEPRECATED\nALIAS: the old `stdout_as_env_bequest: true` key still reads —\nexactly as `stdout_piped_to: env_bequest` — but the old key\nbeside the new one refuses the config (the new key subsumes\nit); write the new key.",
+          "description": "Where this hook's captured STDOUT goes — `screen` (the\ndefault), `stdin` (piped to the next process's stdin), or\n`env_bequest` (parsed as the env protocol). On the walk's LAST\nhook, `stdin` makes the bytes the main command's whole stdin: a\npipe closed behind them, with a real EOF. The hook's stderr\nstays the debugging channel in every voice. THE DEPRECATED\nALIAS: the old `stdout_as_env_bequest: true` key still reads —\nexactly as `stdout_piped_to: env_bequest` — but the old key\nbeside the new one refuses the config (the new key subsumes\nit); write the new key.",
           "$ref": "#/$defs/StdoutPipe",
           "default": "screen"
         },
@@ -2862,7 +2862,7 @@
           "const": "screen"
         },
         {
-          "description": "The next process's stdin: the hook's captured stdout pipes to\nthe NEXT pre-spawn hook — or, when the hook is the walk's\nlast, to the MAIN COMMAND (injected through the tty line\ndiscipline, as if typed). A successful piping hook's stdout is\nCONSUMED, not echoed; a failed hook echoes both channels\nregardless (failures are self-debugging, and the raise crashes\nbefore any next process could read). PRE-SPAWN ONLY: a\npostmortem hook with `stdin` refuses the config at load —\nnothing follows a dead child.",
+          "description": "The next process's stdin: the hook's captured stdout pipes to\nthe NEXT pre-spawn hook — or, when the hook is the walk's\nlast, to the MAIN COMMAND as the whole of its stdin: a pipe\nclosed behind the bytes (a real EOF, nothing echoed). A\nsuccessful piping hook's stdout is\nCONSUMED, not echoed; a failed hook echoes both channels\nregardless (failures are self-debugging, and the raise crashes\nbefore any next process could read). PRE-SPAWN ONLY: a\npostmortem hook with `stdin` refuses the config at load —\nnothing follows a dead child.",
           "type": "string",
           "const": "stdin"
         },

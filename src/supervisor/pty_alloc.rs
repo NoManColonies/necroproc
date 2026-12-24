@@ -134,7 +134,8 @@ pub(crate) fn exec_with_retry(
 }
 
 /// [`SlavePty::spawn_command`] for the one child whose stdin is a
-/// PIPE — a task whose last startup hook pipes its stdin. The crate
+/// PIPE — a process or a task whose last startup hook pipes its stdin.
+/// The crate
 /// wires the slave to all three descriptors and keeps its `Command`
 /// conversion private, so this rebuilds that command from the
 /// builder's public parts and repeats the crate's pre-exec ritual step

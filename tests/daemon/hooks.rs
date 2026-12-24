@@ -668,23 +668,24 @@ fn a_crash_walks_the_postmortem_liturgy_and_the_reason_reaches_the_hook() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE STDIN INJECTION: a pre-spawn hook that pipes — when it is the
-/// walk's last, its stdout rides the MAIN COMMAND's pty as if typed:
-/// a detached thread feeds the bytes through a duplicate master
-/// descriptor and the tty line discipline.
-/// The discipline's own ECHO makes the bytes screen-visible — the
-/// hazard IS the pin. The token is assembled at runtime, so the
-/// needle can only be the injection's echo, never the separator's
-/// argv (and the piping hook's stdout is consumed, never echoed).
+/// THE STDIN HAND-OFF — a `stdin`-voiced pre-spawn hook at the walk's
+/// last hands its stdout to the
+/// main command as the whole of its stdin — a real pipe, closed
+/// behind the bytes (ruled: the same law as a task's). The child's
+/// own reprint is the proof: the terminal echoes nothing, no
+/// canonical line cap trims the feed, and the read meets EOF. The
+/// token is assembled at runtime, so the needle can only be what the
+/// child read and printed, never the separator's argv (and the piping
+/// hook's stdout is consumed, never echoed).
 #[test]
-fn a_piping_walk_injects_its_stdout_into_the_main_command() {
+fn a_piping_walk_hands_its_stdout_to_the_main_command_as_a_closed_pipe() {
     let dir = temp_e2e_dir("necro89-e2e-inject-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: fed\n    cmd: /bin/sh\n    args: [-c, \"head -c 12 >/dev/null; echo ready; sleep 30\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo necro89-$(printf %s inj)ected\"]\n        stdout_piped_to: stdin\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: fed\n    cmd: /bin/sh\n    args: [-c, \"read line; rest=$$(wc -c | tr -d ' '); echo fed:$$line rest:$$rest; echo ready; sleep 30\"]\n    pre_spawn:\n      - cmd: /bin/sh\n        args: [-c, \"echo necro89-$$(printf %s inj)ected; printf 'x%.0s' $$(seq 6000)\"]\n        stdout_piped_to: stdin\n",
             socket.display()
         ),
     )
@@ -696,14 +697,22 @@ fn a_piping_walk_injects_its_stdout_into_the_main_command() {
     let _ = post_json(&socket, "/pin", r#"{"names":["fed"]}"#);
     wait_for_process(&socket, "fed", |p| p["state"] == "alive");
 
-    // The bytes landed: the line discipline echoed the injection onto
-    // the glass exactly as if typed; head ate twelve of them (to
-    // /dev/null — the proof is the echo, not a reprint), the shell
-    // moved on to `ready`.
+    // The bytes landed through the pipe, whole and to EOF: the child
+    // read the line, counted the 6,000-byte run behind it past what a
+    // terminal's line buffer would keep, and moved on to `ready`.
     let dump = wait_for_dump(&socket, "fed", "ready");
     assert!(
-        dump.contains("necro89-injected"),
-        "the injected bytes echo onto the glass as if typed: {dump}"
+        dump.contains("fed:necro89-injected rest:6000"),
+        "the child read the hook's bytes through the pipe, whole: {dump}"
+    );
+    assert_eq!(
+        dump.matches("necro89-injected").count(),
+        1,
+        "nothing echoes — the only copy is the child's reprint: {dump}"
+    );
+    assert!(
+        !dump.contains("xxxxx"),
+        "the long run never echoes onto the glass: {dump}"
     );
     assert!(
         dump.contains("pre-spawn #1 ok (exit 0, piped to stdin)"),

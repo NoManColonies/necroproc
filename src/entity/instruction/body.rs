@@ -28,8 +28,9 @@ pub enum StdoutPipe {
     Screen,
     /// The next process's stdin: the hook's captured stdout pipes to
     /// the NEXT pre-spawn hook — or, when the hook is the walk's
-    /// last, to the MAIN COMMAND (injected through the tty line
-    /// discipline, as if typed). A successful piping hook's stdout is
+    /// last, to the MAIN COMMAND as the whole of its stdin: a pipe
+    /// closed behind the bytes (a real EOF, nothing echoed). A
+    /// successful piping hook's stdout is
     /// CONSUMED, not echoed; a failed hook echoes both channels
     /// regardless (failures are self-debugging, and the raise crashes
     /// before any next process could read). PRE-SPAWN ONLY: a
@@ -273,7 +274,9 @@ pub struct HookScript {
     pub timeout: Option<Duration>,
     /// Where this hook's captured STDOUT goes — `screen` (the
     /// default), `stdin` (piped to the next process's stdin), or
-    /// `env_bequest` (parsed as the env protocol). The hook's stderr
+    /// `env_bequest` (parsed as the env protocol). On the walk's LAST
+    /// hook, `stdin` makes the bytes the main command's whole stdin: a
+    /// pipe closed behind them, with a real EOF. The hook's stderr
     /// stays the debugging channel in every voice. THE DEPRECATED
     /// ALIAS: the old `stdout_as_env_bequest: true` key still reads —
     /// exactly as `stdout_piped_to: env_bequest` — but the old key
@@ -736,8 +739,8 @@ pub struct ProcessInstruction {
 impl ProcessInstruction {
     /// Whether the LAST startup hook pipes its stdout into the main
     /// command's stdin — the feed the walk carries past its final
-    /// hook. A process receives it through its terminal; a task gets
-    /// it as the whole of its stdin, closed behind.
+    /// hook. The command receives it as the whole of its stdin, closed
+    /// behind, a process and a task alike.
     pub fn pipes_stdin(&self) -> bool {
         self.pre_spawn
             .last()
