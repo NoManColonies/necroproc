@@ -60,6 +60,7 @@ fn the_rules_reach_the_far_cap() {
         })
         .expect("the draw");
     let screen = screen(&terminal);
+    crate::tui::assert_bold_circles(terminal.backend().buffer());
 
     // Twenty roots in a nineteen-row body: the clamp settles the
     // offset at 1, and the top rule grows the needle — the tree's ONE

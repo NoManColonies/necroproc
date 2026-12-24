@@ -550,7 +550,7 @@ fn describe(out: &mut String, process: &ProcessSummary, styles: &Styles, row: Ro
     // in one write.
     styled(
         out,
-        styles.for_state(process.state.clone()),
+        styles.for_glyph(process.state.clone()),
         crate::cli::glyphs::state_glyph(&process.state),
     );
     styled(out, styles.name, process.name.as_str());

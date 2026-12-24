@@ -49,6 +49,7 @@ pub(crate) use render::bottom_word;
 pub(crate) use render::process_hints;
 pub(super) use render::rule_style;
 pub(crate) use render::scroll_word;
+pub(crate) use render::state_glyph_style;
 pub(crate) use render::state_style;
 pub(crate) use render::top_border;
 pub(crate) use render::truncate_spans;

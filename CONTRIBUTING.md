@@ -157,7 +157,9 @@ plus the split key:
   ride NO
   theme — `●` alive/degraded, `◉` crashed/deps-failed, `○` banished,
   `◌` idle, and the in-flight states throbbing `○`↔`◉` — one static,
-  themeless set every surface speaks), `ring_capacity` (the TUI
+  themeless set every surface speaks). Styled circles, including the
+  settings selector's disks, are bold and retain any dim styling.
+  `ring_capacity` (the TUI
   logging window's line budget), `skip_intro` (the boot splash's
   switch — false by default; the `--skip-intro` flag overrides it),
   `theme` (the per-mode theme names — a `default` leaf naming the
@@ -814,7 +816,7 @@ landing. Above both
 pages a borderless summary line speaks the whole world at a glance in
 glyphed buckets — `● 2 alive · ○↔◉ 1 in-progress · ◉ 1 crashed · ○ 3
 idle` — indented to the block titles' column (four cells, the line
-the rules' words align to), each bucket wearing the themeless state glyph beside its count
+the rules' words align to), each bucket wearing a bold glyph beside its regular-weight count
 and the bucket's own color (green, the throbber's cyan, red, dim),
 only the non-empty ones spending cells; the in-flight glyph walks its
 two frames while a walk holds the stage. Behind the world's own

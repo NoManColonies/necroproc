@@ -219,6 +219,38 @@ fn the_pin_rides_under_both_theme_columns_alike() {
 }
 
 #[test]
+fn dropdown_circles_keep_their_state_style_under_the_bold() {
+    let world = [
+        summary("alive", State::Alive),
+        summary("crash", State::Crashed(CrashReason::SpawnFailed)),
+        summary("idle", State::Idle),
+        summary("dying", State::Dying),
+        summary("rising", State::Rising),
+    ];
+    for tick in [0, 1] {
+        for process in &world {
+            let rows = process_rows(&[process], &Glyphs::ASCII, tick);
+            let glyph = &rows[0].spans[0];
+            assert_eq!(
+                glyph.content,
+                crate::cli::glyphs::animated_glyph(&process.state, tick)
+            );
+            assert_eq!(
+                glyph.style,
+                crate::tui::monitor::state_style(process.state.clone())
+                    .add_modifier(ratatui::style::Modifier::BOLD)
+            );
+            assert_eq!(rows[0].spans[1].style, Style::new());
+        }
+    }
+    let mut kind = Kind::processes(&world, None).unwrap();
+    kind.set_hover(Some(1));
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    rows_of_in(&mut kind, &world, &mut terminal);
+    crate::tui::assert_bold_circles(terminal.backend().buffer());
+}
+
+#[test]
 fn the_icon_takes_the_state_style_and_the_pin_its_blue() {
     let mut alive = summary("api", State::Alive);
     alive.pinned = true;

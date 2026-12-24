@@ -239,6 +239,42 @@ fn a_corpses_restart_shows_the_corpse_and_nests_its_deps() {
     assert!(ghost.is_empty(), "a lost root renders nothing: {ghost:?}");
 }
 
+#[test]
+fn only_the_circle_adds_bold_across_states_and_ticks() {
+    use crate::entity::CrashReason;
+    use crate::entity::DegradedReason;
+    use crate::tui::monitor::state_style;
+    for state in [
+        State::Idle,
+        State::Banished,
+        State::Alive,
+        State::Dying,
+        State::Rising,
+        State::Summoning,
+        State::Restarting,
+        State::RetryingDeps,
+        State::SwappingPreset(PresetName::new("default")),
+        State::DepsFailed,
+        State::Degraded(DegradedReason::Check),
+        State::Crashed(CrashReason::SpawnFailed),
+    ] {
+        let process = summary("api", state.clone());
+        for tick in [0, 1] {
+            let row = summary_row(&process, 0, &Glyphs::ASCII, tick, false);
+            assert_eq!(
+                row.spans[1].content,
+                crate::cli::glyphs::animated_glyph(&state, tick)
+            );
+            assert_eq!(
+                row.spans[1].style,
+                state_style(state.clone()).add_modifier(Modifier::BOLD)
+            );
+            assert_eq!(row.spans[2].style, ratatui::style::Style::new());
+            assert_eq!(row.spans[4].style.add_modifier, Modifier::DIM);
+        }
+    }
+}
+
 /// The dialog's rows throb in step with the title: an in-flight
 /// cast member's glyph flips across the pulses, and rests at the
 /// conclusion — where the title wears the terminal, the glass's pulse stills.
@@ -257,6 +293,7 @@ fn the_rows_throb_with_the_title_and_rest_at_the_conclusion() {
                 let _ = render_dialog(dialog, frame, &summaries, &Glyphs::ASCII);
             })
             .expect("the dialog renders");
+        crate::tui::assert_bold_circles(frame.buffer);
         (0..frame.buffer.area.width)
             .map(|x| frame.buffer[(x, 5)].symbol())
             .collect::<String>()

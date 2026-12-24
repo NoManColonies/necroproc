@@ -892,10 +892,10 @@ fn the_styled_tree_carries_the_role_codes() {
         tree,
         "\u{1b}[1m3\u{1b}[0m processes — 1 \u{1b}[32mhealthy\u{1b}[0m · 1 \u{1b}[31mdown\u{1b}[0m · 1 \u{1b}[2mnot running\u{1b}[0m\n\
          \n\
-         \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m\n\
+         \u{1b}[34m* \u{1b}[0m\u{1b}[1m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m · \u{1b}[2mpid 4211\u{1b}[0m · \u{1b}[2mup 5m\u{1b}[0m · \u{1b}[2mattempt #3\u{1b}[0m\n\
          \u{1b}[2m└─\u{1b}[0m \u{1b}[3m[production]\u{1b}[0m · \u{1b}[36mselected\u{1b}[0m · \u{1b}[2mdefault\u{1b}[0m\n\
-         \x20  \u{1b}[2m└─\u{1b}[0m \u{1b}[2m◌ \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
-         \u{1b}[31m◉ \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned\u{1b}[0m\n"
+         \x20  \u{1b}[2m└─\u{1b}[0m \u{1b}[1m\u{1b}[2m◌ \u{1b}[0m\u{1b}[1mpostgres\u{1b}[0m · \u{1b}[2midle\u{1b}[0m\n\
+         \u{1b}[1m\u{1b}[31m◉ \u{1b}[0m\u{1b}[1mghost\u{1b}[0m · \u{1b}[31mcrashed — exited (code 7)\u{1b}[0m\u{1b}[2m · unpinned\u{1b}[0m\n"
     );
 }
 
@@ -921,10 +921,10 @@ fn stop_at_name_rows_take_the_dep_state_roles() {
         tree,
         "\u{1b}[1m3\u{1b}[0m processes — 3 \u{1b}[32mhealthy\u{1b}[0m\n\
          \n\
-         \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-         \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-         \u{1b}[34m* \u{1b}[0m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
-         \u{1b}[2m└─\u{1b}[0m \u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m\u{1b}[2m ↩\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n"
+         \u{1b}[34m* \u{1b}[0m\u{1b}[1m\u{1b}[32m● \u{1b}[0m\u{1b}[1mweb\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+         \u{1b}[2m└─\u{1b}[0m \u{1b}[1m\u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+         \u{1b}[34m* \u{1b}[0m\u{1b}[1m\u{1b}[32m● \u{1b}[0m\u{1b}[1mapi\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n\
+         \u{1b}[2m└─\u{1b}[0m \u{1b}[1m\u{1b}[32m● \u{1b}[0m\u{1b}[1mcache\u{1b}[0m\u{1b}[2m ↩\u{1b}[0m · \u{1b}[32malive\u{1b}[0m\n"
     );
 }
 

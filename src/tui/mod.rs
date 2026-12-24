@@ -63,6 +63,21 @@
 //! ANSI-free text by construction — so nothing here rides anstream, and
 //! nothing the TUI prints can ever be mistaken for PTY passthrough.
 
+#[cfg(test)]
+fn assert_bold_circles(buffer: &ratatui::buffer::Buffer) {
+    let mut seen = false;
+    for cell in &buffer.content {
+        if matches!(cell.symbol(), "●" | "◉" | "○" | "◌") {
+            seen = true;
+            assert!(
+                cell.modifier.contains(ratatui::style::Modifier::BOLD),
+                "{cell:?}"
+            );
+        }
+    }
+    assert!(seen, "expected at least one circle in the frame");
+}
+
 mod boot;
 mod capacity;
 mod dashboard;

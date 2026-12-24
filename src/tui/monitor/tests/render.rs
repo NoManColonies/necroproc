@@ -168,7 +168,7 @@ fn the_horde_summary_speaks_the_world_in_five_glyphed_buckets() {
 
     // The buckets wear their colors: alive green, in-flight cyan,
     // degraded warning-yellow, crashed red, idle dim — each glyph
-    // riding its bucket's own color (one span per bucket).
+    // riding its bucket's own color.
     let spans = horde_spans(&world, 3, 0, &PLAIN);
     let bucket = |needle: &str| {
         spans
@@ -198,14 +198,11 @@ fn the_horde_summary_speaks_the_world_in_five_glyphed_buckets() {
     // The glyphs themselves: the fixed count-line faces (not the
     // palette's row glyphs), one per bucket — at the odd tick the
     // in-flight bucket rides the beat frame `◉`.
-    assert!(bucket("2 alive").content.starts_with("● "));
-    assert!(
-        bucket("3 in-progress").content.starts_with("◉ "),
-        "the beat frame rides the bucket"
-    );
-    assert!(bucket("1 degraded").content.starts_with("● "));
-    assert!(bucket("1 crashed").content.starts_with("◉ "));
-    assert!(bucket("3 idle").content.starts_with("○ "));
+    for (pair, glyph) in spans.chunks(3).zip(["● ", "◉ ", "● ", "◉ ", "○ "]) {
+        assert_eq!(pair[0].content, glyph);
+        assert_eq!(pair[0].style, pair[1].style.add_modifier(Modifier::BOLD));
+        assert!(!pair[1].style.add_modifier.contains(Modifier::BOLD));
+    }
 }
 
 /// The horde's elision: the empty buckets spend nothing — a world

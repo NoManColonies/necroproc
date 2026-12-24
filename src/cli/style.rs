@@ -61,7 +61,7 @@ use crate::entity::State;
 /// word agree (the crashed law) — a state's glyph span rides the same
 /// role its word takes (`for_state`), so a colored mark always means
 /// what its word says. The glyphs themselves are the static set
-/// (`glyphs.rs`), themeless; only their color consults this table.
+/// (`glyphs.rs`), themeless; styled circles also take bold.
 ///
 /// Every glyph's styled span covers the blank that follows it: a Nerd
 /// glyph can overflow its allocated cell (PUA width is 1 in the
@@ -148,7 +148,7 @@ impl Styles {
         warning: Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow))),
     };
 
-    /// A state's WORD — and now its GLYPH too — takes its class's
+    /// A state's word and glyph share the class's base
     /// style: the same five classes the health digest tallies — green
     /// success, yellow warning (degraded AND deps-failed: the held
     /// closure is a warning, not a corpse), red failure (crashed's
@@ -166,6 +166,13 @@ impl Styles {
             | State::Restarting
             | State::SwappingPreset(_) => self.transit,
         }
+    }
+
+    /// Add the name's bold to the class effects, keeping dim on quiet
+    /// states. In the plain table the name has no effects.
+    pub(super) fn for_glyph(self, state: State) -> Style {
+        let base = self.for_state(state);
+        base.effects(base.get_effects() | self.name.get_effects())
     }
 
     /// The styled error line for stderr: the error glyph (the static
@@ -233,7 +240,7 @@ impl Styles {
         let mut out = String::new();
         styled(
             &mut out,
-            self.for_state(State::Rising),
+            self.for_glyph(State::Rising),
             crate::cli::glyphs::state_glyph(&State::Rising),
         );
         styled(&mut out, self.name, name.as_str());
@@ -251,7 +258,7 @@ impl Styles {
         let mut out = String::new();
         styled(
             &mut out,
-            self.for_state(State::Rising),
+            self.for_glyph(State::Rising),
             crate::cli::glyphs::state_glyph(&State::Rising),
         );
         styled(&mut out, self.name, name.as_str());
@@ -295,6 +302,24 @@ mod tests {
     use crate::entity::PresetName;
     use crate::entity::ProcessName;
     use crate::entity::State;
+
+    #[test]
+    fn circles_add_bold_only_in_styled_output() {
+        for (state, codes) in [
+            (State::Alive, "\x1b[1m\x1b[32m"),
+            (State::DepsFailed, "\x1b[1m\x1b[33m"),
+            (State::Crashed(CrashReason::SpawnFailed), "\x1b[1m\x1b[31m"),
+            (State::Idle, "\x1b[1m\x1b[2m"),
+            (State::Banished, "\x1b[1m\x1b[2m"),
+            (State::Rising, "\x1b[1m\x1b[33m"),
+        ] {
+            assert_eq!(
+                Styles::STYLED.for_glyph(state.clone()).render().to_string(),
+                codes
+            );
+            assert_eq!(Styles::PLAIN.for_glyph(state), Style::new());
+        }
+    }
 
     /// The styled table, role by role, in exact bytes: effects render
     /// before colors, each as its own sequence — so red+bold is two
@@ -413,11 +438,11 @@ mod tests {
         );
         assert_eq!(
             styles.restarted_line(&ProcessName::new("doomed"), 2),
-            "\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m restarted\u{1b}[2m (attempt 2)\u{1b}[0m\n"
+            "\u{1b}[1m\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m restarted\u{1b}[2m (attempt 2)\u{1b}[0m\n"
         );
         assert_eq!(
             styles.kicked_line(&ProcessName::new("doomed")),
-            "\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m kicked\u{1b}[2m (reviving)\u{1b}[0m\n"
+            "\u{1b}[1m\u{1b}[33m○ \u{1b}[0m\u{1b}[1mdoomed\u{1b}[0m kicked\u{1b}[2m (reviving)\u{1b}[0m\n"
         );
     }
 

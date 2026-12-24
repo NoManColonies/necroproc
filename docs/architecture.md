@@ -210,6 +210,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   surface speaks (`●` alive/degraded, `◉` crashed/deps-failed, `○`
   banished, `◌` idle; the in-flight states throb `○`↔`◉` where a
   surface animates and rest on `○` where it doesn't), each glyph
+  bold in styled output, retaining any dim effect and
   riding its state word's class color (glyph and word agree — the
   crashed law), and the error prefix follows crashed to `◉`.
   `progress.rs` is the streamed verbs' progress
@@ -795,7 +796,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   `render.rs` the rules, spans, scroll, and strip — the strip
   suffixing a pinned name with the palette's pin, the same face the
   tree and the table wear; the horde summary's glyphed buckets
-  (`●`/`○↔◉`/`◉`/`○` riding their colors, the in-flight frame off the
+  (`●`/`○↔◉`/`◉`/`○` in bold spans beside the counts and words,
+  each pair sharing its color, the in-flight frame off the
   world's shared throb tick); the bottom border two-slotted — the
   chosen's hint legs truncating first at the left edge, the scroll
   word keeping the right; the table half's slot hiding whole under

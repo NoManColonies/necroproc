@@ -57,7 +57,7 @@ use crate::tui::modal::dim_border;
 use crate::tui::modal::scroll_legs;
 use tokio::sync::watch;
 
-use super::monitor::state_style;
+use super::monitor::state_glyph_style;
 use super::theme;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::glyphs::Spinner;
@@ -396,7 +396,7 @@ pub(super) fn summary_row(
     let glyph = crate::cli::glyphs::animated_glyph(&summary.state, throb);
     let mut spans = vec![
         Span::raw("  ".repeat(depth)),
-        Span::styled(glyph.to_string(), state_style(summary.state.clone())),
+        Span::styled(glyph.to_string(), state_glyph_style(summary.state.clone())),
         Span::raw(summary.name.to_string()),
     ];
     if reference {

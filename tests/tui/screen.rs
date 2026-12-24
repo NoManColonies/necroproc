@@ -86,6 +86,14 @@ pub(crate) fn fg_at(
     decode::fg(&guard[..], rows, cols, row, col)
 }
 
+pub(crate) fn bold_at(screen: &decode::Screen, row: u16, col: u16) -> bool {
+    screen.cell(row, col).unwrap().bold()
+}
+
+pub(crate) fn dim_at(screen: &decode::Screen, row: u16, col: u16) -> bool {
+    screen.cell(row, col).unwrap().dim()
+}
+
 /// The cell's background color at an explicit geometry — the
 /// preview's probe (the page behind the glass and the glass floor
 /// wear the caret row's palette while the theme dialog stands).

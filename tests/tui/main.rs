@@ -17,6 +17,7 @@ mod common;
 
 mod bare;
 mod categories;
+mod circles;
 mod config;
 mod configs;
 mod conflicts;

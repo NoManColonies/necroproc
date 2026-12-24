@@ -120,6 +120,7 @@ fn the_selector_pane_renders_right_of_config() {
     // option — the roster's second option one row down (its name
     // unique to the pane), its gutter marking the pane's columns,
     // the seated dracula-light beside the field's words.
+    crate::tui::assert_bold_circles(&buf);
     let (_lx, ly) = find(&buf, "theme light: ").expect("the field row painted");
     let (nx, ny) = find(&buf, "gruvbox-light").expect("the next option painted");
     assert_eq!(
@@ -174,6 +175,7 @@ fn the_selector_pane_renders_right_of_config() {
         &mut rows,
         &mut opts,
     );
+    crate::tui::assert_bold_circles(&buf);
     let (nx, ny) = find(&buf, "gruvbox-light").expect("the hovered option");
     let head = &buf[(nx - 4, ny)];
     assert_eq!(head.style().fg, Some(theme::working()), "the head cyan");

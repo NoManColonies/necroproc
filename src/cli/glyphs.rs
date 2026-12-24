@@ -9,7 +9,8 @@
 //!
 //! The LIFECYCLE state glyphs are not here — they left the theme
 //! entirely: static, themeless, one face every surface and theme
-//! speaks ([`state_glyph`]). The set: alive `●`, degraded `●`,
+//! speaks ([`state_glyph`]). Styled circles are bold, including both
+//! frames of the throbber. The set: alive `●`, degraded `●`,
 //! crashed `◉`, deps-failed `◉`, banished `○`, idle `◌` — and the six
 //! in-flight (`*-ing`) states speak the throbber's resting frame `○`
 //! ([`throb_glyph`] alternates the two frames where a surface
@@ -128,6 +129,7 @@ impl Spinner {
 
 /// The lifecycle glyphs — STATIC, THEMELESS: one face every surface
 /// and theme speaks, so a column choice never moves a state's mark.
+/// Renderers add bold while retaining the class color and any dim.
 /// Each string carries its own trailing blank (the separator — the
 /// palette's spacing law), and every character is single-width (the
 /// palette law): `●` U+25CF, `◉` U+25C9, `○` U+25CB, `◌` U+25CC.

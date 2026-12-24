@@ -228,10 +228,7 @@ impl SettingPage {
             spans.push(Span::raw("  "));
         }
         let disk = if index == current { "●" } else { "○" };
-        let mut disk_face = Style::new();
-        if hov {
-            disk_face = disk_face.add_modifier(Modifier::BOLD);
-        }
+        let disk_face = Style::new().add_modifier(Modifier::BOLD);
         spans.push(Span::styled(format!("{disk} "), disk_face));
         spans.push(Span::raw(name.to_owned()));
         if hov {

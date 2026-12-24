@@ -11,7 +11,7 @@ use crate::cli::glyphs::Glyphs;
 use crate::entity::PresetName;
 use crate::entity::State;
 use crate::tui::modal::MenuVerb;
-use crate::tui::monitor::state_style;
+use crate::tui::monitor::state_glyph_style;
 use crate::tui::theme;
 use crate::wire::PresetSummary;
 use crate::wire::ProcessSummary;
@@ -19,7 +19,7 @@ use crate::wire::ProcessSummary;
 /// The dropdown's rows — the horde table's own vocabulary: the state
 /// glyph from the static set (`animated_glyph` — `● ◉ ○ ◌`, themeless;
 /// no emoji anywhere in the crate), colored by the state's own style
-/// (`state_style` — glyph and word agree, the crashed law), the
+/// (`state_glyph_style` adds bold to the state's color), the
 /// in-flight rows throbbing on `throb`. The modal
 /// is a compact chooser whose only state signal is this glyph. The
 /// pin glyph rides when pinned, blue like the status tree's pin role,
@@ -40,7 +40,7 @@ pub(super) fn process_rows(
             let mut spans = vec![
                 Span::styled(
                     crate::cli::glyphs::animated_glyph(&summary.state, throb).to_string(),
-                    state_style(summary.state.clone()),
+                    state_glyph_style(summary.state.clone()),
                 ),
                 Span::raw(summary.name.to_string()),
             ];

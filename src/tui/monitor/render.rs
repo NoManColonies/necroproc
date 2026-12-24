@@ -110,7 +110,11 @@ pub(super) fn horde_spans(
         if !spans.is_empty() {
             spans.push(Span::styled(" · ", rule_style()));
         }
-        spans.push(Span::styled(format!("{glyph} {count} {word}"), style));
+        spans.push(Span::styled(
+            format!("{glyph} "),
+            style.add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(format!("{count} {word}"), style));
     }
     // THE BACKGROUND THROBBER: the registry's voice, last — present
     // exactly while operations are in flight, the rolled walk-face
@@ -461,4 +465,8 @@ pub(crate) fn state_style(state: State) -> Style {
         State::Crashed(_) => Style::new().fg(theme::crashed()),
         State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
     }
+}
+
+pub(crate) fn state_glyph_style(state: State) -> Style {
+    state_style(state).add_modifier(Modifier::BOLD)
 }

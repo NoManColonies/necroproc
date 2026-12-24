@@ -33,6 +33,7 @@ use crate::screen::window::Window;
 use crate::util::logging::RingTee;
 use crate::wire::ProcessSummary;
 
+mod circles;
 mod render;
 
 #[cfg(test)]
