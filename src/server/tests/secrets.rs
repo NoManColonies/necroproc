@@ -36,6 +36,7 @@ fn world(states: &[(&str, State)]) -> Arc<Grimoire> {
         metadata.insert(ProcessName::new(*name), meta);
     }
     Arc::new(Grimoire {
+        tasks: Default::default(),
         metadata: RwLock::new(metadata),
         handles: RwLock::new(HashMap::new()),
         pins: RwLock::new(Vec::new()),
@@ -84,6 +85,7 @@ fn node(presets: Vec<(&str, Vec<&str>)>, implicit_default: bool) -> ResolvedProc
 /// The resolved config over `processes`.
 fn resolved(processes: Vec<(&str, ResolvedProcess)>) -> ResolvedConfig {
     ResolvedConfig {
+        tasks: Default::default(),
         server: None,
         categories: Vec::new(),
         processes: processes

@@ -133,7 +133,7 @@ fn join_pump_blocking(pump: AttemptPump) {
 
 /// Map the portable-pty status onto the `CrashReason`: a signal death has
 /// no exit code (the `None` arm); a clean exit carries its code.
-fn crash_reason(status: &ExitStatus) -> CrashReason {
+pub(super) fn crash_reason(status: &ExitStatus) -> CrashReason {
     if status.signal().is_some() {
         CrashReason::Exited(None)
     } else {

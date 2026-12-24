@@ -59,6 +59,12 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Run a task and forward terminal input until it exits
+    Exec { name: String },
+    /// Stop a running task
+    Abort { name: String },
+    /// Show a task's latest terminal trail and follow a live run
+    Inspect { name: String },
     /// Pin processes: select their presets (two-phase: selection first,
     /// then a gated topological start of the dependency closure)
     Pin {
@@ -359,6 +365,9 @@ fn main() -> ExitCode {
         // No theme resolves here: the markdown prints plain — the
         // styled voice stays for the error line (main's own).
         Some(Command::Describe { name }) => client_verb(cli::describe::describe(name, config)),
+        Some(Command::Exec { name }) => client_exit(cli::task::exec(name, config)),
+        Some(Command::Abort { name }) => client_verb(cli::task::abort(name, config)),
+        Some(Command::Inspect { name }) => client_verb(cli::task::inspect(name, config)),
         Some(Command::Tail { name, history }) => client_verb(cli::tail(name, history, config)),
         Some(Command::Dump { name, history }) => client_verb(cli::dump(name, history, config)),
         Some(Command::Attach { name }) => client_verb(cli::attach(name, config)),
@@ -486,6 +495,12 @@ fn main() -> ExitCode {
 /// doc always promised — the connect ritual, the event loop, and the
 /// live subscriptions share one worker pool.
 fn client_verb<E: std::fmt::Display>(future: impl Future<Output = Result<(), E>>) -> ExitCode {
+    client_exit(async { future.await.map(|()| ExitCode::SUCCESS) })
+}
+
+fn client_exit<E: std::fmt::Display>(
+    future: impl Future<Output = Result<ExitCode, E>>,
+) -> ExitCode {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -500,16 +515,16 @@ fn tui_window<E: std::fmt::Display>(future: impl Future<Output = Result<(), E>>)
         .enable_all()
         .build()
         .expect("the client runtime builds");
-    role_exit(runtime, future)
+    role_exit(runtime, async { future.await.map(|()| ExitCode::SUCCESS) })
 }
 
 /// The shared tail of both roles: block on the future, map the outcome.
 fn role_exit<E: std::fmt::Display>(
     runtime: tokio::runtime::Runtime,
-    future: impl Future<Output = Result<(), E>>,
+    future: impl Future<Output = Result<ExitCode, E>>,
 ) -> ExitCode {
     match runtime.block_on(future) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             // The error line is chrome: glyph + message in one red+bold
             // span on a canvas, codes stripped when stderr is a pipe or
@@ -526,6 +541,31 @@ mod tests {
     use clap::CommandFactory;
 
     use super::Cli;
+
+    #[test]
+    fn tasks_have_three_single_name_verbs() {
+        for (verb, about) in [
+            ("exec", "forward terminal input"),
+            ("abort", "Stop a running task"),
+            ("inspect", "latest terminal trail"),
+        ] {
+            let cli = Cli::command();
+            assert!(
+                cli.find_subcommand(verb)
+                    .unwrap()
+                    .get_about()
+                    .unwrap()
+                    .to_string()
+                    .contains(about)
+            );
+            assert!(
+                cli.clone()
+                    .try_get_matches_from(["necroproc", verb, "job"])
+                    .is_ok()
+            );
+            assert!(cli.try_get_matches_from(["necroproc", verb]).is_err());
+        }
+    }
 
     #[test]
     fn export_accepts_groups_but_each_flag_needs_a_name() {

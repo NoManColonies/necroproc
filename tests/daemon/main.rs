@@ -63,6 +63,7 @@ mod streams;
 mod strip_env_prefixes;
 mod summon;
 mod swarm;
+mod tasks;
 mod tree;
 mod unpin;
 mod version;

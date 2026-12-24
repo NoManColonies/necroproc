@@ -60,6 +60,7 @@ fn snapshot_grimoire(snapshot: Option<PathBuf>) -> (Grimoire, Arc<ProcessMetadat
     let mut metadata = HashMap::new();
     metadata.insert(ProcessName::new("postgres"), meta.clone());
     let grimoire = Grimoire {
+        tasks: Default::default(),
         metadata: parking_lot::RwLock::new(metadata),
         handles: parking_lot::RwLock::new(HashMap::new()),
         pins: parking_lot::RwLock::new(Vec::new()),

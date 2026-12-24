@@ -96,6 +96,45 @@ pub struct Client {
 }
 
 impl Client {
+    pub(crate) async fn task_stream(&self, route: &str) -> Result<reqwest::Response, ClientError> {
+        let response = self
+            .send(route, self.http.get(format!("{BASE}{route}")), CALL_TIMEOUT)
+            .await?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            return Err(api_error(route, status, &body));
+        }
+        Ok(response)
+    }
+
+    pub(crate) async fn task_input(
+        &self,
+        route: &str,
+        token: &str,
+        body: reqwest::Body,
+    ) -> Result<(), ClientError> {
+        let response = self
+            .http
+            .post(format!("{BASE}{route}"))
+            .header("x-task-input", token)
+            .body(body)
+            .send()
+            .await
+            .context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = response.bytes().await.context(RequestSnafu {
+                route: route.to_owned(),
+            })?;
+            return Err(api_error(route, status, &body));
+        }
+        Ok(())
+    }
     /// Bind a client to the daemon's socket — no I/O happens here; the
     /// first call (or [`connect`]'s probe) does.
     pub fn bind(socket: &Path) -> Result<Self, ClientError> {

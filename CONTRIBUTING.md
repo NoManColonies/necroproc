@@ -128,7 +128,7 @@ Below, the two reference blocks: the config, then the terminal UI.
 ## The config reference
 
 YAML, validated against `necroproc.schema.json` (checked into the repo;
-`just cargo run -- schema` re-emits it for a YAML LSP mapping). Four sections
+`just cargo run -- schema` re-emits it for a YAML LSP mapping). Five sections
 plus the split key:
 
 - `server` — `socket`, `rows`, `cols`, `scrollback`: the daemon's endpoint
@@ -193,6 +193,28 @@ plus the split key:
   apply flips either door without restarting anything; outside the
   pane or the core terminal it names, enabled or not, a door reports
   nothing.
+- `tasks` — short commands started by `necroproc exec NAME`. Each task
+  requires `name` and `cmd`. Optional fields: `args`, `cwd`, `env`,
+  `env_files` (`env_file`), `env_whitelist` (`env_filters`),
+  `strip_env_prefixes`, `secrets`, `categories`, `before_init` and
+  `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
+  `pre_spawn`, `postmortem`, `on_restart` and `on_healthy`, are rejected.
+  Names are unique across tasks and processes. Categories must be declared
+  in the same file; category commands select processes only. Paths and
+  environment expansion follow process shorthand. Env files are read
+  afresh on each run; edits leave a running task alone.
+
+  Only one run per name can be active. `exec` forwards stdin and returns
+  the child's exit code. Closing it stops the task, as does `necroproc
+  abort NAME`. `necroproc inspect NAME` prints the latest terminal history
+  and follows an active run. Starting again replaces the history.
+
+  ```yaml
+  tasks:
+    - name: test
+      cmd: cargo
+      args: [test]
+  ```
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `watches`, `stop_timeout`, `depends_on`, `categories`, `check`,
   `snapshot_file`, `summary`, `description`, `secrets`, `seals`, and
@@ -568,7 +590,7 @@ plus the split key:
   first declaration keeping its seat — categories are labels: twice
   declared is once declared.
 - `includes` — other config files composed beneath this one, each a
-  full config whose `processes` join the catalog, recursively: a list
+  full config whose `processes` and `tasks` join their catalogs, recursively: a list
   of paths, relative ones anchored against the DECLARING file's own
   directory (a nested file's includes anchor beside the nested file,
   never the root), `~` expanding, `$` refusing (includes are literal

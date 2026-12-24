@@ -189,6 +189,7 @@ pub(super) async fn config_apply(
         );
     }
     let diff = grimoire.apply_planned(&appliable.resolved, GATE_TIMEOUT, &targets, reservation);
+    grimoire.tasks.sync(&appliable.resolved);
     config.store_applied(
         appliable.server,
         appliable.digest.clone(),

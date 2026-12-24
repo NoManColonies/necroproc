@@ -205,7 +205,14 @@ pub fn schema_json() -> String {
                 }),
             );
         }
-        for name in ["Process", "Preset", "HookScript", "LifecycleHook", "Server"] {
+        for name in [
+            "Process",
+            "Preset",
+            "HookScript",
+            "LifecycleHook",
+            "Server",
+            "Task",
+        ] {
             if let Some(def) = defs.get_mut(name).and_then(|def| def.as_object_mut())
                 && let Some(props) = def
                     .get_mut("properties")

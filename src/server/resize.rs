@@ -53,7 +53,22 @@ pub(super) async fn sse_resize_seat(
 ) -> Response {
     // The conversation names a real process — the frozen unknown-name
     // grammar; the seat exists to serve a process's geometry.
-    if !grimoire.metadata.read().contains_key(&claim.process) {
+    if claim.task {
+        match super::tasks::lookup(&grimoire, &claim.process) {
+            Err(failure) => return failure.into_response(),
+            Ok(Some(run)) if run.running() => {
+                return Failure(
+                    ApiError::new(format!("{} is already running", claim.process)),
+                    StatusCode::CONFLICT,
+                )
+                .into_response();
+            }
+            _ => {}
+        }
+    }
+    if !grimoire.metadata.read().contains_key(&claim.process)
+        && grimoire.tasks.get(&claim.process).is_none()
+    {
         return Failure(
             ApiError::new(format!("no such process: {}", claim.process)),
             StatusCode::NOT_FOUND,
@@ -93,6 +108,8 @@ pub(super) async fn sse_resize_seat(
 #[derive(Debug, serde::Deserialize)]
 pub(super) struct SeatClaimQuery {
     process: ProcessName,
+    #[serde(default)]
+    task: bool,
 }
 
 /// `POST /resize` — the holder's window speaking its truth: the token
@@ -114,7 +131,9 @@ pub(super) async fn resize(
     // Who are you talking about? The frozen unknown-name grammar
     // answers before any gate — an unknown process can never hold a
     // seat, so the token verdict would be meaningless noise.
-    if !grimoire.metadata.read().contains_key(&request.process) {
+    if !grimoire.metadata.read().contains_key(&request.process)
+        && grimoire.tasks.get(&request.process).is_none()
+    {
         return Err(Failure(
             ApiError::new(format!("no such process: {}", request.process)),
             StatusCode::NOT_FOUND,
@@ -128,7 +147,17 @@ pub(super) async fn resize(
     }
     match (NonZeroU16::new(request.rows), NonZeroU16::new(request.cols)) {
         (Some(rows), Some(cols)) => {
-            let changed = grimoire.resize_one(&request.process, rows, cols);
+            let changed = grimoire
+                .tasks
+                .resize(
+                    &request.process,
+                    crate::wire::ScreenGeometry {
+                        rows: rows.get(),
+                        cols: cols.get(),
+                        scrollback_capacity: grimoire.boot_geometry.scrollback_capacity,
+                    },
+                )
+                .unwrap_or_else(|| grimoire.resize_one(&request.process, rows, cols));
             Ok(Json(ResizeResponse {
                 resized: if changed {
                     vec![request.process]
@@ -209,6 +238,9 @@ impl ResizeSeat {
             return;
         }
         holders.remove(process);
+        if grimoire.tasks.release_seat(process) {
+            return;
+        }
         tracing::debug!(process = %process.as_str(), "the resize seat is free");
         let _ = grimoire.events.send(LifecycleEvent::ResizeSeatFreed {
             process: process.clone(),

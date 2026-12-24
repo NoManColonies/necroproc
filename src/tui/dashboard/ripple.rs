@@ -295,7 +295,7 @@ pub(crate) fn tint(state: &State) -> Color {
         | State::SwappingPreset(_) => theme::working_backdrop(),
         State::Degraded(_) | State::DepsFailed => theme::degraded_backdrop(),
         State::Crashed(_) => theme::crashed_backdrop(),
-        State::Idle | State::Banished | State::Dying => theme::dim_text(),
+        State::Idle | State::Done | State::Banished | State::Dying => theme::dim_text(),
     }
 }
 

@@ -205,6 +205,29 @@ async fn join_pump(pump: AttemptPump) {
     }
 }
 
+/// Resolve the same fresh base for both task and process cleanup.
+pub(super) fn cleanup(name: &ProcessName, meta: &Arc<ProcessMetadata>) {
+    match crate::supervisor::spawn::daemon_env() {
+        Ok(daemon_env) => {
+            let daemon_cwd = std::env::current_dir().ok();
+            crate::supervisor::hooks::run_post_cleanup(
+                name,
+                meta,
+                meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
+                &daemon_env,
+                daemon_cwd.as_deref(),
+            );
+        }
+        Err(error) => {
+            tracing::warn!(
+                %name,
+                "the daemon env layer failed to resolve — the \
+                 post-cleanup walk is skipped: {error}"
+            );
+        }
+    }
+}
+
 /// The shared epilogue: the ending's walk (`post_cleanup`, riding
 /// EVERY banish — the comment at the call names its laws), then
 /// `Banished` on the shared watch, then the deps go —
@@ -231,25 +254,7 @@ fn banish(name: &ProcessName, meta: &Arc<ProcessMetadata>, grimoire: &Arc<Grimoi
     // layer) resolved fresh for this walk — a failed layer skips the
     // walk, warned (every ending is warn-and-continue), and the
     // banish completes.
-    match crate::supervisor::spawn::daemon_env() {
-        Ok(daemon_env) => {
-            let daemon_cwd = std::env::current_dir().ok();
-            crate::supervisor::hooks::run_post_cleanup(
-                name,
-                meta,
-                meta.attempts.load(std::sync::atomic::Ordering::Relaxed),
-                &daemon_env,
-                daemon_cwd.as_deref(),
-            );
-        }
-        Err(error) => {
-            tracing::warn!(
-                %name,
-                "the daemon env layer failed to resolve — the \
-                 post-cleanup walk is skipped: {error}"
-            );
-        }
-    }
+    cleanup(name, meta);
     // Attribution BEFORE the release: `deps` still holds the released
     // strong refs alive while `restore_ownership` migrates any surviving
     // pin-rooted cyclic peers; only `Direct` edges carry keep-alive

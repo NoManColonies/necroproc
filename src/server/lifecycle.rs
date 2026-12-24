@@ -945,6 +945,7 @@ pub(super) async fn shutdown_endpoint(
 /// (bookkeeping; the marks already command every death), and the
 /// reply counts them.
 async fn lay_to_rest(grimoire: &Grimoire) -> usize {
+    grimoire.tasks.stop_all();
     let all: Vec<ProcessName> = grimoire.metadata.read().keys().cloned().collect();
     for name in &all {
         if let Some(meta) = grimoire.metadata(name) {

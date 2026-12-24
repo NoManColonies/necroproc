@@ -326,7 +326,7 @@ impl Grimoire {
                 State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed => {
                     swap_shielded.contains(owner)
                 }
-                State::Idle | State::Banished => {
+                State::Idle | State::Done | State::Banished => {
                     idle_shielded.contains(owner) || reachable.contains(owner)
                 }
             };

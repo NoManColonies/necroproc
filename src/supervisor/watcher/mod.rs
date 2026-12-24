@@ -68,6 +68,7 @@ mod kill;
 mod raise;
 mod resize;
 mod retry;
+pub(super) mod task;
 mod walk;
 
 pub(crate) use resize::apply_geometry;

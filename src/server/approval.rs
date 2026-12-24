@@ -77,6 +77,7 @@ impl Plan {
 
 #[derive(Clone, Copy)]
 pub(super) enum Scope<'a> {
+    Exec(&'a ProcessInstruction),
     Pin(&'a [(ProcessName, PresetName)]),
     Restart,
     Revive,
@@ -300,7 +301,12 @@ impl ApiState {
             return Ok(plan);
         }
         let (revision, sealed) = self.config.seal_state();
-        if sealed && matches!(scope, Scope::Pin(_) | Scope::Restart | Scope::Revive) {
+        if sealed
+            && matches!(
+                scope,
+                Scope::Pin(_) | Scope::Restart | Scope::Revive | Scope::Exec(_)
+            )
+        {
             self.config.verify_seal(None).await.map_err(|_| stale())?;
             if self.config.seal_state() == (revision, true) {
                 plan.bypass = Some(revision);
@@ -308,7 +314,10 @@ impl ApiState {
                 return Ok(plan);
             }
         }
-        let needs_owner = !names.is_empty() && self.inspect(&mut plan, names, scope)?;
+        let needs_owner = match scope {
+            Scope::Exec(body) => consumes(body, true),
+            _ => !names.is_empty() && self.inspect(&mut plan, names, scope)?,
+        };
         if !(needs_owner || self.config.has_seal() && matches!(scope, Scope::Apply(..))) {
             plan.check(self)?;
             return Ok(plan);

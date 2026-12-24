@@ -389,7 +389,7 @@ fn health_digest(out: &mut String, processes: &[ProcessSummary], styles: &Styles
             State::Alive => healthy += 1,
             State::Degraded(_) => degraded += 1,
             State::Crashed(_) | State::DepsFailed => down += 1,
-            State::Idle | State::Banished => not_running += 1,
+            State::Idle | State::Done | State::Banished => not_running += 1,
             State::Summoning
             | State::Rising
             | State::Dying
@@ -615,7 +615,7 @@ pub(crate) fn state_text(state: State) -> String {
         State::RetryingDeps => String::from("retrying-deps"),
         State::Restarting => String::from("restarting"),
         State::SwappingPreset(_) => String::from("swapping-preset"),
-        State::Banished => String::from("stopped"),
+        State::Done | State::Banished => String::from("stopped"),
         State::Dying => String::from("stopping"),
     }
 }

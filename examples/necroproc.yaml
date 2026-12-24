@@ -42,6 +42,7 @@ categories:
   - gateway
   - service
   - database
+  - task_A
 
 processes:
   # Steady dependency: streams forever, never dies — pin `api` and watch it
@@ -294,3 +295,35 @@ processes:
         url: 'http://localhost:8078/healthz'
         timeout: "2000ms"
         frequency: "500ms"
+
+tasks:
+  - name: some-task
+    categories: [task_A]
+    cmd: ./target/debug/poltergeist
+    cwd: ..
+    args:
+      - --print-env
+      - --stdout-text
+      - "Doing some works"
+      - --stdout-every
+      - "1000"
+      - --exit-after
+      - "10"
+    env_files:
+      - path: ./examples/common.env
+        prefix: TASK_COMMON_
+    env: { TASK_ARGS: "--insecure-execution" }
+    env_whitelist:
+      - TASK_COMMON_.*
+    strip_env_prefixes:
+      - TASK_COMMON_
+    secrets:
+      - name: task-secret
+        env: TASK_SUPER_SECURE_SECRET
+        namespace: some-task
+    before_init:
+      - cmd: echo
+        args: [Preparing task...]
+    post_cleanup:
+      - cmd: echo
+        args: [cleaning up task resource...]

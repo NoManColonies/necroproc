@@ -186,6 +186,7 @@ struct Walker {
     categories: BTreeMap<PathBuf, Vec<CategoryName>>,
     composed: Vec<(PathBuf, String)>,
     processes: Vec<Process>,
+    tasks: Vec<super::task::Task>,
     server: Option<super::Server>,
     ui: Option<Ui>,
     integration: Option<Integration>,
@@ -203,6 +204,7 @@ impl Walker {
             ui: self.ui.take(),
             integration: self.integration.take(),
             processes: std::mem::take(&mut self.processes),
+            tasks: std::mem::take(&mut self.tasks),
             includes: Vec::new(),
             categories: Vec::new(),
         })
@@ -326,6 +328,13 @@ impl Walker {
             }
             self.files.insert(name, canonical.clone());
             self.processes.push(process.clone());
+        }
+        for task in config.tasks {
+            let name = ProcessName::new(task.name.clone());
+            if let Some(file) = self.files.insert(name.clone(), canonical.clone()) {
+                return DuplicateProcessSnafu { name, file }.fail();
+            }
+            self.tasks.push(task);
         }
 
         // The file's own category registry: declaration order, an

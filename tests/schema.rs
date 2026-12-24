@@ -13,6 +13,29 @@ use serde_json::Value;
 const COMMITTED: &str = include_str!("../necroproc.schema.json");
 
 #[test]
+fn tasks_have_a_closed_flat_schema() {
+    let schema: Value = serde_json::from_str(COMMITTED).unwrap();
+    assert_eq!(
+        schema["properties"]["tasks"]["items"]["$ref"],
+        "#/$defs/Task"
+    );
+    let task = &schema["$defs"]["Task"];
+    assert_eq!(task["additionalProperties"], false);
+    for field in [
+        "before_init",
+        "post_cleanup",
+        "env_file",
+        "secrets",
+        "categories",
+    ] {
+        assert!(task["properties"].get(field).is_some(), "{field}");
+    }
+    for field in ["presets", "check", "watches", "on_restart"] {
+        assert!(task["properties"].get(field).is_none(), "{field}");
+    }
+}
+
+#[test]
 fn seals_are_process_only() {
     let schema: Value = serde_json::from_str(COMMITTED).unwrap();
     let defs = &schema["$defs"];
@@ -56,7 +79,7 @@ fn legacy_lists_match_their_canonical_schemas() {
         (
             "env_filters",
             "env_whitelist",
-            &["HookScript", "LifecycleHook", "Preset", "Process"][..],
+            &["HookScript", "LifecycleHook", "Preset", "Process", "Task"][..],
         ),
     ] {
         let mut found: Vec<_> = defs

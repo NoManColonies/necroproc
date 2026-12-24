@@ -113,6 +113,8 @@ impl fmt::Display for CategoryName {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
+    /// A task exited successfully.
+    Done,
     /// Registered, configured, not yet spawned — metadata-only graph slot.
     Idle,
     /// Spawn attempt gated on deps being `Alive`, about to execute.

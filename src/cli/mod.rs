@@ -33,7 +33,7 @@
 //! raw bytes to std stdout, because AutoStream would strip the CHILD's
 //! ANSI when stdout is a pipe — `dump | cat` must keep the child's
 //! colors (attach renders instead — the pane's screen, chrome-free).
-//! The input rule: no stdin FORWARDING anywhere — the verbs never
+//! Only task `exec` forwards stdin. The process verbs never
 //! speak to the child; attach's viewer handles its LOCAL keys (wheel
 //! scroll, ctrl-c/q quit), everything else stays input-free.
 
@@ -45,6 +45,7 @@ pub mod seal;
 pub mod secret;
 pub mod status;
 pub mod style;
+pub mod task;
 pub mod throb;
 
 pub use attach::attach;

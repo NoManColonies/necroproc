@@ -21,6 +21,7 @@ mod restart;
 mod rewire;
 mod snapshot;
 mod summon;
+pub(crate) mod tasks;
 
 pub(crate) use deferred::DeferredShield;
 pub(crate) use ownership::Acquired;
@@ -129,6 +130,7 @@ pub struct PinnedRoot {
 /// (and pump & watcher threads). Metadata never holds handle Arcs — no
 /// reference cycles; aliveness is a weak-ref upgrade.
 pub struct Grimoire {
+    pub(crate) tasks: tasks::Registry,
     /// Catalog keyed by name; iteration feeds `/processes` (stable
     /// client-visible ordering comes from the handler's sort). Behind
     /// a lock: the apply MUTATES the catalog
@@ -255,6 +257,7 @@ impl Grimoire {
             metadata.insert(name.clone(), Arc::new(meta));
         }
         let grimoire = Self {
+            tasks: tasks::Registry::new(resolved),
             banner_zone,
             metadata: parking_lot::RwLock::new(metadata),
             handles: RwLock::new(HashMap::new()),
@@ -545,10 +548,11 @@ impl Grimoire {
     /// child is still a live child — the settle waits it out like
     /// any other run.
     pub fn at_rest(&self) -> bool {
-        self.metadata.read().values().all(|meta| {
-            !matches!(
-                *meta.state.borrow(),
-                State::Summoning
+        self.tasks.at_rest()
+            && self.metadata.read().values().all(|meta| {
+                !matches!(
+                    *meta.state.borrow(),
+                    State::Summoning
                     | State::Rising
                     | State::Alive
                     | State::Degraded(_)
@@ -558,8 +562,8 @@ impl Grimoire {
                     // (the flip settles within the gate's window or
                     // the kill claims first).
                     | State::RetryingDeps
-            )
-        })
+                )
+            })
     }
 
     /// The live instantiation of a process, if one exists — the weak-ref

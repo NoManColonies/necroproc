@@ -9,6 +9,7 @@
 
 mod compose;
 mod deprecate;
+pub mod task;
 // `pub(crate)`: the serde attribute paths on `entity::instruction`'s
 // hook structs (`crate::config::env::one_or_many`) resolve through it.
 pub(crate) mod env;
@@ -170,6 +171,9 @@ pub struct Config {
     /// The processes the daemon can raise.
     #[serde(default)]
     pub processes: Vec<Process>,
+    /// Short-lived commands run on demand with `necroproc exec`.
+    #[serde(default)]
+    pub tasks: Vec<task::Task>,
     /// Other config files composed beneath this one — each path names a
     /// config file whose `processes` join the catalog, recursively.
     /// Relative paths anchor against THIS file's own directory; `~`

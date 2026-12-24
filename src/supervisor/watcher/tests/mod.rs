@@ -43,6 +43,7 @@ const NAME: &str = "testling";
 /// register extra processes before wrapping it.
 fn grimoire(meta: Arc<ProcessMetadata>) -> Grimoire {
     let grimoire = Grimoire {
+        tasks: Default::default(),
         metadata: parking_lot::RwLock::new(HashMap::new()),
         handles: parking_lot::RwLock::new(HashMap::new()),
         pins: parking_lot::RwLock::new(Vec::new()),

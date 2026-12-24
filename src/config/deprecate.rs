@@ -150,13 +150,14 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
             // THE SHAPED LEVELS: the container's name is replaced by
             // its per-element vocabulary — `processes` and the hook
             // lists never read as bare keys in an address.
-            ("processes", Value::Sequence(items)) => {
+            ("processes" | "tasks", Value::Sequence(items)) => {
                 for (index, item) in items.iter().enumerate() {
                     let named = item
                         .as_mapping()
                         .and_then(|map| map.get("name"))
                         .and_then(Value::as_str);
                     address.push(match named {
+                        Some(name) if key == "tasks" => format!("task '{name}'"),
                         Some(name) => format!("process '{name}'"),
                         None => format!("#{}", index + 1),
                     });

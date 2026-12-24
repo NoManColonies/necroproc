@@ -15,6 +15,7 @@ mod env_files;
 mod seals;
 mod secrets;
 mod steps;
+mod tasks;
 
 const CFG_DIR: &str = "/cfg";
 const HOME: &str = "/home/tester";
@@ -885,6 +886,7 @@ fn the_whole_grimoire_normalizes_end_to_end() {
             ..Server::default()
         }),
         integration: None,
+        tasks: vec![],
         processes: vec![
             shorthand("postgres", "postgres"),
             shorthand("redis", "redis-server"),

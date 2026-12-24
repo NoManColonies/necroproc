@@ -9,6 +9,8 @@ use crate::server::approval::Scope;
 mod seal;
 #[path = "seal_paths.rs"]
 mod seal_paths;
+#[path = "tasks.rs"]
+mod tasks;
 
 const CONFIG: &str = r#"
 processes:

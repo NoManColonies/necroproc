@@ -927,6 +927,28 @@ util · entity → error → config + schema + wire → supervisor → server �
   never bares the terminal default through the pane's margin.
 - `bin/poltergeist.rs` — the test spirit.
 
+## Short-running tasks
+
+`config/task.rs` accepts a flat command and the two bookend hooks.
+Composition checks names against both catalogs. Normalization uses
+the process shorthand rules with the declaring file as the path base.
+`supervisor/grimoire/tasks.rs` keeps the latest run per task outside
+the process catalog. This excludes tasks from pins, stats, process
+events, the TUI and snapshots. Tasks have no file watcher.
+
+`server/tasks.rs` checks approval against the current configuration
+and claims a slot under the same apply lock as process selection.
+Each claim creates a fresh `ProcessMetadata`, parser and input channel.
+`supervisor/watcher/task.rs` runs `before_init`, raises the child,
+drains its output and runs `post_cleanup`. The final screen query
+orders the exit notification after the last banner. `cli/task.rs`
+forwards stdin only for `exec`; `inspect` subscribes and snapshots
+the current run without claiming its geometry.
+
+Applying an edit changes the next run. Removal cancels the active run
+and retires its slot after cleanup. New names start idle. The daemon
+holds all trails in memory within the configured scrollback budget.
+
 ## ProcessMetadata — the per-process record
 
 One `ProcessMetadata` per configured process. It holds:
@@ -994,6 +1016,7 @@ The state vocabulary, one table:
 | Command marks (the `*-ing` shapes) | `summoning`, `restarting`, `swapping-preset(preset)`, `retrying-deps`, `dying` | a flip is the whole command; transient by definition — each drive lands a stable state |
 | The rising phase | `rising` | an attempt executing toward its check verdict; an in-place walk's raise passes back through it |
 | Stable states | `idle`, `alive`, `degraded(reason)`, `crashed(reason)`, `deps-failed`, `banished` | where every walk lands; the shapes clients act on |
+| Task endings | `done`, `crashed(reason)`, `banished` | successful exit, failure or signal, cancellation; each permits a fresh run |
 
 `idle` is the birth pad and NOTHING RESTS THERE: the metadata is born
 `Idle` — a configured fact, not a running one — and nothing ever
@@ -1462,7 +1485,7 @@ content only — attempt counters and `last_death` stay fresh.
 
 Axum on a Unix domain socket (default `~/.necroproc/daemon.sock`;
 `NECROPROC_SOCKET` or config). REST verbs for pin/unpin/restart/status/dump/
-geometry/shutdown; three SSE streams: the lifecycle hub (`/sse/events`),
+geometry/shutdown and task execution, input, abort and inspection; three SSE streams: the lifecycle hub (`/sse/events`),
 per-process output (`/sse/output/{name}`), and the resize seat claim
 (`/sse/resize-seat`) — plus the output tape (`/stream/{name}/output`),
 the per-process output as raw octet bytes, one quiet-window lag law
@@ -1489,7 +1512,7 @@ claim).
   (the minimal viewer: a local terminal on the client's seat fed by the
   same output stream, tui-term's `PseudoTerminal` fullscreen, no chrome
   — the wheel scrolls the terminal's history, `q`/ctrl-c quits; no
-  seat, no stdin forwarding), schema, shutdown. One discovery rule: a
+  seat, no stdin forwarding), exec, inspect, abort, schema, shutdown. One discovery rule: a
   client finding no daemon re-executes `necroproc daemon` detached, handing
   its own terminal size down as the default geometry rungs — but only
   after the summon pre-flight judges the config file by the boot
@@ -1574,7 +1597,8 @@ claim).
 
 ## Graceful shutdown
 
-`necroproc shutdown` (or `POST /shutdown`): every pin is released, children
+`necroproc shutdown` (or `POST /shutdown`): every pin is released, running
+tasks are aborted and counted in the settle check, children
 exit through the stop ladder, and the daemon exits. The watcher writes
 Ctrl-C to the retiring attempt's PTY master, just as a terminal does.
 With normal terminal settings the foreground group receives `SIGINT`;

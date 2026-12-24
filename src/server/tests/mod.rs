@@ -61,6 +61,7 @@ fn shared() -> (Arc<Grimoire>, Arc<ProcessMetadata>) {
     // tests' second process (per-process seats coexist).
     metadata.insert(ProcessName::new("web"), meta.clone());
     let grimoire = Arc::new(Grimoire {
+        tasks: Default::default(),
         metadata: RwLock::new(metadata),
         handles: RwLock::new(HashMap::new()),
         pins: RwLock::new(Vec::new()),
@@ -148,6 +149,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
     let ledger = std::sync::Arc::new(crate::config::reload::ConfigLedger::boot(
         std::path::PathBuf::from("/dev/null"),
         crate::config::ResolvedConfig {
+            tasks: Default::default(),
             server: None,
             categories: Vec::new(),
             processes: Default::default(),

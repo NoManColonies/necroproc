@@ -701,7 +701,7 @@ impl Grimoire {
             let state = state_rx.borrow_and_update().clone();
             match state {
                 State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed => break,
-                State::Idle | State::Banished | State::Dying => return Ok(()),
+                State::Idle | State::Done | State::Banished | State::Dying => return Ok(()),
                 State::Summoning
                 | State::Rising
                 | State::Restarting

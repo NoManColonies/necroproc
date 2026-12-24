@@ -166,6 +166,7 @@ mod tests {
             metadata.insert(ProcessName::new(*name), meta);
         }
         Grimoire {
+            tasks: Default::default(),
             metadata: RwLock::new(metadata),
             handles: RwLock::new(HashMap::new()),
             pins: RwLock::new(Vec::new()),

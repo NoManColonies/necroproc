@@ -158,7 +158,7 @@ impl Styles {
             State::Alive => self.alive,
             State::Degraded(_) | State::DepsFailed => self.degraded,
             State::Crashed(_) => self.down,
-            State::Idle | State::Banished => self.idle,
+            State::Idle | State::Done | State::Banished => self.idle,
             State::Summoning
             | State::Rising
             | State::Dying

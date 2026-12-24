@@ -50,6 +50,14 @@
         }
       ]
     },
+    "tasks": {
+      "description": "Short-lived commands run on demand with `necroproc exec`.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Task"
+      }
+    },
     "ui": {
       "description": "Client presentation preferences. The daemon validates this section but\nnever renders with it — CLI clients read it.",
       "anyOf": [
@@ -2863,6 +2871,107 @@
           "type": "string",
           "const": "env_bequest"
         }
+      ]
+    },
+    "Task": {
+      "description": "A single command with an independent terminal for each run.",
+      "type": "object",
+      "properties": {
+        "args": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "before_init": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
+        "categories": {
+          "description": "Labels declared in this file. Category commands select processes only.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "cmd": {
+          "type": "string"
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {}
+        },
+        "env_file": {
+          "description": "Deprecated alias: reads exactly as `env_files` with the path as its one item (a REQUIRED entry). Write the new key — the old key beside it refuses the config.",
+          "deprecated": true
+        },
+        "env_files": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EnvFile"
+          }
+        },
+        "env_filters": {
+          "description": "Deprecated alias for `env_whitelist`. Use `env_whitelist` instead. Both spellings in one mapping cause a duplicate field error.",
+          "type": "array",
+          "default": [],
+          "deprecated": true,
+          "items": {
+            "type": "string"
+          }
+        },
+        "env_whitelist": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "Unique across tasks and processes, including included files.",
+          "type": "string"
+        },
+        "post_cleanup": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/LifecycleHook"
+          }
+        },
+        "secrets": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SecretRef"
+          }
+        },
+        "strip_env_prefixes": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "cmd"
       ]
     },
     "Ui": {

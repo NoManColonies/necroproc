@@ -1,0 +1,219 @@
+use super::ApiState;
+use super::Failure;
+use super::Shared;
+use super::approval::Scope;
+use crate::entity::OutputChunk;
+use crate::entity::ProcessName;
+use crate::entity::State as Phase;
+use crate::supervisor::grimoire::tasks::Run;
+use crate::wire::AbortTaskResponse;
+use crate::wire::ApiError;
+use axum::Json;
+use axum::body::Body;
+use axum::extract::Path;
+use axum::extract::Query;
+use axum::extract::State;
+use axum::http::HeaderMap;
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::response::Response;
+use bytes::Bytes;
+use std::io::Read;
+use std::sync::Arc;
+use tokio::sync::broadcast;
+use tokio::sync::mpsc;
+use tokio_stream::StreamExt;
+use tokio_stream::wrappers::ReceiverStream;
+
+pub(super) fn lookup(g: &Shared, name: &ProcessName) -> Result<Option<Arc<Run>>, Failure> {
+    g.tasks.get(name).ok_or_else(|| {
+        if g.metadata(name).is_some() {
+            conflict(format!("{name} is a process"))
+        } else {
+            Failure(
+                ApiError::new(format!("no such task: {name}")),
+                StatusCode::NOT_FOUND,
+            )
+        }
+    })
+}
+
+fn conflict(message: String) -> Failure {
+    Failure(ApiError::new(message), StatusCode::CONFLICT)
+}
+
+#[derive(serde::Deserialize)]
+pub(super) struct Options {
+    #[serde(default)]
+    framed: bool,
+}
+
+pub(super) async fn exec(
+    State(api): State<ApiState>,
+    Path(name): Path<ProcessName>,
+    Query(options): Query<Options>,
+) -> Result<Response, Failure> {
+    let busy = || conflict(format!("{name} is already running"));
+    if lookup(&api.grimoire, &name)?.is_some_and(|r| r.running()) {
+        return Err(busy());
+    }
+    let config = api.config.current();
+    let body = config.tasks.get(&name).ok_or_else(super::approval::stale)?;
+    let plan = api
+        .approve(
+            config.clone(),
+            "Execute task",
+            std::slice::from_ref(&name),
+            Scope::Exec(body),
+        )
+        .await?;
+    let _commit = api.commit_selection(&plan)?;
+    let mut key = [0u8; 16];
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut key))
+        .map_err(|_| conflict("cannot create task input token".into()))?;
+    let token = format!("{:032x}", u128::from_ne_bytes(key));
+    let (run, rx) = api
+        .grimoire
+        .claim_task(body.clone(), token.clone())
+        .ok_or_else(busy)?;
+    let stream = output(run, rx, None, true, options.framed);
+    Ok((
+        [
+            ("content-type", "application/octet-stream"),
+            ("x-task-input", &token),
+        ],
+        stream,
+    )
+        .into_response())
+}
+
+pub(super) async fn trail(
+    State(g): State<Shared>,
+    Path(name): Path<ProcessName>,
+) -> Result<Response, Failure> {
+    let Some(run) = lookup(&g, &name)? else {
+        return Ok(format!("{name} has never run\n").into_response());
+    };
+    let (rx, snapshot) = super::sse::subscribe_and_snapshot(&run.meta).await;
+    Ok(output(run, rx, Some(snapshot), false, false).into_response())
+}
+
+struct Owner(Option<Arc<Run>>);
+impl Drop for Owner {
+    fn drop(&mut self) {
+        if let Some(run) = &self.0
+            && run.running()
+        {
+            run.abort();
+        }
+    }
+}
+
+async fn landed(exit: &mut tokio::sync::watch::Receiver<Option<u8>>) {
+    let _ = exit.wait_for(Option::is_some).await;
+}
+
+fn output(
+    run: Arc<Run>,
+    mut rx: broadcast::Receiver<OutputChunk>,
+    snapshot: Option<String>,
+    owner: bool,
+    framed: bool,
+) -> Body {
+    let guard = Owner(owner.then(|| run.clone()));
+    let (tx, chunks) = mpsc::channel::<Result<Bytes, std::io::Error>>(16);
+    tokio::spawn(async move {
+        if let Some(text) = snapshot
+            && tx.send(Ok(text.into())).await.is_err()
+        {
+            return;
+        }
+        let mut exit = run.exit.subscribe();
+        loop {
+            tokio::select! {
+                biased;
+                _ = tx.closed() => return,
+                item = rx.recv() => {
+                    let Ok(chunk) = item else {
+                        let _ = tx.send(Err(std::io::Error::other("task output lagged"))).await;
+                        return;
+                    };
+                    let bytes = chunk.as_slice();
+                    if bytes.is_empty() { continue; }
+                    let data = if framed {
+                        [&(bytes.len() as u32).to_be_bytes()[..], bytes].concat().into()
+                    } else { Bytes::copy_from_slice(bytes) };
+                    if tx.send(Ok(data)).await.is_err() { return; }
+                }
+                _ = landed(&mut exit) => {
+                    // The terminal barrier precedes the exit notification.
+                    // A final chunk can have arrived between the two polls.
+                    if !rx.is_empty() { continue; }
+                    if framed {
+                        let code = exit.borrow().unwrap_or(1);
+                        let _ = tx.send(Ok(Bytes::from(vec![0,0,0,0,code]))).await;
+                    }
+                    return;
+                }
+            }
+        }
+    });
+    Body::from_stream(ReceiverStream::new(chunks).map(move |item| {
+        let _keep_alive = &guard;
+        item
+    }))
+}
+
+pub(super) async fn abort(
+    State(g): State<Shared>,
+    Path(name): Path<ProcessName>,
+) -> Result<Json<AbortTaskResponse>, Failure> {
+    let run = lookup(&g, &name)?;
+    let stopped = run.as_ref().is_some_and(|r| r.running());
+    if let Some(run) = &run
+        && stopped
+    {
+        run.abort();
+        let _ = run.exit.subscribe().wait_for(Option::is_some).await;
+    }
+    let state = run.map_or(Phase::Idle, |r| r.meta.state.borrow().clone());
+    Ok(Json(AbortTaskResponse { state, stopped }))
+}
+
+pub(super) async fn input(
+    State(g): State<Shared>,
+    Path(name): Path<ProcessName>,
+    headers: HeaderMap,
+    body: Body,
+) -> Result<StatusCode, Failure> {
+    let run = lookup(&g, &name)?
+        .filter(|r| r.running())
+        .ok_or_else(|| conflict(format!("{name} is not running")))?;
+    if headers.get("x-task-input").and_then(|v| v.to_str().ok()) != Some(&run.token) {
+        return Err(conflict("only the executing client can send input".into()));
+    }
+    let tx = run
+        .input
+        .lock()
+        .take()
+        .ok_or_else(|| conflict("task input already claimed".into()))?;
+    let mut stream = body.into_data_stream();
+    let mut exit = run.exit.subscribe();
+    loop {
+        tokio::select! {
+            _ = landed(&mut exit) => break,
+            chunk = stream.next() => match chunk {
+                Some(Ok(bytes)) => if tx.send(bytes).await.is_err() { break; },
+                Some(Err(_)) => break,
+                None => {
+                    // PTYs have no half-close. Flush an unterminated line,
+                    // then deliver EOF at the start of the next line.
+                    let _ = tx.send(Bytes::from_static(b"\x04\x04")).await;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(StatusCode::NO_CONTENT)
+}

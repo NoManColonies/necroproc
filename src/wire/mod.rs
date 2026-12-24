@@ -24,6 +24,12 @@ use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::entity::State;
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AbortTaskResponse {
+    pub state: State,
+    pub stopped: bool,
+}
+
 /// `GET /health` — the liveness route's frame: the daemon's self-named
 /// version riding the probe's answer, so a client can tell WHICH
 /// daemon it is speaking to (the version mismatch checker's wire).

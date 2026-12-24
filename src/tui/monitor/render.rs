@@ -78,7 +78,7 @@ pub(super) fn horde_spans(
             | State::Restarting
             | State::SwappingPreset(_) => busy += 1,
             State::Crashed(_) | State::DepsFailed => crashed += 1,
-            State::Idle | State::Banished => idle += 1,
+            State::Idle | State::Done | State::Banished => idle += 1,
         }
     }
     let mut spans: Vec<Span<'static>> = Vec::new();
@@ -463,7 +463,9 @@ pub(crate) fn state_style(state: State) -> Style {
         State::Degraded(_) | State::DepsFailed => Style::new().fg(theme::degraded()),
         // The corpse speaks red — glyph and word agree.
         State::Crashed(_) => Style::new().fg(theme::crashed()),
-        State::Idle | State::Banished | State::Dying => Style::new().add_modifier(Modifier::DIM),
+        State::Idle | State::Done | State::Banished | State::Dying => {
+            Style::new().add_modifier(Modifier::DIM)
+        }
     }
 }
 

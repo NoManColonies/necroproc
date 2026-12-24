@@ -23,6 +23,7 @@ mod resize;
 mod secrets;
 mod sse;
 mod stream;
+mod tasks;
 
 pub use lifecycle::Repose;
 pub use operations::Operations;
@@ -208,6 +209,13 @@ pub fn router(state: ApiState) -> Router {
     }
     router
         .route("/health", get(health))
+        .route(
+            "/tasks/{name}/exec",
+            get(tasks::exec).head(|| async { StatusCode::METHOD_NOT_ALLOWED }),
+        )
+        .route("/tasks/{name}/input", post(tasks::input))
+        .route("/tasks/{name}/abort", post(tasks::abort))
+        .route("/tasks/{name}/trail", get(tasks::trail))
         .route("/categories", get(categories))
         .route("/describe", get(describe))
         .route("/processes", get(processes))

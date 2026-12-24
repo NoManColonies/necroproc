@@ -17,7 +17,7 @@ not a semver guarantee — the version is its unit.
 ## macOS owner approval
 
 With an unsealed config the daemon asks the device owner before a pin or preset swap, a manual
-restart, a batch revive, or a config apply **only if** the
+restart, a batch revive, task execution, or a config apply **only if** the
 plan can consume secrets or start a process with a nonempty `seals`
 list. It checks the destination preset, proposed
 configuration, dependencies that may start and hooks that can run.
@@ -37,7 +37,7 @@ same apply rule. Silent plans are revalidated too.
 `config seal` asks the owner to approve the running configuration.
 A pending change or error returns 409 before authentication. Until
 `config unseal`, a broken seal or daemon exit, pins, preset swaps, manual restarts and
-revives skip the owner dialog. Pending edits and discards leave the
+revives, plus task execution, skip the owner dialog. Pending edits and discards leave the
 seal intact. Every apply of a valid pending change asks once, even
 when nothing restarts. Success seals the new composition; refusal
 leaves the change pending. Secret exports and overwrites retain their
@@ -102,6 +102,10 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
+| `GET /tasks/{name}/exec` | optional `?framed=true` | Start one run and stream its output. The response header `x-task-input` grants input to this run. |
+| `POST /tasks/{name}/input` | `x-task-input` and streamed bytes | 204 on completion. A missing run, wrong grant or second writer returns 409. |
+| `POST /tasks/{name}/abort` | — | `AbortTaskResponse { state, stopped }` after cleanup; `stopped` is false when already at rest. |
+| `GET /tasks/{name}/trail` | — | Latest terminal history followed by live bytes until this run ends. |
 | `POST /processes/{name}/restart` | — | `RestartResponse` — restart in place without waiting for dependencies, killing the old child if live. On `deps-failed` or `degraded(dependency)`, flip to `retrying-deps` and repair the closure first. The plain reply predicts the next attempt; the stream reports the settled verdict. |
 | `POST /processes/revive` | — | `ReviveResponse` — every failed process kicked in one pass: `Crashed` corpses through the revive rite, `deps-failed` holds through the retry command, each its own detached walk |
 | `GET /secrets/{name}/references` | — | `SecretReferencesResponse` — the rotated secret's readers: one flat row per (process, preset) whose instruction's top-level `secrets` list declares the requested namespace and name, each row `{ process, preset, state }` carrying the process's CURRENT state, read at query time (a multi-preset process yields one row per referencing preset), the rows sorted preset-major, name-sorted within. The hooks never answer — they live outside the forest, their secrets read at their own run; a name nobody declares is an empty list, never a refusal (the keychain's truth is not the daemon's to check) |
@@ -124,6 +128,27 @@ judging the local config file alone with the boot pipeline (a broken
 file's verdict verbatim, exit non-zero). The 409 refusals render as the
 daemon's own words. Outside macOS, `seal` and `unseal` refuse before
 probing the daemon and exit non-zero. Both routes are absent there.
+
+### Task streams
+
+`exec`, `inspect` and `abort` can summon the daemon. On macOS, `exec`
+checks the task and its `before_init` hooks for secret consumption.
+`inspect` and `abort` never prompt. A task stays outside process listings.
+Unknown task names return 404; a process name or a second execution
+returns 409. An idle task's trail reads `NAME has never run`.
+
+An interactive executor claims `/sse/resize-seat` and posts `/resize`
+before starting. The executor forwards raw input, including Ctrl-C.
+For a pipe, EOF sends the terminal's canonical end-of-file control bytes.
+The grant is single-use and expires with the run. Dropping the execution
+body stops the child. The read-only trail takes no seat and dropping it
+leaves the run alone. Each run replaces the previous terminal.
+
+Execution streams raw octets by default. The CLI requests `framed=true`
+to distinguish an exit status from arbitrary PTY bytes. Each data frame
+starts with a four-byte big-endian length. Zero length introduces a
+single exit-code byte. The CLI writes only data to stdout and fails if
+the stream ends before the exit frame.
 
 ### Start conflicts
 
@@ -741,6 +766,8 @@ hooks and banners pass through unchanged. The default is `false`.
 
 Bodies, all in the one vocabulary:
 
+- Task completion: `done #N` on success, `stopped #N (abort)` on
+  cancellation. Nonzero exits and signals use the usual crash words.
 - Raising: `spawn #N (spawn | respawn | manual-restart | preset-swap |
   revive | config-apply | deps-retry | file-change)` — why this
   attempt exists, and its attempt number (`config-apply`: a config

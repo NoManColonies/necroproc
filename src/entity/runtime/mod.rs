@@ -68,6 +68,8 @@ const OUTPUT_CAPACITY: usize = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DeathReason {
+    Done,
+    Abort,
     /// The watcher's death poll reaped a self-exit.
     Crashed(CrashReason),
     /// The kill ladder owned the ending (unpin drop / pruned dep).
@@ -85,6 +87,8 @@ impl DeathReason {
         match self {
             Self::Crashed(reason) => format!("crashed #{attempt} ({})", reason.as_text()),
             Self::Unpin => format!("stopped #{attempt} (unpin)"),
+            Self::Done => format!("done #{attempt}"),
+            Self::Abort => format!("stopped #{attempt} (abort)"),
             Self::DepsFailed => format!("stopped #{attempt} (deps-failed)"),
         }
     }
@@ -98,6 +102,8 @@ impl DeathReason {
         match self {
             Self::Crashed(reason) => reason.as_text(),
             Self::Unpin => String::from("unpin"),
+            Self::Done => "done".into(),
+            Self::Abort => "abort".into(),
             Self::DepsFailed => String::from("deps-failed"),
         }
     }

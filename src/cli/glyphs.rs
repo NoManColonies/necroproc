@@ -169,7 +169,7 @@ pub fn state_glyph(state: &State) -> &'static str {
         State::Crashed(_) => CRASHED,
         State::DepsFailed => DEPS_FAILED,
         State::Idle => IDLE,
-        State::Banished => BANISHED,
+        State::Done | State::Banished => BANISHED,
         State::Summoning
         | State::Rising
         | State::RetryingDeps
