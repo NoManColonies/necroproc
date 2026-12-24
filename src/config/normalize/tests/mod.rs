@@ -12,6 +12,7 @@ use crate::entity::DEFAULT_STOP_TIMEOUT;
 mod conflicts;
 mod deferred;
 mod env_files;
+mod seals;
 mod secrets;
 mod steps;
 

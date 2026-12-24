@@ -18,7 +18,8 @@ not a semver guarantee — the version is its unit.
 
 With an unsealed config the daemon asks the device owner before a pin or preset swap, a manual
 restart, a batch revive, or a config apply **only if** the
-plan can consume secrets. It checks the destination preset, proposed
+plan can consume secrets or start a process with a nonempty `seals`
+list. It checks the destination preset, proposed
 configuration, dependencies that may start and hooks that can run.
 Inactive presets and dependencies merely observed do not count. The same
 rule covers plain and streamed socket requests. The native dialog
@@ -35,12 +36,15 @@ same apply rule. Silent plans are revalidated too.
 
 `config seal` asks the owner to approve the running configuration.
 A pending change or error returns 409 before authentication. Until
-`config unseal` or daemon exit, pins, preset swaps, manual restarts and
+`config unseal`, a broken seal or daemon exit, pins, preset swaps, manual restarts and
 revives skip the owner dialog. Pending edits and discards leave the
 seal intact. Every apply of a valid pending change asks once, even
 when nothing restarts. Success seals the new composition; refusal
 leaves the change pending. Secret exports and overwrites retain their
-own approval requirements.
+own approval requirements. A change to a file or directory covered by
+`seals` restores ordinary operation prompts. Applies still require
+approval while the seal is broken. Only `config seal` restores the
+bypass. A change to a covered path alone creates no pending config.
 
 The references, approve and restart routes accept `?namespace=prod`.
 Omission selects `default`. Encode the name and namespace separately;

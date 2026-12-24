@@ -634,6 +634,8 @@ pub struct ProcessInstruction {
     /// NOT an execution field: a field edit is a config sync,
     /// never a restart.
     pub watches: WatchLayers,
+    /// Process-level approval paths, resolved separately for every preset.
+    pub seals: Vec<PathBuf>,
     /// Preset-specific dependency graph edges; the gate requires each of
     /// these `Alive` before the spawn attempt (deferred deps are skipped
     /// in the parent's gate and wait on the parent instead).

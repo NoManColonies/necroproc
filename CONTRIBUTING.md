@@ -195,7 +195,7 @@ plus the split key:
   nothing.
 - `processes` — the forest. Each process: `name` (required), `cmd`, `cwd`,
   `args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `watches`, `stop_timeout`, `depends_on`, `categories`, `check`,
-  `snapshot_file`, `summary`, `description`, `secrets`, and
+  `snapshot_file`, `summary`, `description`, `secrets`, `seals`, and
   `presets` — named spawn variants (`args`/`cmd`/`cwd`/`env`/`env_files`/`env_whitelist`/`strip_env_prefixes`/
   `watches`/`depends_on`/`check`/`summary`/`description`/`secrets`/`pre_spawn`/`postmortem`) selectable at pin time.
   **Compatibility:** `watchs` and `env_filters` are read aliases for
@@ -255,6 +255,15 @@ plus the split key:
   watcher re-targets onto the fresh set. A deleted file
   restarts nothing — the failure surfaces at the next raise, through
   the spawn-failure family (a vanished tree root the same way).
+  `seals` lists files and directories at process level only. For example,
+  `seals: [./launch.sh, ./scripts]` covers the script and the entire
+  directory. Paths expand like process-level `watches`, using each
+  preset's effective working directory. On macOS a nonempty list
+  requires the same owner approval as `secrets`. `config seal` records
+  every preset's paths, including missing paths and idle processes.
+  A content change, deletion or creation breaks the seal until you run
+  `config seal` again. Editing the list or its files causes no restart
+  on its own. `watches` and `env_files` keep their usual restart rules.
   `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many
   presets it declares; relative paths resolve against the config dir;

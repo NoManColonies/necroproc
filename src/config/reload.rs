@@ -31,6 +31,10 @@ use crate::config::Loaded;
 use crate::config::normalize::ResolvedConfig;
 use crate::error::config::ConfigError;
 
+#[path = "seal.rs"]
+mod seal;
+pub(crate) use seal::Entries;
+
 /// The COMPOSITE digest: every composed file's canonical path and
 /// bytes, in walk order (deterministic), separated by sentinels so no
 /// concatenation of two files can collide with one. The empty set
@@ -152,10 +156,11 @@ pub struct ConfigLedger {
     home: PathBuf,
     parser_defaults: (Option<u16>, Option<u16>),
     inner: Mutex<LedgerInner>,
+    pub(crate) seal_changed: tokio::sync::Notify,
 }
 
 struct LedgerInner {
-    seal: Option<super::seal::Seal>,
+    seal: Option<seal::Seal>,
     seal_revision: u64,
     /// What the daemon has been respecting since boot or the last
     /// apply.
@@ -213,6 +218,7 @@ impl ConfigLedger {
             dir,
             home,
             parser_defaults,
+            seal_changed: tokio::sync::Notify::new(),
             inner: Mutex::new(LedgerInner {
                 seal: None,
                 seal_revision: 0,
@@ -224,37 +230,6 @@ impl ConfigLedger {
                 pending: None,
             }),
         }
-    }
-
-    pub(crate) fn seal_state(&self) -> (u64, bool) {
-        let inner = self.inner.lock();
-        (
-            inner.seal_revision,
-            inner
-                .seal
-                .as_ref()
-                .is_some_and(|s| s.covers(&inner.current_digest, &inner.current_files)),
-        )
-    }
-
-    /// A concurrent unseal cancels even a first seal still in its dialog.
-    pub(crate) fn seal(&self, revision: u64) -> Option<String> {
-        let mut inner = self.inner.lock();
-        if inner.pending.is_some() || inner.seal_revision != revision {
-            return None;
-        }
-        inner.seal = Some(super::seal::Seal::new(
-            &inner.current_digest,
-            &inner.current_files,
-        ));
-        inner.seal_revision += 1;
-        Some(inner.current_digest.clone())
-    }
-
-    pub(crate) fn unseal(&self) {
-        let mut inner = self.inner.lock();
-        inner.seal = None;
-        inner.seal_revision += 1;
     }
 
     /// The CURRENT config — what the daemon has been respecting since
@@ -467,17 +442,19 @@ impl ConfigLedger {
     /// disagree about which `[server]` section is respected. The
     /// diff's own truth is untouched (a server-only apply reads as an
     /// empty diff — no instruction changed).
-    pub fn store_applied(
+    pub(crate) fn store_applied(
         &self,
         server: EffectiveServer,
         digest: String,
         files: Arc<Vec<PathBuf>>,
         current: Arc<ResolvedConfig>,
+        entries: Entries,
     ) {
         let mut inner = self.inner.lock();
         inner.server = server;
-        if inner.seal.is_some() {
-            inner.seal = Some(super::seal::Seal::new(&digest, &files));
+        if let Some(seal) = &mut inner.seal {
+            seal.apply(&digest, &files, entries);
+            self.seal_changed.notify_one();
         }
         inner.seal_revision += 1;
         inner.current = current.clone();
@@ -746,7 +723,7 @@ mod tests {
             resolved,
             ..
         } = ledger.take_appliable().expect("appliable");
-        ledger.store_applied(server, digest, files, resolved);
+        ledger.store_applied(server, digest, files, resolved, Default::default());
         // The applied content is now CURRENT — re-observing it is a
         // no-op, not a pending.
         assert!(ledger.observe().is_none());
@@ -929,6 +906,7 @@ mod tests {
             String::from("digest-necro122"),
             Arc::new(Vec::new()),
             applied,
+            Default::default(),
         );
 
         // THE CELL CARRIES THE APPLIED LAYER: the root dir, the RAW

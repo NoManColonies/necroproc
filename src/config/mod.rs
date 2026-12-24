@@ -106,7 +106,6 @@ fn resolve_layered(explicit: Option<&Path>, env: Option<&std::ffi::OsStr>) -> Pa
 
 pub mod client;
 pub mod reload;
-mod seal;
 pub mod setting;
 
 pub use client::ClientTarget;
@@ -630,6 +629,12 @@ pub struct Process {
     /// Part of the implicit `default` preset.
     #[serde(default, alias = "watchs")]
     pub watches: Vec<PathBuf>,
+    /// Files and directories covered by `config seal` on macOS. Process only:
+    /// every preset resolves this list like process-level `watches`, under its
+    /// effective cwd. A change breaks approval without triggering a restart.
+    /// A nonempty list requires owner approval like `secrets`.
+    #[serde(default)]
+    pub seals: Vec<PathBuf>,
     /// Process names that must be alive before this process spawns. Part of the implicit
     /// `default` preset; presets carry their own `depends_on` — edges change with preset choice.
     #[serde(default)]

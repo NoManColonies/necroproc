@@ -13,6 +13,17 @@ use serde_json::Value;
 const COMMITTED: &str = include_str!("../necroproc.schema.json");
 
 #[test]
+fn seals_are_process_only() {
+    let schema: Value = serde_json::from_str(COMMITTED).unwrap();
+    let defs = &schema["$defs"];
+    assert_eq!(
+        defs["Process"]["properties"]["seals"]["items"]["type"],
+        "string"
+    );
+    assert!(defs["Preset"]["properties"].get("seals").is_none());
+}
+
+#[test]
 fn committed_schema_matches_the_dtos() {
     let generated = config::schema_json();
     assert!(

@@ -92,6 +92,7 @@ fn instruction(
         on_healthy: Vec::new(),
         secrets: Vec::new(),
         check: None,
+        seals: Vec::new(),
         watches: WatchLayers {
             process: process_watches.iter().map(PathBuf::from).collect(),
             preset: preset_watches.iter().map(PathBuf::from).collect(),
@@ -423,6 +424,37 @@ async fn a_rescan_notice_re_looks_the_whole_set() {
         "a second look with no further change names nothing: {second:?}"
     );
     std::fs::remove_dir_all(&dir).expect("clean the temp tree");
+}
+
+#[test]
+fn seals_use_process_expansion_and_the_effective_cwd_without_joining_watches() {
+    let dir = temp_tree("seal-layer");
+    let mut body = instruction(
+        &dir,
+        Some("./work".into()),
+        &[],
+        &[],
+        &[("FILE", "preset")],
+        false,
+    );
+    body.seals = vec![
+        "$FILE".into(),
+        "~/sealed".into(),
+        dir.join("absolute"),
+        "${MISSING}".into(),
+    ];
+    let env = BTreeMap::from([("FILE".to_owned(), "process".to_owned())]);
+    let paths = super::seal_paths(&body, &env, None).collect::<Vec<_>>();
+    assert_eq!(
+        paths,
+        [
+            dir.join("work/process"),
+            crate::util::paths::home_dir().join("sealed"),
+            dir.join("absolute")
+        ]
+    );
+    assert!(resolved_layers(&body, &env, None).1.is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// THE ANCHOR (the amendment, both kinds): EVERY relative entry —

@@ -73,6 +73,7 @@ fn instruction(cmd: &str, args: &[&str]) -> ProcessInstruction {
         on_healthy: Vec::new(),
         secrets: Vec::new(),
         check: None,
+        seals: Vec::new(),
         watches: crate::entity::WatchLayers::default(),
     }
 }

@@ -38,7 +38,7 @@ async fn refusal_and_concurrent_unseal_leave_no_grant() {
     for _ in 0..2 {
         assert_eq!(f.request("/config/unseal", "", "200").await, "{}");
     }
-    assert!(ledger.seal(rev).is_none());
+    assert!(ledger.seal(rev, Default::default()).is_none());
 }
 
 #[tokio::test]

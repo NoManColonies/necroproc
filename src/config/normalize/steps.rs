@@ -424,6 +424,7 @@ fn build_instruction(
         // liveness: a missing path never fails the boot; the watcher's
         // parent-dir watch catches a file created later). The file
         // watcher owns the expansion.
+        seals: process.seals.clone(),
         watches: crate::entity::WatchLayers {
             process: process.watches.clone(),
             preset: preset.watches.clone(),

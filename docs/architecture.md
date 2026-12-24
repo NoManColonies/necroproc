@@ -71,10 +71,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   stays alive — the fixing edit applies when it settles), a removal
   the same note. The CLI verbs watch nothing — each invocation
   reads fresh. The daemon never reads the file, never validates it,
-  never knows its name — and never HEARS it either: its watch-set is
-  the composed config members and the server layer's env files, and
-  a sibling with a different name is neither (a settled
-  setting-file edit lands no daemon pending).
+  never interprets it as configuration. The daemon watches composed
+  config members, server env files and explicit `seals` paths. A
+  sibling settings edit creates no pending configuration.
 - `wire/` — the HTTP DTOs shared by both sides: requests, responses, the
   SSE event names and payloads (`wire::sse`). Sits just above `entity` so
   server and rpc never import each other.
@@ -169,7 +168,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   depth — its digest the whole subtree's fold; every RELATIVE
   `watches` entry — file or directory alike — anchors against the
   process's effective `cwd` (the declared resolution, else the
-  chain's `PWD` — 121's fallback). The kernel's
+  chain's `PWD` — 121's fallback). The same walk resolves `seals`
+  against the process environment for every preset. Only the daemon's
+  config watcher follows these paths, even while the process is idle.
+  The kernel's
   overflow word — the Rescan notice that carries no path — is
   answered by looking at the disk: every entry re-read, the first
   warranting change restarting once. A settled
@@ -233,7 +235,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   JSON face.
   On macOS with an unsealed configuration the daemon uses a fresh LocalAuthentication context with
   `deviceOwnerAuthentication` once per pin, preset swap, manual restart,
-  batch revive or configuration apply that can consume secrets.
+  batch revive or configuration apply that can consume secrets or
+  start a process with a nonempty `seals` list.
   It checks references on the incoming process, `pre_spawn` and any
   `before_init` hooks that will run, without opening the vault.
   Config validation rejects nonempty `secrets` on `on_restart`,
@@ -1140,8 +1143,12 @@ On macOS the optional seal lives in daemon memory under the ledger lock.
 It records the canonical paths and composite FNV-1a checksum of the root
 and its includes from the same bytes used to build the running config.
 This checksum identifies the composition; it provides no protection
-against deliberate collisions. Environment files, watched files and
-external scripts are outside the composition. Pending edits and discards
+against deliberate collisions. Separately, `seals` records each distinct
+resolved file or tree using the file watcher's content digest, including
+absence. The daemon checks settled events and rechecks before granting
+a bypass. A changed entry breaks the grant until explicit sealing.
+An apply preserves retained baselines and records newly declared paths.
+Pending edits and discards
 leave the seal alone. An approved apply updates the seal together with
 the running config. Every daemon starts unsealed.
 

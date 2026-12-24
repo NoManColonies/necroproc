@@ -2344,6 +2344,14 @@
           "$ref": "#/$defs/Screen",
           "default": {}
         },
+        "seals": {
+          "description": "Files and directories covered by `config seal` on macOS. Process only:\nevery preset resolves this list like process-level `watches`, under its\neffective cwd. A change breaks approval without triggering a restart.\nA nonempty list requires owner approval like `secrets`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "secrets": {
           "description": "Secrets injected into THIS process's env at raise time — a\nlist of `{name, env}` tables with optional `namespace` (default: `default`):\n`name` selects the value in the OS keychain (`necroproc\nsecret create` stores it), `env` names the variable it\narrives as. THE LAST STROKE: read fresh at every raise, after\nevery layer and the hooks' env bequests, right before the\nexec — a value wins a duplicate silently and is never an\nexpansion base (a field naming its variable refuses the\nattempt, the variable named). A name the keychain does not\nhold refuses the raise. Never cached: a rotated value is\npicked up by the next raise. ISOLATED AT ITS SITE: the hooks'\nsecrets are their own — a hook sees only what IT declares.\nTHE IMPLICIT-DEFAULT SHORTHAND: without explicit `presets`\nthis is the implicit default preset's list; beside explicit\n`presets` the field is the same shorthand conflict every\npreset-owned field speaks. Part of the implicit `default`\npreset.",
           "type": "array",

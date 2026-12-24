@@ -147,6 +147,7 @@ use crate::supervisor::Grimoire;
 mod layers;
 
 use layers::resolved_layers;
+pub(crate) use layers::seal_paths;
 
 /// The debounce window: an edit batch counts as settled after this
 /// much quiet. Editors write in pieces and through rename-over — the
@@ -453,7 +454,7 @@ async fn seed(watched: &[Watched]) -> HashMap<PathBuf, Option<u64>> {
 /// (absent or unreadable: the failure posture's look). STREAMING: a
 /// fixed buffer, constant memory whatever the file weighs — one
 /// digest for both scopes (the watched file's and the tree leaf's).
-fn digest_of(path: &std::path::Path) -> Option<u64> {
+pub(crate) fn digest_of(path: &std::path::Path) -> Option<u64> {
     use std::io::Read;
     let mut file = std::fs::File::open(path).ok()?;
     let mut hasher = DefaultHasher::new();
@@ -481,7 +482,7 @@ fn digest_of(path: &std::path::Path) -> Option<u64> {
 /// going moves nothing. `None` only when the ROOT cannot be read as a
 /// directory — gone, or now a file (the failure posture's look, as a
 /// vanished file).
-fn tree_digest(root: &std::path::Path) -> Option<u64> {
+pub(crate) fn tree_digest(root: &std::path::Path) -> Option<u64> {
     let entries = std::fs::read_dir(root).ok()?;
     let mut hasher = DefaultHasher::new();
     fold_tree(root, entries, &mut hasher);

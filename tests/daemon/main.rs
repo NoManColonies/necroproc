@@ -49,6 +49,7 @@ mod output_stream;
 mod rederive;
 mod retry;
 mod screen;
+mod seals;
 mod seats;
 #[cfg(target_os = "linux")]
 mod secret;

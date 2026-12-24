@@ -114,10 +114,9 @@ pub(crate) fn spawn_config_watcher(
 /// (rename-over saves land in the parent). Warnings never stop the
 /// daemon — watching is robustness, not liveness.
 fn watch_member(debouncer: &mut Watcher, member: &Path, watched: &mut BTreeSet<PathBuf>) {
-    if !watched.insert(member.to_path_buf()) {
-        return;
-    }
-    if let Err(error) = debouncer.watch(member, RecursiveMode::NonRecursive) {
+    if watched.insert(member.to_path_buf())
+        && let Err(error) = debouncer.watch(member, RecursiveMode::NonRecursive)
+    {
         tracing::warn!(
             config = %member.display(),
             error = %error,
@@ -158,6 +157,58 @@ fn retarget(debouncer: &mut Watcher, ledger: &ConfigLedger, watched: &mut BTreeS
     }
 }
 
+/// Seal watches have a shorter lifetime than the daemon. Restore any
+/// shared config directory to non-recursive mode when its seal goes away.
+fn retarget_seals(
+    debouncer: &mut Watcher,
+    ledger: &ConfigLedger,
+    watched: &mut BTreeSet<PathBuf>,
+    previous: &mut BTreeSet<PathBuf>,
+) {
+    for path in std::mem::take(previous) {
+        let _ = debouncer.unwatch(&path);
+        watched.remove(&path);
+    }
+    retarget(debouncer, ledger, watched);
+    let mut targets = std::collections::BTreeMap::new();
+    for path in ledger.seal_paths() {
+        // A missing path may have missing parents as well.
+        if let Some(parent) = path.ancestors().skip(1).find(|p| p.is_dir()) {
+            targets.entry(parent.to_owned()).or_insert(false);
+        }
+        if path.exists() {
+            let tree = path.is_dir();
+            targets.insert(path, tree);
+        }
+    }
+    for (path, tree) in targets {
+        if watched.contains(&path) {
+            if !tree {
+                continue;
+            }
+            let _ = debouncer.unwatch(&path);
+        }
+        let mode = if tree {
+            RecursiveMode::Recursive
+        } else {
+            RecursiveMode::NonRecursive
+        };
+        if let Err(error) = debouncer.watch(&path, mode) {
+            tracing::warn!(path = %path.display(), %error, "could not watch sealed path");
+            watched.remove(&path);
+        } else {
+            watched.insert(path.clone());
+            previous.insert(path);
+        }
+    }
+}
+
+async fn check_seal(ledger: &ConfigLedger, paths: Option<Vec<PathBuf>>) {
+    if let Err(error) = ledger.verify_seal(paths).await {
+        tracing::warn!(%error, "could not verify sealed paths");
+    }
+}
+
 /// The watch loop: settled batches and the reconcile beat, one task.
 /// A settled change that names any member lands its pending; a lost
 /// -events report reconciles too, in either of its two shapes: the
@@ -177,6 +228,7 @@ async fn run_watch(
     mut watched: BTreeSet<PathBuf>,
 ) {
     let root = ledger.path().to_path_buf();
+    let mut seal_watches = BTreeSet::new();
     let mut beat = tokio::time::interval(RECONCILE_BEAT);
     beat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The first tick fires immediately — the boot just read the
@@ -184,9 +236,19 @@ async fn run_watch(
     beat.tick().await;
     loop {
         tokio::select! {
+            _ = ledger.seal_changed.notified() => {
+                retarget_seals(debouncer, &ledger, &mut watched, &mut seal_watches);
+                // Cover the gap between snapshot and watch registration.
+                check_seal(&ledger, None).await;
+            }
             result = batches.recv() => {
                 match result {
                     Some(Ok(batch)) => {
+                        if ledger.seal_state().1 {
+                            let paths = (!needs_rescan(&batch)).then(|| batch.iter()
+                                .flat_map(|event| event.paths.iter().cloned()).collect());
+                            check_seal(&ledger, paths).await;
+                        }
                         if touches_config(&batch, &root, &ledger.composed_files())
                             || needs_rescan(&batch)
                         {
@@ -211,6 +273,7 @@ async fn run_watch(
                         }
                     }
                     Some(Err(errors)) => {
+                        check_seal(&ledger, None).await;
                         for error in errors {
                             tracing::warn!(
                                 error = %error,
@@ -406,6 +469,69 @@ mod tests {
 
     const GOOD: &str = "processes:\n  - name: one\n    cmd: /usr/bin/true\n";
     const GOOD_OTHER: &str = "processes:\n  - name: two\n    cmd: /usr/bin/true\n";
+
+    #[tokio::test]
+    async fn idle_sealed_tree_breaks_on_a_nested_creation_without_a_pending_config() {
+        let (ledger, path, grimoire) = ledger_with(&format!("{GOOD}    seals: [tree]\n"));
+        let dir = path.parent().unwrap();
+        let nested = dir.join("tree/one/two");
+        std::fs::create_dir_all(&nested).unwrap();
+        let entries = ledger.capture_entries(ledger.current()).await.unwrap();
+        ledger.seal(ledger.seal_state().0, entries).unwrap();
+        let (events, _) = broadcast::channel(16);
+        super::spawn_config_watcher(ledger.clone(), grimoire, events);
+        // Let registration and its initial verification settle before the edit.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert!(ledger.seal_state().1);
+        std::fs::write(nested.join("new"), "bytes").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while ledger.seal_state().1 {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .expect("recursive watch broke the idle process's seal");
+        assert!(matches!(ledger.state(), PendingState::None));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn seal_checks_file_tree_and_absence_and_filters_unrelated_events() {
+        let (ledger, path, _) = ledger_with(&format!("{GOOD}    seals: [file, tree, absent]\n"));
+        let dir = path.parent().unwrap();
+        let file = dir.join("file");
+        let leaf = dir.join("tree/leaf");
+        let absent = dir.join("absent");
+        std::fs::create_dir_all(dir.join("tree")).unwrap();
+        std::fs::write(&file, "one").unwrap();
+        std::fs::write(&leaf, "leaf").unwrap();
+        for step in 0..5 {
+            let entries = ledger.capture_entries(ledger.current()).await.unwrap();
+            ledger.seal(ledger.seal_state().0, entries).unwrap();
+            ledger.verify_seal(None).await.unwrap();
+            assert!(ledger.seal_state().1);
+            match step {
+                0 => {
+                    std::fs::write(&file, "one").unwrap();
+                    ledger.verify_seal(Some(vec![file.clone()])).await.unwrap();
+                    assert!(ledger.seal_state().1, "identical rewrite");
+                    std::fs::write(&file, "two").unwrap();
+                }
+                1 => std::fs::remove_file(&file).unwrap(),
+                2 => std::fs::write(&absent, "created").unwrap(),
+                3 => std::fs::write(&leaf, "edit").unwrap(),
+                _ => std::fs::remove_file(&leaf).unwrap(),
+            }
+            ledger
+                .verify_seal(Some(vec![dir.join("sibling")]))
+                .await
+                .unwrap();
+            assert!(ledger.seal_state().1);
+            ledger.verify_seal(None).await.unwrap();
+            assert!(!ledger.seal_state().1, "step {step}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     /// THE STUMBLE RECONCILES: a dropped batch (the watcher backend's
     /// report that events were lost) looks at the DISK. On an unchanged

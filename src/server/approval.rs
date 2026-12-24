@@ -93,6 +93,7 @@ enum Intent {
 
 fn consumes(body: &ProcessInstruction, init: bool) -> bool {
     !body.secrets.is_empty()
+        || !body.seals.is_empty()
         || body.pre_spawn.iter().any(|h| !h.secrets.is_empty())
         || (init && body.before_init.iter().any(|h| !h.secrets.is_empty()))
 }
@@ -300,12 +301,15 @@ impl ApiState {
         }
         let (revision, sealed) = self.config.seal_state();
         if sealed && matches!(scope, Scope::Pin(_) | Scope::Restart | Scope::Revive) {
-            plan.bypass = Some(revision);
-            plan.check(self)?;
-            return Ok(plan);
+            self.config.verify_seal(None).await.map_err(|_| stale())?;
+            if self.config.seal_state() == (revision, true) {
+                plan.bypass = Some(revision);
+                plan.check(self)?;
+                return Ok(plan);
+            }
         }
         let needs_owner = !names.is_empty() && self.inspect(&mut plan, names, scope)?;
-        if !(needs_owner || sealed && matches!(scope, Scope::Apply(..))) {
+        if !(needs_owner || self.config.has_seal() && matches!(scope, Scope::Apply(..))) {
             plan.check(self)?;
             return Ok(plan);
         }

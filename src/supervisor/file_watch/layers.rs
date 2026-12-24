@@ -55,6 +55,35 @@ pub(super) fn resolved_layers(
     daemon_env: &BTreeMap<String, String>,
     daemon_cwd: Option<&std::path::Path>,
 ) -> (Vec<(PathBuf, bool)>, Vec<Watched>, Option<PathBuf>) {
+    walk(
+        instruction,
+        daemon_env,
+        daemon_cwd,
+        &instruction.watches.process,
+        &instruction.watches.preset,
+    )
+}
+
+/// A separate consumer of the same walk. Seal paths never enter the
+/// restart watch set, and the preset cannot supply or override them.
+pub(crate) fn seal_paths(
+    instruction: &crate::entity::ProcessInstruction,
+    daemon_env: &BTreeMap<String, String>,
+    daemon_cwd: Option<&std::path::Path>,
+) -> impl Iterator<Item = PathBuf> {
+    walk(instruction, daemon_env, daemon_cwd, &instruction.seals, &[])
+        .1
+        .into_iter()
+        .map(|entry| entry.path)
+}
+
+fn walk(
+    instruction: &crate::entity::ProcessInstruction,
+    daemon_env: &BTreeMap<String, String>,
+    daemon_cwd: Option<&std::path::Path>,
+    process_paths: &[PathBuf],
+    preset_paths: &[PathBuf],
+) -> (Vec<(PathBuf, bool)>, Vec<Watched>, Option<PathBuf>) {
     let mut agg = daemon_env.clone();
     // THE OPENING (121): the chain's own variables join first — the
     // SERVER LAYER is already in the base (122: `daemon_env()` folded
@@ -139,14 +168,14 @@ pub(super) fn resolved_layers(
     };
     let mut watches = Vec::new();
     expand_watches(
-        &instruction.watches.process,
+        process_paths,
         &process_agg,
         &instruction.config_dir,
         &effective,
         &mut watches,
     );
     expand_watches(
-        &instruction.watches.preset,
+        preset_paths,
         &agg,
         &instruction.config_dir,
         &effective,

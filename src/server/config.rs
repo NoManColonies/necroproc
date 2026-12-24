@@ -30,6 +30,11 @@ pub(super) async fn config_seal(
         ));
     }
     api.authenticate("Seal configuration".into()).await?;
+    let entries = api
+        .config
+        .capture_entries(api.config.current())
+        .await
+        .map_err(|_| super::approval::stale())?;
     let _guard = api
         .approval
         .commits
@@ -40,7 +45,7 @@ pub(super) async fn config_seal(
     }
     let digest = api
         .config
-        .seal(revision)
+        .seal(revision, entries)
         .ok_or_else(super::approval::stale)?;
     Ok(Json(SealConfigResponse { digest }))
 }
@@ -131,14 +136,27 @@ pub(super) async fn config_apply(
     let targets = grimoire.apply_targets(&fresh);
     let affected = api.apply_scope(&fresh, &targets);
     let scope = super::approval::Scope::Apply(&fresh, &targets);
+    let revision = config.seal_state().0;
     api.starts(scope, &affected, query.force, false)?;
     let plan = api
         .approve(current, "Apply configuration", &affected, scope)
         .await?;
+    let entries = if config.has_seal() {
+        config
+            .verify_seal(None)
+            .await
+            .map_err(|_| super::approval::stale())?;
+        config
+            .capture_entries(fresh.clone())
+            .await
+            .map_err(|_| super::approval::stale())?
+    } else {
+        Default::default()
+    };
     if api.guarded() {
         // An edit during the dialog can still be inside the watcher's
         // debounce window. Reconcile it before claiming the pending slot.
-        if (!affected.is_empty() || config.seal_state().1)
+        if (!affected.is_empty() || config.has_seal())
             && let Some(change) = config.reconcile()
         {
             config_watch::announce_landed(&grimoire.events, &change);
@@ -151,6 +169,9 @@ pub(super) async fn config_apply(
         .try_write()
         .map_err(|_| super::approval::stale())?;
     plan.check(&api)?;
+    if config.seal_state().0 != revision {
+        return Err(super::approval::stale());
+    }
     if grimoire.apply_targets(&fresh) != targets || api.apply_scope(&fresh, &targets) != affected {
         return Err(super::approval::stale());
     }
@@ -173,6 +194,7 @@ pub(super) async fn config_apply(
         appliable.digest.clone(),
         appliable.files,
         appliable.resolved,
+        entries,
     );
     // THE DIFF SPEAKS: the event reaches every client that did not
     // initiate the apply — the TUI re-targets (subscriptions drop for
