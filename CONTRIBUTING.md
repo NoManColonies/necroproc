@@ -896,8 +896,9 @@ interaction, a glance's signal that the daemon is working. The
 crashed report lives HERE — the strips below stay bare.
 
 **The dashboard** splits the screen. The tree starts with a dim
-`── processes ──` heading. A flat, name-sorted `── tasks ──` section
-follows the process roots when tasks are visible. Promoted process
+`── processes ──` heading. The `── tasks ──` section follows the process
+roots when tasks are visible. Tasks appear in name order and nest their
+live dependencies using the same rules as processes. Promoted process
 branches come last under `── shared ──`. All headings extend to the
 same width. The operation dialogs use the process and shared headings.
 

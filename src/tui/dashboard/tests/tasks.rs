@@ -8,6 +8,7 @@ fn task(name: &str, state: State) -> TaskSummary {
         pid: (state == State::Alive).then_some(123),
         state,
         categories: vec![],
+        depends_on: vec![],
     }
 }
 
@@ -49,6 +50,53 @@ fn tasks_sit_between_roots_and_shared_processes() {
         );
         assert!(rows[9].0.to_string().starts_with("── shared "));
     }
+}
+
+#[test]
+fn tasks_nest_processes_and_share_the_process_walk() {
+    let mut db = summary("db", State::Alive);
+    db.depends_on.push(ProcessName::new("store"));
+    let mut job = task("job", State::Alive);
+    job.depends_on.push(db.name.clone());
+    let mut api = summary("api", State::Alive);
+    api.depends_on.push(db.name.clone());
+    let mut world = vec![db, summary("store", State::Alive)];
+    let draw = |world: &[ProcessSummary], tasks: &[TaskSummary]| {
+        tree_rows_named(
+            world,
+            tasks,
+            None,
+            &Glyphs::ASCII,
+            0,
+            None,
+            Membership::Living,
+        )
+        .into_iter()
+        .map(|(line, _)| line.to_string())
+        .collect::<Vec<_>>()
+    };
+    let tasks = [job];
+    let rows = draw(&world, &tasks);
+    assert_eq!(rows.len(), 5);
+    assert!(rows[1].starts_with("── tasks "));
+    assert!(rows[3].starts_with("  ● db · "));
+    assert!(rows[4].starts_with("    ● store · "));
+
+    world.push(api);
+    let rows = draw(&world, &tasks);
+    assert_eq!(rows.len(), 9);
+    assert!(rows[2].contains(crate::cli::glyphs::REFERENCE));
+    assert_eq!(rows[2], rows[5]);
+    assert!(rows[6].starts_with("── shared "));
+    assert!(rows[7].starts_with("● db · "));
+    assert!(rows[8].starts_with("  ● store · "));
+
+    world[0].pinned = true;
+    let rows = draw(&world, &tasks);
+    assert_eq!(rows.len(), 8);
+    assert!(rows[3].starts_with("● db *"));
+    assert!(rows[4].starts_with("  ● store · "));
+    assert_eq!(rows[2], rows[7]);
 }
 
 #[test]

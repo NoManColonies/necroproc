@@ -70,7 +70,8 @@ fn the_roots_are_the_pinned_beside_the_unreferenced() {
     holder.depends_on = vec![ProcessName::new("shared")];
     let world = [api, holder, idler, orphan, postgres, shared];
 
-    let roots: Vec<String> = member_roots(&world, None, Membership::Living)
+    let roots: Vec<String> = member_roots(&world, &[], None, Membership::Living)
+        .0
         .into_iter()
         .map(|root| root.name.to_string())
         .collect();

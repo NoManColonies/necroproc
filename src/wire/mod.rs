@@ -65,6 +65,9 @@ pub struct TaskSummary {
     pub state: State,
     pub pid: Option<u32>,
     pub categories: Vec<CategoryName>,
+    /// Direct process dependencies held by this run, empty after release.
+    #[serde(default)]
+    pub depends_on: Vec<ProcessName>,
 }
 
 impl TaskSummary {

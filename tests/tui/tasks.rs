@@ -16,9 +16,12 @@ fn tasks_refresh_across_windows_and_keep_their_trails() {
             r#"
 server: {{socket: {}}}
 categories: [ops]
-processes: []
+processes:
+  - {{name: store, cmd: {tool}}}
+  - {{name: db, cmd: {tool}, depends_on: [store]}}
 tasks:
   - name: job
+    depends_on: [db]
     cmd: {tool}
     args: [--read-stdin, --exit-after, '0']
     categories: [ops]
@@ -63,9 +66,12 @@ tasks:
     let mut job = cli("exec", "job").spawn().unwrap();
     both("── tasks ──");
     both("● job · alive · pid ");
+    both("  ● db · ");
+    both("    ● store · ");
     job.stdin.take().unwrap().write_all(b"finish\n").unwrap();
     assert!(job.wait().unwrap().success());
     both("○ job · done");
+    gone("● store · ");
     gone("unseen");
     assert!(!cli("exec", "other").output().unwrap().status.success());
     both("other · crashed");
@@ -82,6 +88,8 @@ tasks:
     assert!(String::from_utf8_lossy(&trail.stdout).contains("retained"));
     let mut job = cli("exec", "job").spawn().unwrap();
     both("● job · alive");
+    // Only the task belongs to ops. Its full branch still follows it.
+    both("    ● store · ");
     assert!(cli("abort", "job").output().unwrap().status.success());
     assert!(!job.wait().unwrap().success());
     gone("── tasks ");

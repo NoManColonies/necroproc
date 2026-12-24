@@ -140,6 +140,7 @@ impl Registry {
                     state,
                     pid,
                     categories: slot.categories.clone(),
+                    depends_on: slot.roots.clone(),
                 }
             })
             .collect();

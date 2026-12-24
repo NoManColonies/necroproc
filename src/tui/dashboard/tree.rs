@@ -117,22 +117,25 @@ pub(super) fn selected(summary: &ProcessSummary, filter: Option<&BTreeSet<Proces
     filter.is_none_or(|set| set.contains(&summary.name))
 }
 
-/// THE LEDGER: how many SELECTED member processes hold each name as a
+/// THE LEDGER: how many selected processes and visible tasks hold each name as a
 /// dependency. An excluded parent's hold counts nothing — outside the
 /// membership's world the render nests nothing — and so does an
 /// unselected one's (the filter's law: testimony comes from the
 /// seated category's world alone). Pure, unit-tested.
 fn member_refs<'a>(
     summaries: &'a [ProcessSummary],
+    tasks: &[&'a TaskSummary],
     filter: Option<&'a BTreeSet<ProcessName>>,
     membership: Membership,
 ) -> HashMap<&'a ProcessName, usize> {
     let mut refs: HashMap<&ProcessName, usize> = HashMap::new();
-    for summary in summaries
+    for deps in summaries
         .iter()
         .filter(|summary| is_member(&summary.state, membership) && selected(summary, filter))
+        .map(|summary| &summary.depends_on)
+        .chain(tasks.iter().map(|task| &task.depends_on))
     {
-        for dep in &summary.depends_on {
+        for dep in deps {
             *refs.entry(dep).or_default() += 1;
         }
     }
@@ -168,10 +171,11 @@ fn holds_member_closure(
 /// shallow-row-then-root-row. Pure, unit-tested.
 pub(super) fn member_roots<'a>(
     summaries: &'a [ProcessSummary],
+    tasks: &[&'a TaskSummary],
     filter: Option<&'a BTreeSet<ProcessName>>,
     membership: Membership,
-) -> Vec<&'a ProcessSummary> {
-    let refs = member_refs(summaries, filter, membership);
+) -> (Vec<&'a ProcessSummary>, HashMap<&'a ProcessName, usize>) {
+    let refs = member_refs(summaries, tasks, filter, membership);
     let members = || {
         summaries
             .iter()
@@ -194,6 +198,14 @@ pub(super) fn member_roots<'a>(
         members().map(|summary| (&summary.name, summary)).collect();
     let mut reachable: HashSet<&ProcessName> = HashSet::new();
     let mut queue: Vec<&ProcessSummary> = roots.clone();
+    // The tasks section will walk these branches. The cycle fallback
+    // must not also plant them as independent process roots.
+    queue.extend(
+        tasks
+            .iter()
+            .flat_map(|t| &t.depends_on)
+            .filter_map(|dep| member_map.get(dep).copied()),
+    );
     loop {
         while let Some(node) = queue.pop() {
             if !reachable.insert(&node.name) {
@@ -220,7 +232,12 @@ pub(super) fn member_roots<'a>(
             None => break,
         }
     }
-    roots
+    (roots, refs)
+}
+
+enum Node<'a> {
+    Process(&'a ProcessSummary),
+    Task(&'a TaskSummary),
 }
 
 /// One row beside its owner — the named walk's unit ([`tree_rows_named`]):
@@ -269,7 +286,14 @@ pub(in crate::tui) fn tree_rows_named(
     filter: Option<&BTreeSet<ProcessName>>,
     membership: Membership,
 ) -> Vec<NamedRow> {
-    let refs = member_refs(summaries, filter, membership);
+    let tasks: Vec<_> = tasks
+        .iter()
+        .filter(|task| {
+            is_member(&task.state, Membership::Living)
+                && category.is_none_or(|c| task.categories.contains(c))
+        })
+        .collect();
+    let (roots, refs) = member_roots(summaries, &tasks, filter, membership);
     let mut walk = Walk {
         promoted: BTreeSet::new(),
         walked: HashSet::new(),
@@ -279,8 +303,13 @@ pub(in crate::tui) fn tree_rows_named(
         membership,
     };
     let mut lines = Vec::new();
-    for root in member_roots(summaries, filter, membership) {
+    for root in roots {
         walk.visit(&mut lines, &root.name, 0);
+    }
+    let task_start = lines.len();
+    for task in tasks {
+        lines.push((Node::Task(task), 0));
+        walk.children(&mut lines, &task.depends_on, 0);
     }
     // THE PROMOTED BLOCK: each shared owner walked once, its block
     // recorded — a walk may promote a further owner (a shared owner
@@ -312,7 +341,10 @@ pub(in crate::tui) fn tree_rows_named(
     // row that owns its children. Prefer roots, then expanded rows.
     // Only a leaf takes its first occurrence in display order.
     let mut masters = HashMap::new();
-    for (i, (summary, depth)) in lines.iter().enumerate() {
+    for (i, (node, depth)) in lines.iter().enumerate() {
+        let Node::Process(summary) = node else {
+            continue;
+        };
         let expanded = lines.get(i + 1).is_some_and(|(_, next)| next > depth);
         let master = masters.entry(&summary.name).or_insert(i);
         if *depth == 0 || (expanded && lines[*master].1 != 0) {
@@ -322,21 +354,17 @@ pub(in crate::tui) fn tree_rows_named(
     let mut rows: Vec<NamedRow> = lines
         .into_iter()
         .enumerate()
-        .map(|(i, (summary, depth))| {
-            let reference = masters[&summary.name] != i;
-            let row = progress::summary_row(summary, depth, glyphs, throb, reference);
-            (row, Some(summary.name.clone()))
+        .map(|(i, (node, depth))| match node {
+            Node::Task(task) => (task_row(task, throb), Some(task.name.clone())),
+            Node::Process(summary) => {
+                let reference = masters[&summary.name] != i;
+                let row = progress::summary_row(summary, depth, glyphs, throb, reference);
+                (row, Some(summary.name.clone()))
+            }
         })
         .collect();
     let shared = rows.split_off(split);
-    let jobs: Vec<_> = tasks
-        .iter()
-        .filter(|task| {
-            is_member(&task.state, Membership::Living)
-                && category.is_none_or(|c| task.categories.contains(c))
-        })
-        .map(|task| (task_row(task, throb), Some(task.name.clone())))
-        .collect();
+    let jobs = rows.split_off(task_start);
     let width = rows
         .iter()
         .chain(&jobs)
@@ -412,12 +440,7 @@ impl<'a> Walk<'a> {
     /// descent claimed; the promoted block's closure must not lose
     /// them), only the further TRAVERSAL stays blocked (the cycle
     /// defense, and a closure already walked whole elsewhere).
-    fn visit(
-        &mut self,
-        lines: &mut Vec<(&'a ProcessSummary, usize)>,
-        name: &ProcessName,
-        depth: usize,
-    ) {
+    fn visit(&mut self, lines: &mut Vec<(Node<'a>, usize)>, name: &ProcessName, depth: usize) {
         let walked = !self.walked.insert(name.clone());
         let Some(summary) = self.summaries.iter().find(|summary| &summary.name == name) else {
             return;
@@ -425,11 +448,15 @@ impl<'a> Walk<'a> {
         if !is_member(&summary.state, self.membership) {
             return;
         }
-        lines.push((summary, depth));
+        lines.push((Node::Process(summary), depth));
         if walked {
             return;
         }
-        let mut children = summary.depends_on.clone();
+        self.children(lines, &summary.depends_on, depth);
+    }
+
+    fn children(&mut self, lines: &mut Vec<(Node<'a>, usize)>, deps: &[ProcessName], depth: usize) {
+        let mut children = deps.to_vec();
         children.sort();
         for child in children {
             let Some(child_summary) = self.summaries.iter().find(|summary| summary.name == child)
@@ -441,7 +468,7 @@ impl<'a> Walk<'a> {
             }
             let shared = self.refs.get(&child).copied().unwrap_or(0) >= 2;
             if (child_summary.pinned && selected(child_summary, self.filter)) || shared {
-                lines.push((child_summary, depth + 1));
+                lines.push((Node::Process(child_summary), depth + 1));
                 // THE PROMOTION GATE: a SELECTED PIN never rises — a
                 // pinned process is already a tree-root (the roots'
                 // own law), its closure living in its own root row,

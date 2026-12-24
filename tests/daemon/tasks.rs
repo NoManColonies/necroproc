@@ -73,6 +73,8 @@ tasks:
         .unwrap();
     let pipe = Pipe::take(&mut job);
     wait_pipe(&pipe, "job-running", 6);
+    let tasks = || serde_json::from_str::<serde_json::Value>(&get(&socket, "/tasks").1).unwrap();
+    assert_eq!(tasks()["tasks"][0]["depends_on"], serde_json::json!(["db"]));
     let snapshot = processes(&socket);
     let db = summary(&snapshot, "db");
     assert_eq!(db["active_preset"], "shared");
@@ -87,6 +89,9 @@ tasks:
         )
     };
     other();
+    let listing = tasks();
+    assert_eq!(listing["tasks"][1]["state"], "done");
+    assert_eq!(listing["tasks"][1]["depends_on"], serde_json::json!([]));
     assert!(
         post_json(&socket, "/pin", r#"{"names":["db"],"preset":"shared"}"#)
             .0

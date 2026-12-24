@@ -345,11 +345,14 @@ fn the_roots_carry_the_selected_conjunct_on_both_clauses() {
     let world = [orphan, pinned];
 
     assert!(
-        member_roots(&world, Some(&unselected), Membership::Living).is_empty(),
+        member_roots(&world, &[], Some(&unselected), Membership::Living)
+            .0
+            .is_empty(),
         "nothing selected: nothing roots"
     );
     let selected = seated(&["pinned", "orphan"]);
-    let roots: Vec<String> = member_roots(&world, Some(&selected), Membership::Living)
+    let roots: Vec<String> = member_roots(&world, &[], Some(&selected), Membership::Living)
+        .0
         .into_iter()
         .map(|root| root.name.to_string())
         .collect();

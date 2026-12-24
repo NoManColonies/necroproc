@@ -947,6 +947,9 @@ claim clears the dismissal.
 The dashboard, bare tree and shutdown page share the `processes`,
 `tasks`, `shared` layout. Only `processes` is unconditional. The task
 list filters by category name independently of process membership.
+Visible tasks contribute their run's direct dependency roots to the
+same reference counts and traversal as processes. Once the registry
+releases those roots, the cached outcome owns no branches.
 Process plans pass an empty task slice. Headings have no owner and
 disappear immediately. Task rows backspace on departure and animate
 in flight. Only process changes trigger ripples. With tree focus the
