@@ -379,6 +379,86 @@ fn tasks_apply_edits_on_the_next_run_and_stop_on_removal_and_shutdown() {
 }
 
 #[test]
+fn task_parameters_expand_per_run_and_refusals_preserve_the_trail() {
+    let dir = temp_e2e_dir("tasks-parameters-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("config.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server: {{socket: {}}}
+tasks:
+  - name: show
+    cmd: /bin/echo
+    args: [fixed]
+    env: {{MODE: local}}
+    parameters:
+      - {{name: target, spec: required}}
+      - {{name: mode, default: '$MODE'}}
+      - {{name: extra, spec: optional}}
+      - {{name: rest, spec: wildcard}}
+  - name: exact
+    cmd: /usr/bin/printf
+    args: ['<%s>']
+    parameters: [{{name: first, spec: required}}, {{name: second, spec: optional}}]
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let cli = |args: &[&str]| {
+        let mut command = vec!["--config", config.to_str().unwrap()];
+        command.extend_from_slice(args);
+        run_cli(&dir, &command)
+    };
+    for (args, expected) in [
+        (vec!["show", "a", "b"], "fixed a b"),
+        (
+            vec!["show", "$MODE", "$$MODE", "x", "--", "-y", "${MODE}"],
+            "fixed local $MODE x -y local",
+        ),
+        (vec!["show", "fresh"], "fixed fresh local"),
+        (vec!["exact", "a b&+#?=%雪", ""], "<a b&+#?=%雪><>"),
+    ] {
+        let mut command = vec!["exec"];
+        command.extend(args);
+        let out = cli(&command);
+        assert!(
+            out.status.success() && String::from_utf8_lossy(&out.stdout).contains(expected),
+            "{out:?}"
+        );
+    }
+    let trail = cli(&["inspect", "exact"]).stdout;
+    assert!(String::from_utf8_lossy(&trail).contains("<a b&+#?=%雪><>"));
+    for (args, reason) in [
+        (vec!["exec", "exact"], "missing required parameter `first`"),
+        (
+            vec!["exec", "exact", "a", "b", "c"],
+            "expected at most 2, got 3",
+        ),
+    ] {
+        let out = cli(&args);
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+        assert_eq!(cli(&["inspect", "exact"]).stdout, trail);
+    }
+    let failed = cli(&["exec", "show", "$UNDEFINED_TASK_VALUE"]);
+    let text = String::from_utf8_lossy(&failed.stdout);
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    assert!(
+        text.contains("args[1]") && text.contains("UNDEFINED_TASK_VALUE"),
+        "{text}"
+    );
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+}
+
+#[test]
 fn tasks_forward_stdin_return_the_exit_code_and_replace_the_trail() {
     let dir = temp_e2e_dir("tasks-run-");
     let socket = dir.join("daemon.sock");

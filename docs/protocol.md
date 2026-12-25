@@ -106,7 +106,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
 | `GET /screen` | — | `ScreenGeometry` — the world's current `rows`/`cols` and its `scrollback_capacity` (the scrollback budget in bytes; the clients seat it as is — the daemon's engine is theirs) |
 | `GET /processes/{name}/output` | — | the ANSI-colored dump of the current screen; `?history=true` prepends the stored scrollback (the whole stored screen — `dump --history`'s shape) |
-| `GET /tasks/{name}/exec` | optional `?framed=true` | Gate process dependencies, start one run and stream its output. The response header `x-task-input` grants input to this run; `x-task-stdin` is `executor`, or `hook` when the last `before_init` hook pipes the task's stdin to EOF and the executor's bytes have no way in. |
+| `GET /tasks/{name}/exec` | optional `framed=true`, repeated `arg=` in order | Missing required or surplus values return 409. Gate process dependencies, start one run and stream its output. The response header `x-task-input` grants input to this run; `x-task-stdin` is `executor`, or `hook` when the last `before_init` hook pipes the task's stdin to EOF and the executor's bytes have no way in. |
 | `POST /tasks/{name}/input` | `x-task-input` and streamed bytes | 204 on completion. A missing run, wrong grant, second writer or hook-piped stdin returns 409. |
 | `POST /tasks/{name}/abort` | — | `AbortTaskResponse { state, stopped }` after cleanup; `stopped` is false when already at rest. |
 | `GET /tasks/{name}/trail` | — | Latest terminal history followed by live bytes until this run ends. |
@@ -134,6 +134,12 @@ daemon's own words. Outside macOS, `seal` and `unseal` refuse before
 probing the daemon and exit non-zero. Both routes are absent there.
 
 ### Task streams
+
+Send one percent-encoded `arg` per value, for example
+`?framed=true&arg=two%20words&arg=&arg=--watch`. The empty value counts.
+The daemon fills `parameters` in declaration order, appending the result
+after fixed `args`. A final wildcard consumes any remaining values.
+Argument count errors precede approval and leave the last run intact.
 
 Refresh affects every client. It preserves running tasks and terminal
 history. `trail` and `abort` still read the latest run. The next `exec`

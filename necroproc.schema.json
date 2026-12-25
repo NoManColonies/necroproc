@@ -1704,6 +1704,14 @@
         }
       }
     },
+    "ParameterSpec": {
+      "type": "string",
+      "enum": [
+        "required",
+        "optional",
+        "wildcard"
+      ]
+    },
     "PendingConfig": {
       "title": "PendingConfig",
       "description": "`GET /config/pending` — the pending state, three faces: `none`\n(the daemon respects the file as-is), `pending` (an appliable\nchange awaits the acknowledge), `error` (a broken file awaits the\ndiscard or a newer edit; the message is the loader's own words).",
@@ -2960,6 +2968,14 @@
           "description": "Unique across tasks and processes, including included files.",
           "type": "string"
         },
+        "parameters": {
+          "description": "Positional values appended after args: required or defaulted first,\nthen optional, then at most one wildcard.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TaskParameter"
+          }
+        },
         "post_cleanup": {
           "type": "array",
           "default": [],
@@ -2994,6 +3010,36 @@
       "required": [
         "name",
         "cmd"
+      ]
+    },
+    "TaskParameter": {
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "Used when no value remains. Only optional parameters accept a default.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "spec": {
+          "description": "May be omitted when a default is given.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ParameterSpec"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
       ]
     },
     "Ui": {

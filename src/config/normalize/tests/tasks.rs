@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn task_parameters_validate_names_specs_and_order() {
+    let load = |items: &str| {
+        let yaml = format!("tasks: [{{name: job, cmd: x, parameters: [{items}]}}]");
+        normalize_of(yaml_serde::from_str(&yaml).unwrap())
+    };
+    for valid in [
+        "",
+        "{name: rest, spec: wildcard}",
+        "{name: x, spec: optional}, {name: y, spec: optional}",
+        "{name: a, default: x}, {name: b, spec: required}, {name: c, spec: optional, default: ''}, {name: d, spec: optional}, {name: rest, spec: wildcard}",
+    ] {
+        load(valid).unwrap();
+    }
+    for invalid in [
+        "{name: bad}",
+        "{name: bad, spec: required, default: x}",
+        "{name: bad, spec: wildcard, default: x}",
+        "{name: bad, spec: required}, {name: bad, spec: optional}",
+        "{name: x, spec: optional}, {name: bad, spec: required}",
+        "{name: x, spec: optional}, {name: bad, default: x}",
+        "{name: bad, spec: wildcard}, {name: x, spec: optional}",
+        "{name: bad, spec: wildcard}, {name: x, spec: wildcard}",
+    ] {
+        let err = load(invalid).unwrap_err().to_string();
+        assert!(err.contains("task `job` parameter `bad`"), "{err}");
+    }
+    for bad in [
+        "processes: [{name: job, cmd: x, parameters: []}]",
+        "tasks: [{name: job, cmd: x, parameters: [{name: p, spec: other}]}]",
+        "tasks: [{name: job, cmd: x, parameters: [{name: p, extra: x}]}]",
+    ] {
+        assert!(yaml_serde::from_str::<Config>(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn parameter_defaults_read_scalars_like_args() {
+    let cfg: Config = yaml_serde::from_str(
+        "tasks: [{name: job, cmd: x, args: [80, true], parameters: [{name: a, default: 80}, {name: b, default: true}]}]",
+    ).unwrap();
+    let task = &cfg.tasks[0];
+    assert_eq!(task.args, ["80", "true"]);
+    for (arg, parameter) in task.args.iter().zip(&task.parameters) {
+        assert_eq!(parameter.default.as_ref(), Some(arg));
+    }
+}
+
+#[test]
 fn tasks_only_allow_stdout_routing_during_init() {
     let yaml =
         "tasks: [{name: job, cmd: x, before_init: [{cmd: prepare, stdout_piped_to: env_bequest}]}]";

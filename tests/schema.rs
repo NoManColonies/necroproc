@@ -31,6 +31,17 @@ fn tasks_have_a_closed_flat_schema() {
     );
     assert_eq!(task["properties"]["seals"]["items"]["type"], "string");
     assert_eq!(task["properties"]["depends_on"]["items"]["type"], "string");
+    assert_eq!(
+        task["properties"]["parameters"]["items"]["$ref"],
+        "#/$defs/TaskParameter"
+    );
+    let parameter = &schema["$defs"]["TaskParameter"];
+    assert_eq!(parameter["additionalProperties"], false);
+    assert_eq!(parameter["required"], serde_json::json!(["name"]));
+    assert_eq!(
+        schema["$defs"]["ParameterSpec"]["enum"],
+        serde_json::json!(["required", "optional", "wildcard"])
+    );
     for field in [
         "before_init",
         "post_cleanup",

@@ -1,5 +1,81 @@
 use super::*;
 
+#[test]
+fn task_parameters_fill_in_order_without_skipping_defaults() {
+    use crate::config::task::Parameter::*;
+    use crate::server::tasks::fill;
+    let params = [
+        Required("first".into()),
+        Defaulted("second".into(), "fallback".into()),
+        Optional("third".into()),
+        Wildcard("rest".into()),
+    ];
+    let args = |values: &[&str]| values.iter().map(|s| s.to_string()).collect();
+    assert!(fill(&params, vec![]).unwrap_err().contains("first"));
+    assert_eq!(fill(&params, args(&[""])).unwrap(), ["", "fallback"]);
+    assert_eq!(fill(&params, args(&["a", ""])).unwrap(), ["a", ""]);
+    let all = ["a", "b", "c", "d", "e"];
+    assert_eq!(fill(&params, args(&all)).unwrap(), all);
+    assert!(
+        fill(&params[..3], args(&all))
+            .unwrap_err()
+            .contains("at most 3, got 5")
+    );
+    assert!(
+        fill(&[], args(&[""]))
+            .unwrap_err()
+            .contains("at most 0, got 1")
+    );
+    assert!(fill(&params[3..], vec![]).unwrap().is_empty());
+    assert!(
+        fill(
+            &[Defaulted("x".into(), "f".into()), Required("y".into())],
+            args(&["a"])
+        )
+        .unwrap_err()
+        .contains("`y`")
+    );
+}
+
+#[tokio::test]
+async fn task_parameters_refuse_before_approval_and_keep_the_sealed_bypass() {
+    let yaml = format!(
+        "{CONFIG}\ntasks:
+  - name: deploy
+    cmd: /bin/echo
+    seals: [./deploy.sh]
+    parameters: [{{name: target, spec: required}}]"
+    );
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let prompts = seen.clone();
+    let f = Fixture::configured(&yaml, move |reason, _| {
+        prompts.lock().push(reason.clone());
+        reason == "Seal configuration"
+    })
+    .await;
+    for query in ["", "?arg=x&arg=y"] {
+        let (head, _) = get(&f.socket, &format!("/tasks/deploy/exec{query}")).await;
+        assert!(head.contains("409"), "{head}");
+    }
+    assert!(seen.lock().is_empty());
+    assert!(
+        get(&f.socket, "/tasks/deploy/trail")
+            .await
+            .1
+            .contains("has never run")
+    );
+    let route = "/tasks/deploy/exec?arg=staging";
+    assert!(get(&f.socket, route).await.0.contains("403"));
+    assert_eq!(*seen.lock(), ["Execute task: deploy"]);
+    f.request("/config/seal", "", "200").await;
+    let (head, text) = get(&f.socket, route).await;
+    assert!(
+        head.contains("200") && text.contains("staging"),
+        "{head} {text}"
+    );
+    assert_eq!(seen.lock().len(), 2);
+}
+
 #[tokio::test]
 async fn tasks_refresh_dismisses_only_finished_rows_and_keeps_the_trail() {
     use crate::wire::LifecycleEvent;

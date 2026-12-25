@@ -60,7 +60,12 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run a task and forward terminal input until it exits
-    Exec { name: String },
+    Exec {
+        name: String,
+        /// Positional task parameters. Use -- before values beginning with a dash.
+        #[arg(value_name = "VALUE")]
+        values: Vec<String>,
+    },
     /// Stop a running task
     Abort { name: String },
     /// Show a task's latest terminal trail and follow a live run
@@ -365,7 +370,7 @@ fn main() -> ExitCode {
         // No theme resolves here: the markdown prints plain — the
         // styled voice stays for the error line (main's own).
         Some(Command::Describe { name }) => client_verb(cli::describe::describe(name, config)),
-        Some(Command::Exec { name }) => client_exit(cli::task::exec(name, config)),
+        Some(Command::Exec { name, values }) => client_exit(cli::task::exec(name, values, config)),
         Some(Command::Abort { name }) => client_verb(cli::task::abort(name, config)),
         Some(Command::Inspect { name }) => client_verb(cli::task::inspect(name, config)),
         Some(Command::Tail { name, history }) => client_verb(cli::tail(name, history, config)),
@@ -541,6 +546,32 @@ mod tests {
     use clap::CommandFactory;
 
     use super::Cli;
+
+    #[test]
+    fn exec_values_keep_global_flags_and_require_a_separator_for_dashes() {
+        use clap::Parser;
+        let cli = Cli::try_parse_from([
+            "necroproc",
+            "exec",
+            "job",
+            "a",
+            "b",
+            "--config",
+            "cfg",
+            "--",
+            "-x",
+            "--config",
+        ])
+        .unwrap();
+        assert_eq!(cli.config.unwrap(), std::path::Path::new("cfg"));
+        let Some(super::Command::Exec { values, .. }) = cli.command else {
+            panic!()
+        };
+        assert_eq!(values, ["a", "b", "-x", "--config"]);
+        for (verb, value) in [("exec", "-x"), ("abort", "a"), ("inspect", "a")] {
+            assert!(Cli::try_parse_from(["necroproc", verb, "job", value]).is_err());
+        }
+    }
 
     #[test]
     fn tasks_have_three_single_name_verbs() {

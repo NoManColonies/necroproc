@@ -208,6 +208,14 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
+    #[snafu(display("task `{task}` parameter `{parameter}`: {reason}"))]
+    TaskParameter {
+        task: String,
+        parameter: String,
+        reason: &'static str,
+        backtrace: snafu::Backtrace,
+    },
+
     #[snafu(display("invalid conflict_with: {message}"))]
     Conflict {
         message: String,

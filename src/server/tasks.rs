@@ -2,6 +2,7 @@ use super::ApiState;
 use super::Failure;
 use super::Shared;
 use super::approval::Scope;
+use crate::config::task::Parameter;
 use crate::entity::OutputChunk;
 use crate::entity::ProcessName;
 use crate::entity::State as Phase;
@@ -59,10 +60,39 @@ pub(super) struct Options {
     framed: bool,
 }
 
+pub(super) fn fill(parameters: &[Parameter], values: Vec<String>) -> Result<Vec<String>, String> {
+    let count = values.len();
+    let mut values = values.into_iter();
+    let mut args = Vec::new();
+    for parameter in parameters {
+        match parameter {
+            Parameter::Required(name) => args.push(
+                values
+                    .next()
+                    .ok_or_else(|| format!("missing required parameter `{name}`"))?,
+            ),
+            Parameter::Defaulted(_, default) => {
+                args.push(values.next().unwrap_or_else(|| default.clone()));
+            }
+            Parameter::Optional(_) => args.extend(values.next()),
+            Parameter::Wildcard(_) => args.extend(values.by_ref()),
+        }
+    }
+    if values.len() != 0 {
+        return Err(format!(
+            "too many arguments: expected at most {}, got {count}",
+            parameters.len()
+        ));
+    }
+    Ok(args)
+}
+
 pub(super) async fn exec(
     State(api): State<ApiState>,
     Path(name): Path<ProcessName>,
     Query(options): Query<Options>,
+    // A sequence of pairs preserves repeated arg keys, including empty values.
+    Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Response, Failure> {
     let busy = || conflict(format!("{name} is already running"));
     if lookup(&api.grimoire, &name)?.is_some_and(|r| r.running()) {
@@ -70,6 +100,12 @@ pub(super) async fn exec(
     }
     let config = api.config.current();
     let body = config.tasks.get(&name).ok_or_else(super::approval::stale)?;
+    let values = query
+        .into_iter()
+        .filter_map(|(key, value)| (key == "arg").then_some(value))
+        .collect();
+    let args = fill(&config.task_parameters[&name], values)
+        .map_err(|reason| conflict(format!("task `{name}`: {reason}")))?;
     let scope = Scope::Exec(body);
     api.starts(scope, &[], false, false)?;
     let plan = api
@@ -93,9 +129,11 @@ pub(super) async fn exec(
         .and_then(|mut f| f.read_exact(&mut key))
         .map_err(|_| conflict("cannot create task input token".into()))?;
     let token = format!("{:032x}", u128::from_ne_bytes(key));
+    let mut instruction = body.clone();
+    instruction.args.extend(args);
     let (run, rx) = api
         .grimoire
-        .claim_task(body.clone(), token.clone(), start)
+        .claim_task(instruction, token.clone(), start)
         .ok_or_else(busy)?;
     let stream = output(run, rx, None, true, options.framed);
     // `hook`: the last startup hook pipes this task's stdin to EOF, and

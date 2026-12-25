@@ -93,4 +93,3 @@ tasks:
         args:
           - "Hello world!"
         stdout_piped_to: stdin
-

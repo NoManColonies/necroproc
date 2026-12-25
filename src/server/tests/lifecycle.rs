@@ -189,6 +189,7 @@ fn described(
         .collect::<std::collections::BTreeMap<_, _>>();
     describe_of(&ResolvedConfig {
         task_categories: Default::default(),
+        task_parameters: Default::default(),
         tasks: Default::default(),
         server: None,
         categories,

@@ -933,6 +933,12 @@ util · entity → error → config + schema + wire → supervisor → server �
 `config/task.rs` accepts a flat command and the two bookend hooks.
 Composition checks names against both catalogs. Normalization uses
 the process shorthand rules with the declaring file as the path base.
+Normalization also checks parameter names, defaults and order. The exec
+handler fills the declared parameters before admission, approval and
+claiming the run. It appends the raw values to a copy of the task's
+`args` for this run. The existing spawn path expands that list against
+the child's environment. A refused argument count preserves the previous
+trail; a missing environment variable fails the new run at spawn.
 `supervisor/grimoire/tasks.rs` keeps the latest run per task outside
 the process catalog. This excludes tasks from pins, stats, process
 events and process snapshots. Tasks have no file watcher.

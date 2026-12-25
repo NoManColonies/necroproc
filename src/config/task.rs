@@ -9,6 +9,10 @@ pub struct Task {
     pub cmd: String,
     #[serde(default)]
     pub args: Vec<String>,
+    /// Positional values appended after args: required or defaulted first,
+    /// then optional, then at most one wildcard.
+    #[serde(default)]
+    pub parameters: Vec<TaskParameter>,
     /// Visible processes to start and gate before `before_init`. Held through cleanup.
     #[serde(default)]
     pub depends_on: Vec<String>,
@@ -45,6 +49,77 @@ pub struct Task {
     /// Labels for the tree view's category filter. Category commands select processes only.
     #[serde(default)]
     pub categories: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaskParameter {
+    pub name: String,
+    /// May be omitted when a default is given.
+    pub spec: Option<ParameterSpec>,
+    /// Used when no value remains. Only optional parameters accept a default.
+    pub default: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ParameterSpec {
+    Required,
+    Optional,
+    Wildcard,
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) enum Parameter {
+    Required(String),
+    Defaulted(String, String),
+    Optional(String),
+    Wildcard(String),
+}
+
+pub(crate) fn validate_parameters(task: &Task) -> Result<Vec<Parameter>, ConfigError> {
+    let mut names = std::collections::HashSet::new();
+    let mut optional_seen = false;
+    let mut parameters = Vec::new();
+    for (index, param) in task.parameters.iter().enumerate() {
+        let name = &param.name;
+        let invalid = |reason| {
+            crate::error::config::TaskParameterSnafu {
+                task: task.name.clone(),
+                parameter: name.clone(),
+                reason,
+            }
+            .build()
+        };
+        if !names.insert(name) {
+            return Err(invalid("duplicate name"));
+        }
+        let parameter = match (param.spec, &param.default) {
+            (Some(ParameterSpec::Required | ParameterSpec::Wildcard), Some(_)) => {
+                return Err(invalid("only optional parameters accept a default"));
+            }
+            (None, None) => return Err(invalid("expected spec or default")),
+            (Some(ParameterSpec::Wildcard), None) => {
+                if index + 1 != task.parameters.len() {
+                    return Err(invalid("the wildcard must be last"));
+                }
+                Parameter::Wildcard(name.clone())
+            }
+            (Some(ParameterSpec::Optional), None) => {
+                optional_seen = true;
+                Parameter::Optional(name.clone())
+            }
+            _ if optional_seen => {
+                return Err(invalid(
+                    "required and defaulted parameters must precede plain optional parameters",
+                ));
+            }
+            (_, Some(value)) => Parameter::Defaulted(name.clone(), value.clone()),
+            (Some(ParameterSpec::Required), None) => Parameter::Required(name.clone()),
+        };
+        parameters.push(parameter);
+    }
+    Ok(parameters)
 }
 
 impl Task {

@@ -124,7 +124,11 @@ fn stdin_body() -> reqwest::Body {
     reqwest::Body::wrap_stream(tokio_stream::wrappers::ReceiverStream::new(rx))
 }
 
-pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error> {
+pub async fn exec(
+    name: String,
+    values: Vec<String>,
+    config: Option<&Path>,
+) -> Result<ExitCode, Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("exec {name}"));
     let name = encoded(&name);
@@ -147,7 +151,11 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
     })?;
     resize(&client, &grant).await?;
 
-    let route = format!("/tasks/{name}/exec?framed=true");
+    let mut route = format!("/tasks/{name}/exec?framed=true");
+    for value in values {
+        route.push_str("&arg=");
+        route.push_str(&encoded(&value));
+    }
     let mut reply = client.task_stream(&route).await.map_err(task_refusal)?;
     // A task whose last startup hook pipes its stdin takes nothing from
     // this terminal: no raw mode and no forwarded bytes — its Ctrl-C

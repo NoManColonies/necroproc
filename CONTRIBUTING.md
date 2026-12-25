@@ -194,7 +194,7 @@ plus the split key:
   pane or the core terminal it names, enabled or not, a door reports
   nothing.
 - `tasks` — short commands started by `necroproc exec NAME`. Each task
-  requires `name` and `cmd`. Optional fields: `args`, `cwd`, `env`,
+  requires `name` and `cmd`. Optional fields: `args`, `parameters`, `cwd`, `env`,
   `env_files` (`env_file`), `env_whitelist` (`env_filters`),
   `strip_env_prefixes`, `secrets`, `seals`, `categories`, `depends_on`, `before_init`
   and `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
@@ -206,6 +206,30 @@ plus the split key:
   afresh on each run; edits leave a running task alone.
   `exec` starts the task's PTY at the caller's terminal size, or at
   24 rows by 80 columns when no terminal is available.
+
+  `necroproc exec NAME [VALUE…]` appends positional values after `args`.
+  Declare `parameters` in this order:
+
+  ```yaml
+  parameters:
+    - {name: target, spec: required}
+    - {name: mode, default: "$MODE"}
+    - {name: filter, spec: optional}
+    - {name: flags, spec: wildcard}
+  ```
+
+  Names must be unique within a task. Required and defaulted entries can
+  mix in the first group. A `default` implies `spec: optional`. Each
+  entry takes the next value, even an empty string. When values run out,
+  defaults apply, plain optional entries disappear and missing required
+  entries fail. A single final wildcard takes all remaining values.
+  Without it, surplus values fail.
+
+  Put `--` before a dash-leading value, as in `necroproc exec test web
+  fast smoke -- --watch`. Each value stays one argument. Values and
+  defaults expand `$NAME` and `${NAME}` in the task environment at spawn;
+  `$$` gives a literal dollar. Single-quote references on the command line
+  to keep the caller's shell from expanding them first.
 
   `depends_on: [db, cache]` names processes visible from the task's file.
   Tasks cannot be dependency targets. `exec` starts missing dependencies
