@@ -105,6 +105,10 @@ fn the_wide_glass_lays_out_three_columns() {
     // THE SEAMS: the sidebar's retired (the cell air now), the
     // tree│table's `│` at 109, every row of the glass.
     let screen = screen_of(&backend);
+    assert!(screen[1].trim_end().ends_with("disk"));
+    let narrower = draw_at(&mut driver, 198, 20, 1);
+    assert_eq!(driver.table_area.width, 89);
+    assert!(screen_of(&narrower)[1].trim_end().ends_with("memory"));
     for (index, row) in screen.iter().enumerate() {
         assert_ne!(
             cells(row, 18, 19),

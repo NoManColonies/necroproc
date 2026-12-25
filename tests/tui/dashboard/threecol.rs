@@ -152,6 +152,11 @@ fn the_three_columns_route_the_pointer_column_by_column() {
         "the three panes never laid out side by side",
     );
     assert!(
+        table
+            .iter()
+            .any(|line| line.contains("memory") && line.trim_end().ends_with("disk"))
+    );
+    assert!(
         first_row(&tree).contains("p01"),
         "the tree opens on its first row: {tree:?}"
     );

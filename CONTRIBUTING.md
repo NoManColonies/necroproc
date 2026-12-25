@@ -1019,8 +1019,10 @@ name · preset (`—` unselected) · state · pid · uptime · runs (the first r
 plus every restart — the never-spawned Idle exempt, its bare restart
 count standing) · cpu · memory ·
 disk (the accumulated read/write pair, `5.3MiB/1.2GiB`) · hover-end —
-ratatui's own
-table widget, fixed budgets per fact, and the surplus spent by a
+ratatui's own table widget. Below 90 cells of table width, disk and
+its gap disappear first. The remaining columns keep one cell per gap
+down to 75 cells. Disk returns at 90, even with long names or presets.
+Each fact has a fixed budget, with the surplus spent by a
 ladder when the width holds more than the minimum: the name and the
 preset lift toward their widest catalog text first (content before
 air — a long name or a long preset finally shows whole when the
@@ -1290,7 +1292,7 @@ the chooser clicks, and the corner hints all ride.
 view alone on the same machinery: the header and the full catalog
 over the whole glass minus one row (the columns computed over the
 whole body's width by the dashboard's ONE `columns` law — the
-surplus ladder and the name-floor holding, both faces inheriting), its own footer
+same 90-cell disk threshold, surplus ladder and name floor), its own footer
 below it in the rules' own grammar — `─══ q quit · ↑/↓ select ·
 enter menu · p pin · r restart · L logs ════════─`, the legs GATED
 (the select leg over

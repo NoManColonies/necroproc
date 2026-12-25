@@ -251,8 +251,16 @@ pub(super) fn render(
         now,
     );
 
-    let header = table_header();
-    let rows = table_rows(&visible, stats, glyphs, driver.table_selected, driver.hover);
+    let disk = super::show_disk(table_rect.width);
+    let header = table_header(disk);
+    let rows = table_rows(
+        &visible,
+        stats,
+        glyphs,
+        driver.table_selected,
+        driver.hover,
+        disk,
+    );
     let facts = column_facts(summaries);
     render_table_half(
         buf,

@@ -70,7 +70,15 @@ fn assert_sorted(frame: &Value) {
 /// when the first ticks carry the honest 0.
 #[test]
 fn the_stats_stream_carries_the_live_children() {
-    let dir = temp_e2e_dir("necroproc-e2e-stats-");
+    // The Linux rig mounts /tmp as tmpfs. Even synced writes there
+    // leave /proc/<pid>/io's write_bytes at zero. Use the disk-backed
+    // filesystem for this fixture and keep the usual cleanup guard.
+    let created = std::process::Command::new("mktemp")
+        .args(["-d", "/var/tmp/necroproc-e2e-stats-XXXXXXXX"])
+        .output()
+        .expect("create disk-backed stats fixture");
+    assert!(created.status.success(), "{created:?}");
+    let dir = TempDir::forge(String::from_utf8(created.stdout).unwrap().trim().into());
     let socket = dir.join("daemon.sock");
     let (config, _spool) = write_stats_config(&dir, &socket);
 

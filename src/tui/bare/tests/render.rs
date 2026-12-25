@@ -115,7 +115,7 @@ fn the_tabular_body_renders_the_catalog_over_the_whole_rect() {
     // THE HEADER at the very top — the columns' own words, no rule
     // above it, no `═` chrome anywhere in the body.
     assert!(
-        row_text(0).contains("name") && row_text(0).contains("disk"),
+        row_text(0).contains("name") && row_text(0).trim_end().ends_with("memory"),
         "the header leads the body: {:?}",
         row_text(0)
     );
@@ -197,6 +197,7 @@ fn the_tabular_lifts_the_name_to_its_catalog() {
     // THE SHORT CATALOG: the facts sit within the floors — the old
     // shape (two air, name 17), the preset header at the decode's x.
     let short = draw(false);
+    assert!(short[0].trim_end().ends_with("disk"));
     let (air, widths) = crate::tui::dashboard::columns(110, 6, 1);
     let expected = 1
         + air

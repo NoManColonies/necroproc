@@ -21,7 +21,7 @@ use crate::tui::driver::settle_table_view;
 /// WHOLE body rect — no rules above or below (the footer lives
 /// outside), the columns computed over the body's own width (the
 /// surplus ladder and the name-floor law holding — the dashboard's
-/// ONE [`dashboard::columns`] fn, both faces inheriting;
+/// ONE [`dashboard::columns`] fn, hiding disk below 90 cells;
 /// below the name's floor the row overflows and the
 /// renderer clips — honest at any width). The cursor and the hover
 /// clamp against the fresh catalog at the render (the one site that
@@ -63,7 +63,8 @@ pub(super) fn bare_table_body(
     };
     let (widest_name, widest_preset) = dashboard::column_facts(&monitor.summaries);
     let (air, widths) = dashboard::columns(area.width, widest_name, widest_preset);
-    let header = dashboard::table_header();
+    let disk = dashboard::show_disk(area.width);
+    let header = dashboard::table_header(disk);
     let catalog: Vec<&ProcessSummary> = monitor.summaries.iter().collect();
     let rows = dashboard::table_rows(
         &catalog,
@@ -71,6 +72,7 @@ pub(super) fn bare_table_body(
         monitor.glyphs,
         dashboard.table_selected,
         dashboard.hover,
+        disk,
     );
     // THE RENDER CLAMPS ONLY; the DATA BUDGET feeds the keys' settle.
     settle_table_view(&mut dashboard.table_scroll, area.height, rows.len(), None);

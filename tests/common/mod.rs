@@ -217,9 +217,8 @@ impl Drop for Daemon {
 pub struct TempDir(std::path::PathBuf);
 
 impl TempDir {
-    /// Wrap an already-created dir — the guard's seat. Only the TUI
-    /// suite calls it (its `temp_dir` fixture wraps its own create);
-    /// the law is the suites' shared copy's, so the fn rides both.
+    /// Wrap a directory created by the TUI fixtures or the daemon's
+    /// disk-backed stats test.
     #[allow(dead_code)]
     pub fn forge(dir: std::path::PathBuf) -> TempDir {
         TempDir(dir)

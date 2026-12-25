@@ -217,6 +217,11 @@ fn the_no_flag_landing_is_the_dashboard() {
         std::thread::sleep(Duration::from_millis(20));
     };
 
+    assert!(
+        tall_screen(&captured)
+            .lines()
+            .any(|line| line.trim_end().ends_with("memory"))
+    );
     // THE TREE: the closure nests (postgres under api, the two-space
     // indent), the corpse shows (revivable — its deps are held), the
     // excluded NEVER do.
@@ -300,7 +305,7 @@ fn the_no_flag_landing_is_the_dashboard() {
                 "a joined row spends no absence cell: {row:?}"
             );
             assert!(
-                row.contains("*api"),
+                row.contains("* api"),
                 "the pin glyph rides beside the name past the gutter's \
                  air, the name bare behind it: {row:?}"
             );
@@ -406,6 +411,7 @@ fn the_short_window_lands_collapsed() {
             && lines[2].contains(" tree ")
             && lines[3].contains(" processes ")
             && lines[4].contains("name")
+            && lines[4].trim_end().ends_with("memory")
             && (5..22).any(|row| lines[row].contains("api"))
             && lines[22].contains("↑/↓ select");
         if raised {
@@ -934,7 +940,7 @@ fn the_cursor_parks_flush_on_the_bottom_rule() {
     let start = Instant::now();
     loop {
         let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
-        let lit = lines.len() == 42 && lines[23].starts_with(">*") && lines[23].contains("p01");
+        let lit = lines.len() == 42 && lines[23].starts_with("> * p01 ");
         if lit {
             break;
         }
@@ -959,11 +965,9 @@ fn the_cursor_parks_flush_on_the_bottom_rule() {
     loop {
         let lines: Vec<String> = tall_screen(&captured).lines().map(String::from).collect();
         let parked = lines.len() == 42
-            && lines[23].starts_with(" *")
-            && lines[23].contains("p14")
+            && lines[23].starts_with("  * p14 ")
             && lines[38].contains("p29")
-            && lines[39].starts_with(">*")
-            && lines[39].contains("p30")
+            && lines[39].starts_with("> * p30 ")
             && lines[40].contains("↑/↓ select");
         if parked {
             break;

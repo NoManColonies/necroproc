@@ -657,12 +657,12 @@ fn the_tree_centers_its_block_in_the_half() {
         "the widest row carries the same pad — one block, one left edge"
     );
     // And the table keeps its own left edge: its header (row 21,
-    // under its top rule at row 20) starts at column 0 — the two
-    // leading cells the headerless mark columns spend (gutter, pin).
+    // under its top rule at row 20) starts with the gutter and pin,
+    // each followed by one cell of space.
     assert_eq!(
         lead(&screen[21]),
-        2,
-        "the table is not centered — the lead is the blank mark cells alone"
+        4,
+        "the table starts with the two mark cells and their gaps"
     );
 }
 

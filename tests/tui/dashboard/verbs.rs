@@ -170,6 +170,11 @@ fn the_dashboard_fires_the_batch_holds_still_and_hints_the_selection() {
     std::thread::sleep(std::time::Duration::from_millis(400));
     let screen = screen_text_at(&captured, 42, 100);
     assert!(
+        screen
+            .lines()
+            .any(|line| line.contains("memory") && line.trim_end().ends_with("disk"))
+    );
+    assert!(
         screen.contains("q quit · tab procs") || screen.contains("q quit"),
         "z holds still on the dashboard — no freeze rose: {screen:?}"
     );
@@ -340,7 +345,7 @@ fn the_table_rows_quick_verbs_pin_and_restart_in_place() {
     loop {
         let pinned = tall_screen(&captured)
             .lines()
-            .any(|line| line.contains("idler") && line.trim_start().starts_with(">*"));
+            .any(|line| line.starts_with("> * idler "));
         if pinned {
             break;
         }

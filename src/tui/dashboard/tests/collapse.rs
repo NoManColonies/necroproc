@@ -115,6 +115,7 @@ fn the_collapsed_face_raises_the_focused_half_and_strips_the_other() {
     // THE BOOT'S FACE: table focused — the tree strip rides the top
     // row, the table half the rest, whole.
     let backend = draw_collapsed(&mut driver, 100, 19, &world);
+    assert!(screen_of(&backend)[2].trim_end().ends_with("disk"));
     assert_eq!(
         driver.tree_area,
         Rect::new(0, 0, 100, 1),

@@ -607,6 +607,7 @@ fn the_table_washes_the_seated_strip_whole() {
         &crate::cli::glyphs::Glyphs::ASCII,
         Some(0),
         Some(1),
+        true,
     );
     let mut hits = Vec::new();
     let mut sink = crate::tui::hint::HintSink::new(
@@ -621,7 +622,7 @@ fn the_table_washes_the_seated_strip_whole() {
         &mut buf,
         Rect::new(0, 0, 100, 5),
         ratatui::text::Line::from("processes"),
-        super::table_header(),
+        super::table_header(true),
         rows,
         &catalog,
         (10, 7),

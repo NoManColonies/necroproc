@@ -116,7 +116,8 @@ fn stats_row(name: &str, cpu: f32, memory: u64, read: u64, written: u64) -> Proc
 fn table_screen(summaries: &[ProcessSummary], stats: &StatsFrame, width: u16) -> Vec<String> {
     let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
     let catalog: Vec<&ProcessSummary> = summaries.iter().collect();
-    let rows = table_rows(&catalog, stats, glyphs, None, None);
+    let disk = super::show_disk(width);
+    let rows = table_rows(&catalog, stats, glyphs, None, None, disk);
     let backend = TestBackend::new(width, rows.len() as u16 + 1);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     terminal
@@ -124,7 +125,7 @@ fn table_screen(summaries: &[ProcessSummary], stats: &StatsFrame, width: u16) ->
             let (widest_name, widest_preset) = super::column_facts(summaries);
             let (air, widths) = super::columns(width, widest_name, widest_preset);
             let table = Table::new(rows, widths)
-                .header(table_header())
+                .header(table_header(disk))
                 .column_spacing(air);
             frame.render_stateful_widget(table, frame.area(), &mut TableState::new());
         })
@@ -146,9 +147,7 @@ fn screen(terminal: &Terminal<TestBackend>) -> Vec<String> {
 
 /// The table's row model: the columns over their budgets — the
 /// gutter first, the pin beside it, the name taking the ladder's
-/// tail (9 cells at the E2Es' 80-column window: the catalog's names
-/// sit within the floors, the surplus the remainder's alone; the
-/// fixed budgets sum to 71) — and
+/// tail (13 cells at 80 columns with disk hidden) — and
 /// `—` wherever the frame carries no row. The exact strings are the
 /// E2Es' needles' law.
 #[test]
@@ -169,12 +168,11 @@ fn the_table_row_joins_the_frame_by_name() {
     let screen = table_screen(&[api, idler, corpse], &stats, 80);
 
     // THE JOINED ROW: telemetry where the frame carries it — the
-    // disk cell the read/write pair, spaces dropped; the runs cell
+    // disk hidden at this width; the runs cell
     // the restarts plus the first run.
     assert_eq!(
         screen[1],
-        "  api      defaultalive          4211   5s    3   1.3%  5.3 MiB  293.0KiB/0B    ",
-        "gutter(1) pin(1) name(9) preset(7) state(15) pid(7) uptime(6) runs(4) cpu(6) memory(9) disk(14) end(1)"
+        "    api           default alive           4211    5s     3    1.3%   5.3 MiB    ",
     );
     // The idle process: `—` wherever nothing lives, `—` where the
     // frame carries no row — the pin cell blank, and the runs cell
@@ -182,13 +180,13 @@ fn the_table_row_joins_the_frame_by_name() {
     // bare 0.
     assert_eq!(
         screen[2],
-        "  idler    —      idle           —      —     0   —     —        —              ",
+        "    idler         —       idle            —       —      0    —      —          ",
     );
     // The corpse: no pid, no uptime, no telemetry — but its run
     // happened (it lived, then died): first run plus restarts.
     assert_eq!(
         screen[3],
-        "  corpse   —      crashed        —      —     1   —     —        —              ",
+        "    corpse        —       crashed         —       —      1    —      —          ",
     );
 }
 
@@ -201,7 +199,7 @@ fn the_table_header_pins_the_columns() {
     let screen = table_screen(&[], &StatsFrame::unsampled(), 80);
     assert_eq!(
         screen[0],
-        "  name     preset state          pid    uptimerunscpu   memory   disk           ",
+        "    name          preset  state           pid     uptime runs cpu    memory     ",
     );
 }
 
@@ -431,13 +429,13 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
     // suffix anywhere on the row.
     let screen = table_screen(&[pinned, unpinned], &StatsFrame::unsampled(), 80);
     assert!(
-        screen[1].starts_with(" *api"),
+        screen[1].starts_with("  * api"),
         "the blank gutter leads, the pin cell rides beside, the name \
          right behind it: {:?}",
         screen[1]
     );
     assert!(
-        !screen[1][2..].contains('*'),
+        !screen[1][3..].contains('*'),
         "the name carries no suffix — the column is the pin's whole story: {:?}",
         screen[1]
     );
@@ -450,8 +448,7 @@ fn the_pinned_wear_the_pin_suffix_on_both_halves() {
 
 /// THE COLUMNS BREATHE: beyond the fixed budgets and the floors,
 /// the eleven gaps widen — one cell, then two, never more — and the
-/// name spends the ladder's remainder. At the E2Es' 80 columns the
-/// budget cannot afford air (the pins above stay tight); at 100 the
+/// name spends the ladder's remainder. At 100 columns the
 /// gaps ride one cell and the name grows to 18 (the catalog's facts
 /// — a 3-cell name, a 7-cell preset — sit within the floors: the
 /// remainder's alone).

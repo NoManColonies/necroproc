@@ -223,7 +223,7 @@ fn the_motion_marks_its_row_at_both_ends_and_clears_off_the_rows() {
     // hover-end's `<`. Text-only proof (the colors live in the
     // buffer; the unit pins own them).
     move_at(&mut writer, 40, postgres_row);
-    wait_tall(&captured, &[">*postgres"]);
+    wait_tall(&captured, &["> * postgres"]);
     let screen = tall_screen(&captured);
     let lines: Vec<&str> = screen.lines().collect();
     let row = lines

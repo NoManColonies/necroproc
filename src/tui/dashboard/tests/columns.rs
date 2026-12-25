@@ -87,14 +87,55 @@ fn the_second_gap_cell_demotes_behind_the_contents() {
 fn the_narrow_band_clamps_and_the_first_cell_leads_the_lift() {
     // Below the floors' width: no air, the floors stand, the
     // renderer clips.
-    assert_eq!(ladder(70, 40, 40), (0, 8, 7), "the floors clamp");
+    assert_eq!(ladder(64, 40, 40), (0, 8, 7), "the floors clamp");
     // Exactly the floors: no air, no surplus.
-    assert_eq!(ladder(79, 40, 40), (0, 8, 7), "the base's floor");
+    assert_eq!(ladder(65, 40, 40), (0, 8, 7), "the base's floor");
+    assert_eq!(ladder(74, 40, 40), (0, 17, 7));
+    assert_eq!(ladder(75, 40, 40), (1, 8, 7));
+    assert_eq!(ladder(80, 40, 40), (1, 13, 7));
+    assert_eq!(ladder(80, 10, 12), (1, 10, 10));
+    assert_eq!(ladder(88, 10, 8), (2, 10, 8));
+    assert_eq!(ladder(89, 10, 8), (2, 11, 8));
     // The base + one air: the FIRST gap cell outranks the lift —
     // the minimum space is the base, the surplus starts above it.
     assert_eq!(ladder(90, 40, 40), (1, 8, 7), "the first cell at the base");
     // The next cell of surplus is the name's again.
     assert_eq!(ladder(91, 40, 40), (1, 9, 7), "the lift above the base");
+}
+
+#[test]
+fn disk_follows_table_width_and_the_hover_stays_last() {
+    let api = summary("api", State::Alive);
+    let stats = StatsFrame {
+        sampled_at_ms: 1,
+        processes: vec![stats_row("api", 1.3, 1024, 300_000, 0)],
+    };
+    for (width, disk) in [(89, false), (90, true)] {
+        for content in [1, 100] {
+            let (air, widths) = super::super::columns(width, content, content);
+            assert_eq!(widths.len(), if disk { 12 } else { 11 });
+            let visible = super::super::show_disk(width);
+            let rows = table_rows(
+                &[&api],
+                &stats,
+                &crate::cli::glyphs::Glyphs::ASCII,
+                None,
+                Some(0),
+                visible,
+            );
+            let table = Table::new(rows, widths)
+                .header(table_header(visible))
+                .column_spacing(air);
+            let mut terminal = Terminal::new(TestBackend::new(width, 2)).unwrap();
+            terminal
+                .draw(|frame| frame.render_widget(table, frame.area()))
+                .unwrap();
+            let lines = screen(&terminal);
+            assert_eq!(lines[0].contains("disk"), disk);
+            assert_eq!(lines[1].contains("293.0KiB/0B"), disk);
+            assert!(lines[1].ends_with('<'), "{lines:?}");
+        }
+    }
 }
 
 /// The dashboard drawn at the pin's window — the driver's table

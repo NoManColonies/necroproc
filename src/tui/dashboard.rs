@@ -55,16 +55,15 @@
 //! THE BOTTOM HALF is the flat table of ALL configured processes —
 //! including the `Banished` and `Idle` the tree leaves out — gutter ·
 //! pin · name · preset (`—` when unselected) · state · pid · uptime ·
-//! runs · cpu · memory · disk · hover-end (the accumulated read/write
-//! PAIR,
-//! slash-joined, spaces dropped), name-sorted, human units, `—`
+//! runs · cpu · memory · disk (accumulated read/write pair, visible
+//! from 90 table cells) · hover-end, name-sorted, human units, `—`
 //! wherever the stats frame carries no row (the same live gate as
 //! `pid`: absence IS the `None`). The frame is joined by NAME
 //! against the summaries — telemetry rides its own channel, the truth
 //! its own; the table is where the two meet. The face is ratatui's
 //! own [`Table`]: the header pinned to its row, the rows scrolling
 //! beneath, the columns laid by the computed budgets ([`columns`]) —
-//! the eleven gaps between them breathing one-to-two cells wide when
+//! the gaps between them breathing one-to-two cells wide when
 //! the window can afford it, the name spending the rest. THE STRIPES:
 //! the rows alternate the two shades — even rows 236, odd the base
 //! 234 — and the widget paints a row's strip WHOLE (the gaps
@@ -221,10 +220,16 @@ const COLUMN_GAPS: u16 = 11;
 /// renderer clips — honest at any width).
 const NAME_FLOOR: u16 = 8;
 
+/// Keep disk only when every column and one cell per gap fit.
+pub(super) fn show_disk(table_width: u16) -> bool {
+    table_width >= FIXED_CELLS + NAME_FLOOR + COLUMN_GAPS
+}
+
 /// The columns' layout for one render, with the air between them —
 /// THE SURPLUS LADDER, content before air. THE BASE first: the
 /// fixed facts at their `Length` budgets, the floors (the name's 8,
-/// the preset's 7), and the eleven gaps' FIRST cell — the minimum
+/// the preset's 7), and each gap's FIRST cell. Below 90 cells disk
+/// and its gap drop out, bringing the base to 75 cells — the minimum
 /// space (below it the floors clamp and the renderer clips, honest
 /// at any width; the gap's first cell rides only where the width
 /// permits). Then the surplus, in order: the NAME lifts toward
@@ -247,12 +252,18 @@ pub(super) fn columns(
     table_width: u16,
     widest_name: u16,
     widest_preset: u16,
-) -> (u16, [Constraint; 12]) {
+) -> (u16, Vec<Constraint>) {
     // THE BASE: the floors and the gaps' first cell, where the
     // width permits it — the surplus starts above that.
-    let spare = table_width.saturating_sub(FIXED_CELLS + NAME_FLOOR);
-    let mut air = u16::from(spare >= COLUMN_GAPS);
-    let mut surplus = spare.saturating_sub(air * COLUMN_GAPS);
+    let disk = show_disk(table_width);
+    let (fixed, gaps) = if disk {
+        (FIXED_CELLS, COLUMN_GAPS)
+    } else {
+        (FIXED_CELLS - DISK_CELLS, COLUMN_GAPS - 1)
+    };
+    let spare = table_width.saturating_sub(fixed + NAME_FLOOR);
+    let mut air = u16::from(spare >= gaps);
+    let mut surplus = spare.saturating_sub(air * gaps);
     let mut name = NAME_FLOOR;
     let mut preset = PRESET_CELLS;
 
@@ -270,32 +281,33 @@ pub(super) fn columns(
     surplus -= preset_lift;
 
     // (c) THE GAPS' SECOND CELL — one more per gap, never a third.
-    if surplus >= COLUMN_GAPS {
+    if surplus >= gaps {
         air = 2;
-        surplus -= COLUMN_GAPS;
+        surplus -= gaps;
     }
 
     // (d) THE REMAINDER TO THE NAME — the absorber's role survives
     // as the ladder's tail.
     name += surplus;
 
-    (
-        air,
-        [
-            Constraint::Length(GUTTER_CELLS),
-            Constraint::Length(PIN_CELLS),
-            Constraint::Length(name),
-            Constraint::Length(preset),
-            Constraint::Length(STATE_CELLS),
-            Constraint::Length(PID_CELLS),
-            Constraint::Length(UPTIME_CELLS),
-            Constraint::Length(RUNS_CELLS),
-            Constraint::Length(CPU_CELLS),
-            Constraint::Length(MEMORY_CELLS),
-            Constraint::Length(DISK_CELLS),
-            Constraint::Length(END_CELLS),
-        ],
-    )
+    let mut widths = vec![
+        Constraint::Length(GUTTER_CELLS),
+        Constraint::Length(PIN_CELLS),
+        Constraint::Length(name),
+        Constraint::Length(preset),
+        Constraint::Length(STATE_CELLS),
+        Constraint::Length(PID_CELLS),
+        Constraint::Length(UPTIME_CELLS),
+        Constraint::Length(RUNS_CELLS),
+        Constraint::Length(CPU_CELLS),
+        Constraint::Length(MEMORY_CELLS),
+        Constraint::Length(DISK_CELLS),
+        Constraint::Length(END_CELLS),
+    ];
+    if !disk {
+        widths.remove(widths.len() - 2);
+    }
+    (air, widths)
 }
 
 /// The catalog's two column facts — the widest name and the widest
@@ -747,8 +759,16 @@ pub(super) fn render(
         _ => None,
     };
 
-    let header = table_header();
-    let rows = table_rows(&visible, stats, glyphs, driver.table_selected, driver.hover);
+    let disk = show_disk(table_area.width);
+    let header = table_header(disk);
+    let rows = table_rows(
+        &visible,
+        stats,
+        glyphs,
+        driver.table_selected,
+        driver.hover,
+        disk,
+    );
     // The half's own hint legs read the SEATED ROW — the summary
     // the cursor names, the pin bit and the restart gate the row
     // verbs' legs speak (the clamp already ran at the render).

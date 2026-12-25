@@ -42,8 +42,8 @@ pub(super) fn state_cell(state: &State) -> String {
 
 /// The header row: the columns' names in their budgets' order, dim —
 /// the gutter and the pin columns headerless.
-pub(in crate::tui) fn table_header() -> Row<'static> {
-    Row::new([
+pub(in crate::tui) fn table_header(disk: bool) -> Row<'static> {
+    let cells = [
         dim_cell(""),
         dim_cell(""),
         dim_cell("name"),
@@ -54,9 +54,13 @@ pub(in crate::tui) fn table_header() -> Row<'static> {
         dim_cell("runs"),
         dim_cell("cpu"),
         dim_cell("memory"),
-        dim_cell("disk"),
-        dim_cell(""),
-    ])
+    ];
+    Row::new(
+        cells
+            .into_iter()
+            .chain(disk.then(|| dim_cell("disk")))
+            .chain([dim_cell("")]),
+    )
 }
 
 /// One table row: the summary's truth and the frame's telemetry,
@@ -81,6 +85,7 @@ pub(super) fn table_row(
     glyphs: &Glyphs,
     mark: Option<ratatui::style::Color>,
     tail: Option<ratatui::style::Color>,
+    disk: bool,
 ) -> Row<'static> {
     let dash = || String::from("—");
     // THE RUNS CELL: the first run plus every restart — but the
@@ -106,7 +111,7 @@ pub(super) fn table_row(
         Some(color) => Cell::from(Span::styled("<", Style::new().fg(color))),
         None => Cell::from(""),
     };
-    Row::new([
+    let cells = [
         mark_cell,
         pin_cell,
         Cell::from(Span::raw(summary.name.to_string())),
@@ -139,13 +144,15 @@ pub(super) fn table_row(
                 .map(|row| status::humanize_bytes(row.memory_bytes))
                 .unwrap_or_else(dash),
         ),
+    ];
+    let pair = disk.then(|| {
         dim_cell(
             stats
                 .map(|row| status::humanize_pair(row.disk_read_bytes, row.disk_written_bytes))
                 .unwrap_or_else(dash),
-        ),
-        tail_cell,
-    ])
+        )
+    });
+    Row::new(cells.into_iter().chain(pair).chain([tail_cell]))
 }
 
 /// The whole table: one row per VISIBLE process — the seated
@@ -169,6 +176,7 @@ pub(in crate::tui) fn table_rows(
     glyphs: &Glyphs,
     selected: Option<usize>,
     hover: Option<usize>,
+    disk: bool,
 ) -> Vec<Row<'static>> {
     summaries
         .iter()
@@ -194,7 +202,7 @@ pub(in crate::tui) fn table_rows(
             } else {
                 theme::panel()
             };
-            table_row(summary, row, glyphs, mark, tail).style(Style::new().bg(shade))
+            table_row(summary, row, glyphs, mark, tail, disk).style(Style::new().bg(shade))
         })
         .collect()
 }

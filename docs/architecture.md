@@ -539,7 +539,7 @@ util · entity → error → config + schema + wire → supervisor → server �
   tabular` — the dashboard's halves alone: no strip, no horde line,
   no rules, the body-only render over the whole glass minus one
   footer row (the tabular's columns through the dashboard's ONE
-  `columns` law — the ladder both faces inherit), in the rules' own grammar (`─══ q quit · ↑/↓ scroll ·
+  `columns` law, including the 90-cell disk threshold), in the rules' own grammar (`─══ q quit · ↑/↓ scroll ·
   L logs ════════─` in the tree, `R revive` joining over corpses;
   the tabular's legs GATED — the select leg
   over a catalog, the menu leg over a cursor, the row verbs behind
@@ -636,8 +636,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   `dashboard.rs` the landing screen's
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
-  columns' surplus ladder: the fixed budgets and the floors the
-  base, the surplus spent name-to-content, preset-to-content, the
+  table's own width determines disk visibility on every render.
+  Below 90 cells the header and rows omit disk, reducing the base
+  with one cell per gap to 75. Sampling and stats frames retain both
+  counters. The surplus goes to name content, preset content, the
   gaps' second cell, the remainder to the name — content before
   air, the facts measured over the whole catalog so a scroll never
   reflows the header, `rows.rs` the table's pure row builders (the

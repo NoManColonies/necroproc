@@ -137,6 +137,14 @@ fn the_tabular_opens_bare_and_the_walk_opens_the_menu() {
     wait_until(&captured, &["t01", "preset", "─══ q quit · ↑/↓ select ══"]);
     let screen = screen_text(&captured);
     assert!(
+        screen
+            .lines()
+            .next()
+            .unwrap()
+            .trim_end()
+            .ends_with("memory")
+    );
+    assert!(
         !screen.contains("[1] dashboard") && !screen.contains("[2] monitor"),
         "no strip on the bare glass: {screen:?}"
     );
@@ -519,7 +527,7 @@ fn the_tabular_row_verbs_pin_and_revive_in_place() {
     loop {
         let pinned = screen_text(&captured)
             .lines()
-            .any(|line| line.contains("api") && line.trim_start().starts_with(">*"));
+            .any(|line| line.starts_with("> * api "));
         if pinned {
             break;
         }
