@@ -1,11 +1,9 @@
 //! Raw `necroproc.yaml` DTOs — serde + schemars derives. The doc
 //! comments on the DTOs become schema descriptions in the emitted JSON
 //! Schema, so they are written for config authors, not for this codebase.
-//! Submodules: `env` (process env resolution — the layers, the
-//! `env_whitelist` gate, the `strip_env_prefixes` cut), `expand` (the
-//! inline `$VAR` resolver), `normalize` (validation + mapping →
-//! `entity::ProcessInstruction`), and `schema` (the emitted JSON
-//! Schema).
+//! `env` resolves process environment layers and filters, `expand` resolves
+//! inline `$VAR`s, `normalize` validates and builds process instructions,
+//! and `schema` emits JSON Schema.
 
 mod compose;
 mod deprecate;
@@ -44,6 +42,8 @@ pub use normalize::normalize;
 pub(crate) use normalize::resolve_path as anchor_path;
 pub use schema::schema_json;
 pub use schema::write_schema;
+pub(crate) use server_env::DEFAULT_COLS;
+pub(crate) use server_env::DEFAULT_ROWS;
 pub use server_env::DEFAULT_SCROLLBACK_CAPACITY;
 pub use server_env::EffectiveServer;
 pub use server_env::ServerLayer;

@@ -204,6 +204,8 @@ plus the split key:
   commands select processes only. Paths and
   environment expansion follow process shorthand. Env files are read
   afresh on each run; edits leave a running task alone.
+  `exec` starts the task's PTY at the caller's terminal size, or at
+  24 rows by 80 columns when no terminal is available.
 
   `depends_on: [db, cache]` names processes visible from the task's file.
   Tasks cannot be dependency targets. `exec` starts missing dependencies

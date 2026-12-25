@@ -115,7 +115,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 | `GET /secrets/{name}/references` | — | `SecretReferencesResponse` — the rotated secret's readers: one flat row per (process, preset) whose instruction's top-level `secrets` list declares the requested namespace and name, each row `{ process, preset, state }` carrying the process's CURRENT state, read at query time (a multi-preset process yields one row per referencing preset), the rows sorted preset-major, name-sorted within. The hooks never answer — they live outside the forest, their secrets read at their own run; a name nobody declares is an empty list, never a refusal (the keychain's truth is not the daemon's to check) |
 | `POST /pin` | `PinRequest { names, preset?, categories? }` — names and categories are exclusive (both non-empty refuses); `categories` names entries of the respected config's registry, each resolving to its member processes in the catalog's name order, an unknown category AND a declared-but-unmembered one refusing the verb with the category named. The explicit `preset` seats ONLY on the single-name aim — a multi-name or category pin drops it (no single preset can be known to fit every process), and the arming sweep resolves every targeted name its own preset instead: a pinned name keeps its armed preset (a bare re-pin never re-configures it — the explicit single-name `--preset` is the only preset-change gesture), an unpinned name arms its `default_pin_preset`, duplicates dedupe; an unknown preset on the aimed name refuses whole before anything arms | `PinResponse` — per-name outcomes (the RESOLVED set); the armed walks run CONCURRENTLY and RIDE TO END: a walk's refusal never stops its peers, the landed staying pinned (the pin declaration's own law), and the verb fails only when something refused — the aggregate naming every refused root with its verdict. Pins the dependency closure, each node gated on its own direct deps. The pin is DECLARED on entry: the registry record and its `pinned` event speak at the walk's population stroke — the glyph flips while the closure still raises — and the record is not a transaction: a failed walk's declaration stands (the user unpins explicitly). A mid-walk kill landing `banished` — an unpin racing the pin — concludes the walk cleanly, the resolved preset still the reply |
 | `POST /unpin` | `UnpinRequest { names, categories? }` — the same exclusive aim, the same resolution, the same named refusals; every aimed name must exist — a stranger refuses the whole request (the frozen 404) before any pin moves | `UnpinResponse` — the released names; the batch walk is TOLERANT: a not-pinned target skips (never in the reply), the request succeeds when at least one target released, and only a batch that released nothing fails — the aggregate naming every held target with its verdict, in the request's order. Each release lands at rest (the kill ladder walked, the child reaped); death only when nothing else holds the process |
-| `POST /resize` | `ResizeRequest { rows, cols, token }` | `ResizeResponse` — the seat holder speaks the world's new geometry |
+| `POST /resize` | `ResizeRequest { process, rows, cols, token }` | `ResizeResponse` — the seat holder sets the named process or task's geometry |
 | `GET /config/pending` | — | `PendingConfigResponse` — the pending state: `none`, `pending {digest}`, or `error {message}` (the loader's verdict verbatim) |
 | `POST /config/apply` | — | `ApplyConfigResponse { digest, diff }` — the acknowledge: the pending swaps into CURRENT and the DIFF is classified — removals released, additions installed, the kept walks KICKED DETACHED (the reply does NOT wait a walk's gates and ladders; the walks answer with their own banners and lifecycle events); the applied composition's files become the watcher's watch set; 409 with nothing appliable pending |
 | `POST /config/discard` | — | `DiscardConfigResponse` — the pending is thrown away, the files on disk untouched; 409 with nothing pending |
@@ -152,8 +152,11 @@ gate ends the stream with `deps-failed` and exit code 1 before task
 initialization. Every run releases its dependencies before sending the
 exit frame. Shared and pinned processes stay up.
 
-An interactive executor claims `/sse/resize-seat` and posts `/resize`
-before starting. The executor forwards raw input, including Ctrl-C.
+`necroproc exec` claims `/sse/resize-seat?process={name}&task=true`
+and posts `/resize` before starting the task. It holds the stream for
+the run and repeats the size probe on SIGWINCH. A direct task execution
+request without a resize seat uses the daemon's boot geometry.
+An interactive executor forwards raw input, including Ctrl-C.
 For a pipe, EOF sends the terminal's canonical end-of-file control bytes.
 The grant is single-use and expires with the run. Dropping the execution
 body stops the child. The read-only trail takes no seat and dropping it
@@ -462,10 +465,12 @@ anywhere on the wire. Held, the claim refuses (409): one holder at a time.
 The holder's window posts `POST /resize`; `rows`/`cols` are **child-sized**
 (the window minus the client's own chrome — the TUI subtracts its four
 chrome rows, a raw `tail` subtracts nothing), and `token` must echo the
-grant: the wrong or missing token refuses (409). On success every screen
-and every live PTY takes the new geometry and a `Resized` lifecycle event
-broadcasts it; when the holder's stream drops, `ResizeSeatFreed` broadcasts
-and the next claimant picks the seat up.
+grant: the wrong or missing token refuses (409). For a process, the
+daemon updates its screen and live PTY and broadcasts `Resized`.
+For a task, `exec` sends the terminal size or 24×80 if no terminal
+answers. The daemon stores the size for PTY creation or resizes the
+running task. Dropping the stream releases the seat. Only a process
+seat broadcasts `ResizeSeatFreed`.
 
 ## The output tape
 

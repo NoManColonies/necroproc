@@ -79,19 +79,28 @@ impl Drop for Raw {
     }
 }
 
+fn task_size(terminal: Option<(u16, u16)>) -> (u16, u16) {
+    terminal.unwrap_or((crate::config::DEFAULT_ROWS, crate::config::DEFAULT_COLS))
+}
+
+#[test]
+fn task_size_uses_the_terminal_or_the_fixed_defaults() {
+    assert_eq!(task_size(None), (24, 80));
+    assert_eq!(task_size(Some((33, 111))), (33, 111));
+}
+
 async fn resize(client: &Client, grant: &ResizeSeatGrant) -> Result<(), Error> {
-    if let Some((rows, cols)) = crate::util::term::terminal_size() {
-        let request = ResizeRequest {
-            process: grant.process.clone(),
-            token: grant.token.clone(),
-            rows: rows.max(1),
-            cols: cols.max(1),
-        };
-        client
-            .post_json::<_, ResizeResponse>("/resize", &request)
-            .await
-            .map_err(refusal)?;
-    }
+    let (rows, cols) = task_size(crate::util::term::terminal_size());
+    let request = ResizeRequest {
+        process: grant.process.clone(),
+        token: grant.token.clone(),
+        rows,
+        cols,
+    };
+    client
+        .post_json::<_, ResizeResponse>("/resize", &request)
+        .await
+        .map_err(refusal)?;
     Ok(())
 }
 
@@ -122,24 +131,21 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
     let mut winch = signal(SignalKind::window_change()).context(IoSnafu)?;
     let mut terminate = signal(SignalKind::terminate()).context(IoSnafu)?;
     let mut hangup = signal(SignalKind::hangup()).context(IoSnafu)?;
-    let seat = if crate::util::term::terminal_size().is_some() {
-        let route = format!("/sse/resize-seat?process={name}&task=true");
-        let mut lease = client.sse(&route).await.map_err(task_refusal)?;
-        let event = lease
-            .next()
-            .await
-            .ok_or_else(|| StreamEndedSnafu { route }.build())??;
-        let grant: ResizeSeatGrant = serde_json::from_str(&event.data).map_err(|_| {
-            VerdictSnafu {
-                message: "invalid resize grant",
-            }
-            .build()
-        })?;
-        resize(&client, &grant).await?;
-        Some((lease, grant))
-    } else {
-        None
-    };
+    // Set the initial size before the daemon opens the PTY. Keep the
+    // lease stream in scope for the entire run, even without a terminal.
+    let route = format!("/sse/resize-seat?process={name}&task=true");
+    let mut lease = client.sse(&route).await.map_err(task_refusal)?;
+    let event = lease
+        .next()
+        .await
+        .ok_or_else(|| StreamEndedSnafu { route }.build())??;
+    let grant: ResizeSeatGrant = serde_json::from_str(&event.data).map_err(|_| {
+        VerdictSnafu {
+            message: "invalid resize grant",
+        }
+        .build()
+    })?;
+    resize(&client, &grant).await?;
 
     let route = format!("/tasks/{name}/exec?framed=true");
     let mut reply = client.task_stream(&route).await.map_err(task_refusal)?;
@@ -185,7 +191,7 @@ pub async fn exec(name: String, config: Option<&Path>) -> Result<ExitCode, Error
         tokio::select! {
             _ = terminate.recv() => return Ok(ExitCode::FAILURE),
             _ = hangup.recv() => return Ok(ExitCode::FAILURE),
-            _ = winch.recv() => if let Some((_, grant)) = &seat { resize(&client, grant).await?; },
+            _ = winch.recv() => resize(&client, &grant).await?,
             _ = &mut input, if sending => sending = false,
             data = reply.chunk() => {
                 let bytes = data.context(RequestSnafu { route: route.clone() })?

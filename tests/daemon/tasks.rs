@@ -207,6 +207,71 @@ tasks:
     let _ = daemon.exited();
 }
 
+#[allow(unsafe_code)]
+fn detached_exec(home: &std::path::Path, name: &str) -> std::process::Child {
+    use std::os::unix::process::CommandExt;
+
+    // spawn_cli makes the child a process group leader, which prevents
+    // setsid from detaching it from the test runner's controlling terminal.
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"));
+    cmd.args(["exec", name, "--config"])
+        .arg(home.join("config.yaml"))
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", "/usr/bin:/bin")
+        .env("TMPDIR", home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // SAFETY: setsid is async-signal-safe and takes no arguments.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    cmd.spawn().unwrap()
+}
+
+#[test]
+fn tasks_start_at_24x80_without_a_terminal_and_release_the_seat() {
+    let dir = temp_e2e_dir("tasks-detached-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("config.yaml");
+    let tool = env!("CARGO_BIN_EXE_poltergeist");
+    std::fs::write(
+        &config,
+        format!(
+            "server: {{socket: {}, rows: 30, cols: 100}}\n\
+             tasks: [{{name: term, cmd: {tool}, args: [--winsize-at-boot, --exit-after, '1']}}]\n",
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+
+    let mut child = detached_exec(&dir, "term");
+    wait_exit(&mut child, 8);
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8_lossy(&output.stdout);
+    assert!(text.contains("winsize 24x80"), "{text}");
+
+    // Without an executor's resize, the same task starts at boot geometry.
+    let (head, body) = get(&socket, "/tasks/term/exec");
+    assert!(
+        head.contains("200") && body.contains("winsize 30x100"),
+        "{head} {body}"
+    );
+    let (_seat, head) = open_sse(&socket, "/sse/resize-seat?process=term&task=true");
+    assert!(head.contains("200"), "{head}");
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+}
+
 #[test]
 fn tasks_take_terminal_geometry_and_receive_ctrl_c() {
     let dir = temp_e2e_dir("tasks-tty-");

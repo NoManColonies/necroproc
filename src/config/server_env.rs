@@ -62,8 +62,8 @@ use super::normalize::resolve_path;
 /// The hard floor of the geometry ladder: when no layer — env, YAML, nor
 /// the launcher's parser-default flags — offers a size, the classic
 /// 24×80 stands.
-const DEFAULT_ROWS: u16 = 24;
-const DEFAULT_COLS: u16 = 80;
+pub(crate) const DEFAULT_ROWS: u16 = 24;
+pub(crate) const DEFAULT_COLS: u16 = 80;
 
 /// The scrollback budget when no layer names one: 2 MiB a screen —
 /// about five of the engine's pages, a few thousand lines on an

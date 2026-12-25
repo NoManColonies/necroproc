@@ -1550,17 +1550,20 @@ the per-process output as raw octet bytes, one quiet-window lag law
 over both output faces. The full surface — endpoints, events, payloads,
 the separator grammar, geometry rules — is [`protocol.md`](protocol.md).
 
-The **resize seat** is how the world gets its geometry. The daemon is the
+Each process or task has its own **resize seat**. The daemon is the
 lock: a claim is a held SSE stream (granted → the token arrives as the first
 event; held → the claim refuses). The holder's window — minus the client's
 own chrome — is posted to `/resize` with the token echoing back; the daemon
-resizes every screen and every live PTY (TIOCSWINSZ + SIGWINCH to the
+resizes the named process's screen and live PTY (TIOCSWINSZ + SIGWINCH to the
 child's process group) and broadcasts `Resized`, which every window mirrors
-into its own panes. The holder's stream dropping frees the seat and
+into its own panes. Dropping a process holder's stream frees the seat and
 broadcasts `ResizeSeatFreed`; the next claimant picks it up. Geometry is
 child-sized: the TUI subtracts its chrome rows, a raw `tail` subtracts
-nothing. The CLI never claims a seat it cannot hold (no terminal → no
-claim).
+nothing. Without a terminal, `tail` and the TUI skip the process resize
+seat. `exec` always claims the task's own seat before starting the run.
+It sends the caller's terminal size or, if unavailable, 24 rows by 80
+columns. This sets the task's initial PTY size independently of the
+daemon's boot geometry and leaves dependency processes unchanged.
 
 ## The clients
 
