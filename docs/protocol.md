@@ -173,7 +173,10 @@ Execution streams raw octets by default. The CLI requests `framed=true`
 to distinguish an exit status from arbitrary PTY bytes. Each data frame
 starts with a four-byte big-endian length. Zero length introduces a
 single exit-code byte. The CLI writes only data to stdout and fails if
-the stream ends before the exit frame.
+the stream ends before the exit frame. Each daemon banner occupies a
+complete data frame. When stdout is redirected, `exec` strips terminal
+codes from frames matching the stamped task banner format. The wire
+and stored trail retain the original styling.
 
 ### Start conflicts
 

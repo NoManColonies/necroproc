@@ -259,9 +259,18 @@ fn tasks_start_at_24x80_without_a_terminal_and_release_the_seat() {
     assert!(output.status.success(), "{output:?}");
     let text = String::from_utf8_lossy(&output.stdout);
     assert!(text.contains("winsize 24x80"), "{text}");
+    assert!(
+        text.contains("spawn #1") && text.contains("done #1"),
+        "{text:?}"
+    );
+    assert!(!text.contains('\x1b'), "{text:?}");
 
     // Without an executor's resize, the same task starts at boot geometry.
     let (head, body) = get(&socket, "/tasks/term/exec");
+    assert!(
+        body.contains("\x1b[2m─── ") && body.contains(" ───\x1b[0m\r\n"),
+        "{body:?}"
+    );
     assert!(
         head.contains("200") && body.contains("winsize 30x100"),
         "{head} {body}"
@@ -288,7 +297,10 @@ fn tasks_take_terminal_geometry_and_receive_ctrl_c() {
         111,
     );
     let mut writer = run.master.take_writer().unwrap();
-    wait_pty_raw(&run.captured, &["winsize 33x111"]);
+    wait_pty_raw(
+        &run.captured,
+        &["winsize 33x111", "\x1b[2m─── ", " ───\x1b[0m"],
+    );
     run.master
         .resize(portable_pty::PtySize {
             rows: 39,
@@ -450,6 +462,41 @@ tasks:
         );
         assert_eq!(cli(&["inspect", "exact"]).stdout, trail);
     }
+    post_json(&socket, "/shutdown", "");
+    let _ = daemon.exited();
+}
+
+#[test]
+fn piped_exec_keeps_child_and_hook_colors_between_plain_banners() {
+    let dir = temp_e2e_dir("tasks-colors-");
+    let socket = dir.join("daemon.sock");
+    let config = dir.join("config.yaml");
+    std::fs::write(
+        &config,
+        format!(
+            r#"
+server: {{socket: {}}}
+tasks:
+  - name: colors
+    cmd: /usr/bin/printf
+    args: ['\033[31mchild\033[0m\n']
+    before_init: [{{cmd: /usr/bin/printf, args: ['\033[32mhook\033[0m\n']}}]
+"#,
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let out = run_cli(
+        &dir,
+        &["exec", "colors", "--config", config.to_str().unwrap()],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("\x1b[31mchild\x1b[0m"), "{text:?}");
+    assert!(text.contains("\x1b[32mhook\x1b[0m"), "{text:?}");
+    assert_eq!(text.matches('\x1b').count(), 4, "{text:?}");
     post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
 }

@@ -206,6 +206,9 @@ plus the split key:
   afresh on each run; edits leave a running task alone.
   `exec` starts the task's PTY at the caller's terminal size, or at
   24 rows by 80 columns when no terminal is available.
+  When stdout goes to a pipe or file, `exec` prints plain daemon banners
+  and preserves the task's and hooks' own terminal codes. The daemon
+  keeps the styled banners for `inspect`.
 
   `necroproc exec NAME [VALUE…]` appends positional values after `args`.
   Declare `parameters` in this order:

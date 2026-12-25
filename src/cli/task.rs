@@ -124,6 +124,41 @@ fn stdin_body() -> reqwest::Body {
     reqwest::Body::wrap_stream(tokio_stream::wrappers::ReceiverStream::new(rx))
 }
 
+// Each framed payload is one daemon output chunk, even when the HTTP
+// transport splits it. Only a whole stamped banner gets plain rendering.
+fn plain_banner(frame: &[u8]) -> Option<String> {
+    if !frame.starts_with(b"\x1b[") || !frame.ends_with(" ───\x1b[0m\r\n".as_bytes()) {
+        return None;
+    }
+    let text = std::str::from_utf8(frame).ok()?;
+    let (prefix, line) = text.split_once("\x1b[2m─── ")?;
+    // A spawn can clear the screen; a resize can overwrite its predecessor.
+    if !matches!(prefix, "" | "\x1b[22J\x1b[H") {
+        let row = prefix.strip_prefix("\x1b[")?.strip_suffix(";1H\x1b[2K")?;
+        row.parse::<u16>().ok()?;
+    }
+    let (stamp, _) = line.split_once(" · [default] · ")?;
+    crate::screen::tail::is_banner_stamp(stamp)
+        .then(|| anstream::adapter::strip_str(text).collect())
+}
+
+#[test]
+fn only_complete_stamped_task_banners_lose_terminal_controls() {
+    let line = "─── 2026-12-25T08:12:00+07:00 · [default] · resized to 24×80 ───";
+    for prefix in ["", "\x1b[22J\x1b[H", "\x1b[4;1H\x1b[2K"] {
+        let frame = format!("{prefix}\x1b[2m{line}\x1b[0m\r\n");
+        assert_eq!(
+            plain_banner(frame.as_bytes()).unwrap(),
+            format!("{line}\r\n")
+        );
+    }
+    assert!(plain_banner(b"\x1b[2mchild\x1b[0m\r\n").is_none());
+    assert!(plain_banner(b"\xff\x1b[31m").is_none());
+    assert!(
+        plain_banner("\x1b[2m─── child · [default] · done ───\x1b[0m\r\n".as_bytes()).is_none()
+    );
+}
+
 pub async fn exec(
     name: String,
     values: Vec<String>,
@@ -194,6 +229,7 @@ pub async fn exec(
     });
     let mut sending = true;
     let mut out = stdout();
+    let terminal = out.is_terminal();
     let mut buffer = BytesMut::new();
     loop {
         tokio::select! {
@@ -210,7 +246,10 @@ pub async fn exec(
                     if buffer.len() < 4 + len.max(1) { break; }
                     if len == 0 { return Ok(ExitCode::from(buffer[4])); }
                     buffer.advance(4);
-                    out.write_all(&buffer.split_to(len)).and_then(|()| out.flush()).context(IoSnafu)?;
+                    let frame = buffer.split_to(len);
+                    let plain = if terminal { None } else { plain_banner(&frame) };
+                    let bytes = plain.as_ref().map_or(&frame[..], |line| line.as_bytes());
+                    out.write_all(bytes).and_then(|()| out.flush()).context(IoSnafu)?;
                 }
             }
         }
