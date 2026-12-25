@@ -761,6 +761,25 @@ pub(crate) fn version_block() -> ratatui::text::Span<'static> {
     brand_block(concat!("v", env!("CARGO_PKG_VERSION")))
 }
 
+pub(crate) const SEAL_WIDTH: u16 = 17;
+
+pub(crate) fn seal_block(
+    sealed: bool,
+    glyphs: &crate::cli::glyphs::Glyphs,
+) -> ratatui::text::Line<'static> {
+    let (icon, label) = if sealed {
+        (glyphs.lock, " Config sealed ")
+    } else {
+        (glyphs.unlock, " Config open   ")
+    };
+    let cyan = Style::new().fg(working());
+    ratatui::text::Line::from(vec![
+        Span::raw(" "),
+        Span::styled(icon, cyan.add_modifier(ratatui::style::Modifier::BOLD)),
+        Span::styled(label, cyan),
+    ])
+}
+
 /// The strip's mode icon — the corner affordance: the CURRENT
 /// mode's glyph (the sun while light, the moon while dark), the
 /// pair per the glyph theme's own chain (the text glyphs the

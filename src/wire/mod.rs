@@ -40,6 +40,9 @@ pub struct AbortTaskResponse {
 /// per-attempt verdict is [`crate::entity::Health`].
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct HealthFrame {
+    /// An intact seal covers the applied configuration.
+    #[serde(default)]
+    pub sealed: bool,
     /// The daemon's `CARGO_PKG_VERSION` at boot; `None` when the
     /// answer carries no version (the pre-check wire).
     #[serde(default)]
@@ -750,6 +753,8 @@ pub enum LifecycleEvent {
     /// summaries; a CLI `tail` on a released name meets its stream's
     /// end.
     ConfigApplied { diff: ConfigDiff },
+    /// The seal was set, removed, reapplied or broken.
+    ConfigSealChanged { sealed: bool },
     /// A pending change was THROWN AWAY (the `d` key,
     /// `POST /config/discard` — ours or a rival's): the daemon keeps
     /// respecting the old config; the file on disk is untouched.

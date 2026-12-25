@@ -37,6 +37,7 @@ mod picker;
 mod probe_bytes;
 mod ritual;
 mod screen;
+mod seal;
 mod search;
 mod seats;
 mod settings;

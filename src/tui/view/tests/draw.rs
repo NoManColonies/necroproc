@@ -21,6 +21,42 @@ use crate::entity::ProcessName;
 use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 
+#[test]
+fn seal_has_a_fixed_target_and_cyan_faces_on_every_page() {
+    use ratatui::style::Modifier;
+    let mut monitor = Monitor::fixture(vec![], None);
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
+    let mut session = Session::new(Default::default(), Tab::Dashboard);
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).unwrap();
+    let x = 100 - theme::version_block().width() as u16 - 17;
+    for (glyphs, open, lock) in [
+        (&Glyphs::ASCII, "\u{25cb}", "\u{2298}"),
+        (&Glyphs::NERD, "\u{f2fc}", "\u{f023}"),
+    ] {
+        monitor.glyphs = glyphs;
+        for page in [Tab::Dashboard, Tab::Monitor, Tab::Logs, Tab::Setting] {
+            session.active = page;
+            for (sealed, icon, label) in
+                [(true, lock, "Config sealed"), (false, open, "Config open")]
+            {
+                session.sealed = sealed;
+                draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).unwrap();
+                let rect = session.seal_hit.unwrap();
+                assert_eq!(rect, ratatui::layout::Rect::new(x, 23, 17, 1));
+                let buf = terminal.backend().buffer();
+                let text: String = (x..rect.right()).map(|i| buf[(i, 23)].symbol()).collect();
+                assert_eq!(text.trim(), format!("{icon} {label}"));
+                assert_eq!(icon.width(), 1);
+                for i in x + 1..x + 3 + label.len() as u16 {
+                    let cell = &buf[(i, 23)];
+                    assert_eq!(cell.fg, theme::working());
+                    assert_eq!(cell.modifier.contains(Modifier::BOLD), i == x + 1);
+                }
+            }
+        }
+    }
+}
+
 /// THE WASH, pinned at the cells: drawn through the real `draw`
 /// (a TestBackend, no daemon), the chrome — strip, horde, both
 /// rules, footer — rides the splash's backdrop while the
@@ -126,10 +162,7 @@ fn a_pane_bigger_than_the_childs_grid_keeps_its_floor() {
 /// THE VERSION CORNER'S BUDGET, through the real `draw`: the block
 /// trails the footer row and NEVER yields — a leg that only fit by
 /// borrowing the corner's cells drops first (`c rescan` at 80
-/// columns — the hint leg claims before it now, pushing the third
-/// claim out of the printable row), and joins the moment the row
-/// honestly holds it beside the block (88; the category dialog's
-/// own join at 95). The strip's logo leads the same law: the tabs'
+/// columns), and rejoins on wider rows. The strip's logo leads the same law: the tabs'
 /// click rects shift past its cells, the block itself targetless —
 /// no strip hit, no footer target touching the corner.
 #[test]
@@ -143,10 +176,7 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
 
     let corner = theme::version_block().width() as u16;
 
-    // 80 COLUMNS: the theme dialog's claim only fit by
-    // borrowing the corner's cells — it drops; the claims before it
-    // hold (the hint leg among them — its claim runs first), and
-    // the block sits at the row's tail.
+    // At 80 columns the seal displaces rescan.
     let backend = TestBackend::new(80, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
@@ -155,11 +185,11 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        !row.contains("t theme"),
+        !row.contains("c rescan"),
         "the borrowed-cells leg dropped: {row:?}"
     );
     assert!(
-        row.contains("? hint") && row.contains("s shutdown") && row.contains("c rescan"),
+        row.contains("? hint") && row.contains("s shutdown") && row.contains("Config open"),
         "the claims before it hold: {row:?}"
     );
     let tail: String = (80 - corner..80)
@@ -189,26 +219,23 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         session
             .hint_hits
             .iter()
-            .all(|(rect, _)| rect.x + rect.width <= 80 - corner),
+            .all(|(rect, _)| rect.x + rect.width <= 80 - corner - 17),
         "no footer target borrows the corner's cells"
     );
 
-    // 88 COLUMNS: the row honestly holds every claim beside the
-    // block (the theme leg retired, its cells freed — the dialog's
-    // claim rides from 77 printable cells on), the corner still
-    // trailing.
-    let backend = TestBackend::new(88, 12);
+    // At 95 columns rescan returns before category.
+    let backend = TestBackend::new(95, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
     let buffer = terminal.backend().buffer();
-    let row: String = (0..88)
+    let row: String = (0..95)
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
-        row.contains("g category") && !row.contains("t theme"),
-        "the dialog rides where the row holds it honestly, the theme gone: {row:?}"
+        row.contains("c rescan") && !row.contains("g category"),
+        "the rescan leg returns: {row:?}"
     );
-    let tail: String = (88 - corner..88)
+    let tail: String = (95 - corner..95)
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert_eq!(
@@ -217,13 +244,12 @@ fn the_version_corner_reserves_its_cells_and_the_logo_leads_targetless() {
         "the corner never moves off the right edge"
     );
 
-    // 95 COLUMNS: the printable row holds every claim — the dialog
-    // joins beside the block.
-    let backend = TestBackend::new(95, 12);
+    // At 105 columns every claim fits.
+    let backend = TestBackend::new(105, 12);
     let mut terminal = Terminal::new(backend).expect("the test terminal");
     draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).expect("the draw");
     let buffer = terminal.backend().buffer();
-    let row: String = (0..95)
+    let row: String = (0..105)
         .map(|x| buffer[(x, 11)].symbol().to_string())
         .collect();
     assert!(
@@ -664,7 +690,7 @@ fn the_footer_tells_the_truth_under_a_modal() {
         dashboard: &mut DashboardDriver,
         session: &mut Session,
     ) -> String {
-        let edge = 40 - theme::version_block().width() as u16;
+        let edge = crate::tui::view::footer_printable(40);
         session.modal = Some(kind);
         draw(terminal, monitor, dashboard, session).expect("the draw");
         let buffer = terminal.backend().buffer();
@@ -791,8 +817,8 @@ fn the_footer_tells_the_truth_under_a_modal() {
             &mut dashboard,
             &mut session
         ),
-        "the walk refused",
-        "the note wins under a modal too"
+        "the walk refu",
+        "the note wins and walks the 13 remaining cells under a modal"
     );
 }
 
@@ -864,7 +890,7 @@ fn the_pane_rules_hints_hide_under_a_modal() {
         dashboard: &mut DashboardDriver,
         session: &mut Session,
     ) -> (String, String) {
-        let edge = 40 - theme::version_block().width() as u16;
+        let edge = crate::tui::view::footer_printable(40);
         draw(terminal, monitor, dashboard, session).expect("the draw");
         let buffer = terminal.backend().buffer();
         let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();

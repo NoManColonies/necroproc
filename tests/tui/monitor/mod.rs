@@ -126,7 +126,7 @@ fn the_space_key_toggles_the_preset_picker_and_p_waits_behind_it() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown",
         "the idle footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -246,7 +246,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     std::thread::sleep(Duration::from_millis(500));
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown",
         "the retired `u` never refused nor unpinned — controls standing: {footer:?}"
     );
 
@@ -278,7 +278,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     let screen = screen_text(&captured);
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown",
         "the footer speaks the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();
@@ -334,7 +334,7 @@ fn the_p_key_toggles_the_pin_state_adaptively_and_the_retired_keys_stay_dead() {
     // footer unchanged in its global chrome.
     let footer = footer_text(&captured);
     assert_eq!(
-        footer, "q quit · tab procs · z freeze · ? hint · s shutdown · c rescan",
+        footer, "q quit · tab procs · z freeze · ? hint · s shutdown",
         "the stopped footer keeps the global chrome: {footer:?}"
     );
     let rule = screen.lines().nth_back(1).unwrap_or_default();

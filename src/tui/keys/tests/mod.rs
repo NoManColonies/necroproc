@@ -888,6 +888,7 @@ mod hover;
 mod menu;
 mod operations;
 mod pane;
+mod seal;
 mod search;
 mod search_dropdown;
 mod setting;

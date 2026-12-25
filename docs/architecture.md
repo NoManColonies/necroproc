@@ -787,7 +787,8 @@ util · entity → error → config + schema + wire → supervisor → server �
   branch — the settled glass rendering the active page whole, the
   flight composing both at the camera's offsets, the hints answering
   nothing mid-flight —, footers — the
-  page-aware compositions of the hint template, the version block
+  page-aware compositions of the hint template, a fixed 17-cell cyan
+  seal indicator on all four pages, and the version block
   trailing the row's right edge on a reservation no leg borrows (a
   leg that only fit by the corner's cells drops first, the loop's
   carousel clock walking the same window); under a modal the
@@ -1207,6 +1208,13 @@ An apply preserves retained baselines and records newly declared paths.
 Pending edits and discards
 leave the seal alone. An approved apply updates the seal together with
 the running config. Every daemon starts unsealed.
+
+The ledger publishes `config_seal_changed` under its lock, in mutation
+order. A watcher retarget alone emits nothing. On macOS, the full TUI
+subscribes before reading `sealed` from `/health`, then follows events
+from all clients. The footer sends the same two POSTs as the CLI. A late
+receipt cannot override a newer event. Other platforms show an inert
+`Config open` indicator.
 
 The daemon holds CURRENT + PENDING under one lock
 (`config/reload.rs`); a file event lands the pending (last one wins,

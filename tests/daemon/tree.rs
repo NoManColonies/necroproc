@@ -148,6 +148,10 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
 
     let status = child.wait().expect("the verb exits");
     assert_eq!(status.exit_code(), 0, "the restart succeeds");
+    // The child can exit before the PTY reader captures its final receipt.
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     // The receipt landed BENEATH the stilled bars — the bar speaks
     // the verb's bare words under the green terminal, the receipt the
     // verb's own verdict.
@@ -177,10 +181,6 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
         assert!(!raw.contains(face), "the default stays plain: {face:?}");
     }
 
-    let _ = child.kill();
-    reader_thread
-        .join()
-        .expect("the reader thread survives the run");
     drop(master);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

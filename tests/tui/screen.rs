@@ -251,16 +251,7 @@ pub(crate) fn wait_until_gone(captured: &Arc<Mutex<Vec<u8>>>, needle: &str) {
 /// chrome; the row's truth is its legs. The corner's text rides the
 /// build's own version, read here so a bump never rots a pin.
 pub(crate) fn footer_text(captured: &Arc<Mutex<Vec<u8>>>) -> String {
-    let row = screen_text(captured)
-        .lines()
-        .last()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
-        .unwrap_or(&row)
-        .trim()
-        .to_owned()
+    footer_text_at(captured, 24, 80)
 }
 
 /// The geometry-aware footer row: [`footer_text`] at an explicit
@@ -272,10 +263,21 @@ pub(crate) fn footer_text_at(captured: &Arc<Mutex<Vec<u8>>>, rows: u16, cols: u1
         .unwrap_or_default()
         .trim()
         .to_owned();
-    row.strip_suffix(&format!("v{}", env!("CARGO_PKG_VERSION")))
-        .unwrap_or(&row)
-        .trim()
-        .to_owned()
+    let Some(body) = row.strip_suffix(concat!("v", env!("CARGO_PKG_VERSION"))) else {
+        return row;
+    };
+    let body = body.trim_end();
+    for suffix in [
+        "○ Config open",
+        "\u{f2fc} Config open",
+        "⊘ Config sealed",
+        "\u{f023} Config sealed",
+    ] {
+        if let Some(text) = body.strip_suffix(suffix) {
+            return text.trim_end().to_owned();
+        }
+    }
+    body.to_owned()
 }
 
 /// The footer-row poll: the carousel walks a WIDE note, so a

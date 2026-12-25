@@ -657,6 +657,8 @@ preset swaps, restarts and revives. Apply or discard pending edits
 before sealing. While sealed, every apply asks for owner approval and
 seals the applied composition on success. `config unseal` and daemon
 exit clear the seal. Secret export and overwrite still ask.
+On macOS, clicking the footer's `Config open` or `Config sealed` label
+uses the same commands. Only sealing asks for owner authentication.
 In the TUI the pending note OWNS THE KEYBOARD: while
 it is up, `a` and `d` are the only keys that answer — every other
 keybind is swallowed and the note cannot be dismissed any other way
@@ -1121,6 +1123,11 @@ and everything dimmed answers the click that closes. The glass's own
 speech keeps its faces, and the world underneath keeps beating — a
 menu up over an in-flight tree still throbs, dimmed.
 
+The full TUI reserves 17 cells immediately left of the version for a
+cyan icon and label. A broken seal reads `Config open`. The indicator
+stays visible under dialogs. Outside macOS it always reads `Config open`
+and ignores clicks. Bare windows omit it.
+
 **The hints answer the mouse too**: every keybind hint is a click
 target and a hover surface — the footers, the table rule's
 `↑/↓ select · enter menu`, the pane rule's verbs, the sidebar's
@@ -1294,6 +1301,7 @@ else is swallowed.
 | `space` | preset picker modal (toggles; monitor, on the chosen pane — the centered chooser; also the dashboard's table half and the bare tabular, on the SEATED row — the same chooser bound to the row's name, its glass SEATED on the row's own screen line, and the swap walking quietly where the table is the progress view; the verb menu's `presets` row re-raises it over the same row) — over a catalog of TWO OR MORE presets only: a chooser of one has nothing to choose, the key inerts wherever the seated catalog holds less |
 | `p` | pin / unpin — names the toggle's current action, and its confirm glass asks after the process (`pin "name"?` / `unpin "name"?`) before the wire (monitor, on the chosen pane, hinted at the output panel's bottom-left slot; also the dashboard's table half and the bare tabular, on the SEATED row — the same confirms, the walk quiet where the table is the progress view) |
 | `r` | Focused dashboard tree or bare tree: refresh finished tasks across all windows. Monitor, focused dashboard table or bare tabular: confirm an in-place restart on the chosen process. Restart bounces a live or degraded process, revives a crashed process, or retries failed dependencies. Idle and banished rows hide the restart hint. |
+| Click the config icon or label | Toggle the seal on macOS. A dialog, pending config decision or shutdown blocks the toggle. |
 | `g` | category dialog — the monitor's category selector (monitor-scoped: the dashboard's category face is the tree-side filter, the bare windows unmapped). The glass fetches `GET /categories` fresh at every open — rows `name · N`, the corner `p pin · P unpin · esc close` (arrows wrap, a click seats, Enter inert); `p` closes the glass and pins the seated category, the loud walk naming the RESOLVED member set; `P` releases it settle-whole — no dialog, the ring lines speaking. An empty registry speaks the footer note instead of a dead glass |
 | `R` | batch rite — the revive: kick every crashed corpse and deps-failed hold — its confirm glass asks (`revive every crashed process?`) before the wire (global; only advertised when failed processes exist — the walk is quiet on the dashboard, its tree the progress view; the monitor rises the dialog) |
 | `a` | config apply — accept the pending config change (global; dispatches on the keypress; macOS asks for owner approval on every sealed apply; the DIFF runs: removals released, additions installed, execution changes restarted in-place, continuous watches turned). While the pending note is up it owns the keyboard: `a`/`d` are the only keys that answer, each dispatching on its own press |

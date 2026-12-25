@@ -89,6 +89,15 @@ impl Seal {
 }
 
 impl ConfigLedger {
+    // Publish under the ledger lock. Watcher notifications can coalesce,
+    // and retargeting alone must never announce a seal change.
+    pub(super) fn publish_seal(&self, sealed: bool) {
+        if let Some(events) = self.seal_events.get() {
+            let _ = events.send(crate::wire::LifecycleEvent::ConfigSealChanged { sealed });
+        }
+        self.seal_changed.notify_one();
+    }
+
     pub(crate) fn seal_state(&self) -> (u64, bool) {
         let inner = self.inner.lock();
         (
@@ -175,7 +184,7 @@ impl ConfigLedger {
                 && !seal.broken
             {
                 seal.broken = true;
-                self.seal_changed.notify_one();
+                self.publish_seal(false);
                 tracing::warn!(path = %path.display(), "configuration seal broken; run `config seal` to restore approval");
             }
         } else if retarget {
@@ -195,7 +204,7 @@ impl ConfigLedger {
             entries,
         ));
         inner.seal_revision += 1;
-        self.seal_changed.notify_one();
+        self.publish_seal(true);
         Some(inner.current_digest.clone())
     }
 
@@ -203,7 +212,7 @@ impl ConfigLedger {
         let mut inner = self.inner.lock();
         inner.seal = None;
         inner.seal_revision += 1;
-        self.seal_changed.notify_one();
+        self.publish_seal(false);
     }
 }
 

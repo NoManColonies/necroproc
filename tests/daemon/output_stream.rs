@@ -501,6 +501,7 @@ fn a_client_meeting_a_daemon_without_the_stream_route_falls_back() {
                     "/health",
                     axum::routing::get(|| async {
                         axum::Json(necroproc::wire::HealthFrame {
+                            sealed: false,
                             version: Some("0.0.1".to_owned()),
                         })
                     }),

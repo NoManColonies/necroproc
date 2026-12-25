@@ -136,6 +136,19 @@ impl Client {
         Ok(())
     }
 
+    /// A successful seal returns the applied digest; unseal returns no digest.
+    pub(crate) async fn set_seal(&self, seal: bool) -> Result<Option<String>, ClientError> {
+        if seal {
+            let reply: crate::wire::SealConfigResponse =
+                self.post_json("/config/seal", &()).await?;
+            Ok(Some(reply.digest))
+        } else {
+            self.post_json::<_, crate::wire::UnsealConfigResponse>("/config/unseal", &())
+                .await?;
+            Ok(None)
+        }
+    }
+
     pub(crate) async fn task_input(
         &self,
         route: &str,

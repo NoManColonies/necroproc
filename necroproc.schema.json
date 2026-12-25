@@ -714,6 +714,11 @@
       "description": "`GET /health` — the liveness route's frame: the daemon's self-named\nversion riding the probe's answer, so a client can tell WHICH\ndaemon it is speaking to (the version mismatch checker's wire).\n`version` defaults on deserialize by design: an OLD daemon answering\nthe pre-version body (or any body that never parses) reads as\n[`None`] — UNKNOWN — and unknown IS divergence, so the check\ncatches the pre-upgrade daemon in both directions. The unrelated\nper-attempt verdict is [`crate::entity::Health`].",
       "type": "object",
       "properties": {
+        "sealed": {
+          "description": "An intact seal covers the applied configuration.",
+          "type": "boolean",
+          "default": false
+        },
         "version": {
           "description": "The daemon's `CARGO_PKG_VERSION` at boot; `None` when the\nanswer carries no version (the pre-check wire).",
           "type": [

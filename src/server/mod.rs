@@ -140,6 +140,7 @@ impl ApiState {
         going_down: GoingDown,
         repose: Repose,
     ) -> Self {
+        config.seal_events.get_or_init(|| grimoire.events.clone());
         Self {
             approval: Arc::default(),
             grimoire,
@@ -247,8 +248,9 @@ pub fn router(state: ApiState) -> Router {
 /// frame carries the daemon's self-named version — the client's
 /// mismatch checker reads it from the SAME answer (the probe's body,
 /// previously discarded).
-async fn health() -> Json<HealthFrame> {
+async fn health(State(config): State<ConfigShared>) -> Json<HealthFrame> {
     Json(HealthFrame {
+        sealed: config.seal_state().1,
         version: Some(env!("CARGO_PKG_VERSION").to_owned()),
     })
 }

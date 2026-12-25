@@ -34,11 +34,11 @@ use super::term::PaneScreen;
 use super::theme;
 
 /// The footer row's printable width: the row's own cells minus the
-/// version corner's reservation — the corner never yields, so every
+/// seal and version reservation — the corner never yields, so every
 /// text path on the row budgets against it, the loop's carousel
 /// clock included (the walk's window IS this width minus the inset).
 pub(crate) fn footer_printable(cols: u16) -> u16 {
-    cols.saturating_sub(theme::version_block().width() as u16)
+    cols.saturating_sub(theme::version_block().width() as u16 + theme::SEAL_WIDTH)
 }
 
 /// The applied receipt's prose — ONE text for both acknowledgment
@@ -530,24 +530,8 @@ pub(super) fn draw<B: Backend>(
             ),
         }
 
-        // The footer: the window's mapped controls, one row — or
-        // the last refusal's line, red (a 409's prose has no
-        // manners). The note is a carousel: a WIDE
-        // prose walks its printable window (the loop advances it
-        // on the stored deadline; this render only reads the
-        // current seat), a short one sits static. Controls return
-        // on the next keypress. Each page's own set rides under
-        // the note: the monitor's global chrome, or the
-        // dashboard's navigation set — both in the hint
-        // template's spans. And UNDER A MODAL the footer tells
-        // the truth: a modal owns the keyboard, so the row
-        // advertises only what still answers — a toggleable modal
-        // keeps its own closing key's leg ([`modal::Kind::
-        // toggle_leg`]), a non-toggleable one (the verb menu, the
-        // progress dialog, the confirm glass) blanks the row
-        // whole; the note, when one stands, still wins.
-        // Reserve the version corner on every path. The progress
-        // dialog and the quiet dashboard both show the closure wait.
+        // Notes take priority over the page hints. A modal keeps only
+        // its closing hint. Both paths reserve the seal and version.
         let corner = theme::version_block();
         let corner_cells = corner.width() as u16;
         let footer_width = footer_printable(footer_area.width);
@@ -643,7 +627,27 @@ pub(super) fn draw<B: Backend>(
                 }
             }
         };
-        frame.render_widget(Paragraph::new(footer), footer_area);
+        frame.render_widget(
+            Paragraph::new(footer),
+            Rect {
+                width: footer_width,
+                ..footer_area
+            },
+        );
+
+        let seal_area = Rect {
+            x: footer_area.x + footer_width,
+            width: footer_area
+                .width
+                .saturating_sub(corner_cells)
+                .min(theme::SEAL_WIDTH),
+            ..footer_area
+        };
+        state.seal_hit = (seal_area.width > 1).then_some(seal_area);
+        frame.render_widget(
+            Paragraph::new(theme::seal_block(state.sealed, monitor.glyphs)),
+            seal_area,
+        );
 
         // THE CORNER PAINTS LAST: the block at the row's right edge,
         // over the page's wash — a leg's tail never borrows its
@@ -651,7 +655,7 @@ pub(super) fn draw<B: Backend>(
         frame.render_widget(
             Paragraph::new(Line::from(vec![corner])),
             Rect {
-                x: footer_area.x + footer_width,
+                x: seal_area.right(),
                 y: footer_area.y,
                 width: corner_cells,
                 height: 1,

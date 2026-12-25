@@ -416,6 +416,16 @@ pub(super) fn handle_mouse(
     if let MouseEventKind::Down(crossterm::event::MouseButton::Left) = mouse.kind
         && state.modal.is_none()
     {
+        if state
+            .seal_hit
+            .is_some_and(|rect| rect_covers(&rect, mouse.column, mouse.row))
+        {
+            if cfg!(target_os = "macos") && !state.config_gate {
+                state.seal_pending = true;
+                return Flow::Control(monitor.set_seal(!state.sealed));
+            }
+            return Flow::Continue;
+        }
         for (rect, tab) in &state.strip_hits {
             if rect_covers(rect, mouse.column, mouse.row) {
                 keys::switch_tab(state, monitor, *tab);

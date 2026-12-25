@@ -1,6 +1,4 @@
 use super::*;
-use crate::wire::SealConfigResponse;
-use crate::wire::UnsealConfigResponse;
 
 pub async fn run(config: Option<&Path>, seal: bool) -> Result<(), Error> {
     let verb = if seal { "config seal" } else { "config unseal" };
@@ -27,23 +25,11 @@ async fn send(
         });
     };
     warn_version_mismatch(&client, config, verb);
-    let digest = if seal {
-        let reply: SealConfigResponse = client
-            .post_json("/config/seal", &())
-            .await
-            .map_err(refusal)?;
-        Some(reply.digest)
-    } else {
-        client
-            .post_json::<_, UnsealConfigResponse>("/config/unseal", &())
-            .await
-            .map_err(refusal)?;
-        None
-    };
+    let digest = client.set_seal(seal).await.map_err(refusal)?;
     emit(&mut stdout(), receipt(digest).as_bytes())
 }
 
-fn receipt(digest: Option<String>) -> String {
+pub(crate) fn receipt(digest: Option<String>) -> String {
     match digest {
         Some(digest) => format!("config sealed (digest {digest})\n"),
         None => "config unsealed\n".into(),

@@ -220,6 +220,8 @@ pub fn error_glyph() -> &'static str {
 /// static set ([`state_glyph`]) whatever this column says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
+    pub lock: &'static str,
+    pub unlock: &'static str,
     /// The pin marker — the status tree's pinned roots and the per-name
     /// prefix of `pin`/`unpin` (the word carries the direction).
     pub pin: &'static str,
@@ -249,6 +251,8 @@ impl Glyphs {
     /// renders wide on a real Nerd Font, the first absorbing the cell
     /// overflow, the second the breathing room.
     pub const NERD: Glyphs = Glyphs {
+        lock: "\u{f023}",
+        unlock: "\u{f2fc}",
         pin: "\u{f08d} ",    // fa-thumbtack
         sun: "\u{f204}",     // the sun, the light mode's face
         moon: "\u{f205}",    // the moon, the dark mode's face
@@ -259,6 +263,8 @@ impl Glyphs {
     /// ASCII glyphs — the default: stable width in any terminal. One
     /// trailing blank, the icon separator.
     pub const ASCII: Glyphs = Glyphs {
+        lock: "\u{2298}",
+        unlock: "\u{25cb}",
         pin: "* ",
         sun: "\u{2600}",     // ☀ — the sun, the light mode's face
         moon: "\u{263E}",    // ☾ — the moon, the dark mode's face

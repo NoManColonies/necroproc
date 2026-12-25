@@ -1,6 +1,47 @@
 use super::*;
 
 #[tokio::test]
+async fn seal_health_and_events_follow_the_applied_record() {
+    let yaml = CONFIG.replace("  - name: idle", "  - name: idle\n    seals: [script]");
+    let f = Fixture::configured(&yaml, |_, _| true).await;
+    let client = crate::rpc::Client::bind(&f.socket).unwrap();
+    let health = || async {
+        let body = get(&f.socket, "/health").await.1;
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["sealed"]
+            .as_bool()
+            .unwrap()
+    };
+    let mut events = f.api.grimoire.events.subscribe();
+    assert!(!health().await);
+    assert!(client.set_seal(true).await.unwrap().is_some());
+    assert!(health().await);
+    let config = &f.api.config;
+    std::fs::write(config.path(), format!("{yaml}\n# edited")).unwrap();
+    config.observe();
+    f.request("/config/apply", "", "200").await;
+    assert!(health().await);
+    std::fs::write(f.socket.parent().unwrap().join("script"), "changed").unwrap();
+    config.verify_seal(None).await.unwrap();
+    config.verify_seal(None).await.unwrap();
+    assert!(!health().await);
+    f.request("/config/seal", "", "200").await;
+    assert_eq!(client.set_seal(false).await.unwrap(), None);
+    assert!(!health().await);
+    let mut states = vec![];
+    while let Ok(event) = events.try_recv() {
+        if let crate::wire::LifecycleEvent::ConfigSealChanged { sealed } = event {
+            assert!(
+                serde_json::to_string(&event)
+                    .unwrap()
+                    .contains("config_seal_changed")
+            );
+            states.push(sealed);
+        }
+    }
+    assert_eq!(states, [true, true, false, true, false]);
+}
+
+#[tokio::test]
 async fn unguarded_router_has_no_seal_routes() {
     let socket = spawn_server(shared().0).await;
     for path in ["/config/seal", "/config/unseal"] {

@@ -198,6 +198,11 @@ impl Monitor {
         })
     }
 
+    pub fn set_seal(&self, seal: bool) -> StreamCall {
+        let client = self.client.clone();
+        Box::pin(async move { client.set_seal(seal).await.map(Settled::SealChanged) })
+    }
+
     /// Raise the monitor: learn the geometry, learn the catalog, choose
     /// the observed process, open a subscription per process, open the
     /// lifecycle stream. Part of the window's ritual — it runs BEFORE

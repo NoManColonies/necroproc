@@ -321,6 +321,7 @@ fn version_fixture_router() -> axum::Router {
             "/health",
             get(|| async {
                 Json(necroproc::wire::HealthFrame {
+                    sealed: false,
                     version: Some("0.0.1".to_owned()),
                 })
             }),

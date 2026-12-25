@@ -378,6 +378,7 @@ pub(super) async fn bare_window(
                     Ok(Settled::StreamFailed(reason)) => {
                         tracing::warn!(target: LOG_TARGET, "{reason}");
                     }
+                    Ok(Settled::SealChanged(_)) => {}
                     Ok(Settled::ConfigApplied(reply)) => {
                         tracing::info!(
                             target: LOG_TARGET,

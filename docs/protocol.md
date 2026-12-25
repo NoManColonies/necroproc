@@ -35,6 +35,8 @@ claim an internal origin. A watched configuration edit follows the
 same apply rule. Silent plans are revalidated too.
 
 `config seal` asks the owner to approve the running configuration.
+The macOS TUI uses the same seal and unseal routes when the operator
+clicks the footer indicator. A broken seal reads `Config open`.
 A pending change or error returns 409 before authentication. Until
 `config unseal`, a broken seal or daemon exit, pins, preset swaps, manual restarts and
 revives, plus task execution, skip the owner dialog. Pending edits and discards leave the
@@ -96,7 +98,7 @@ Errors are non-2xx statuses with an `ApiError` body:
 
 | Verb & path | Body | Reply |
 |---|---|---|
-| `GET /health` | — | `HealthFrame` — liveness plus the daemon's self-named version; `version` defaults on the client side, so an answer without one reads as UNKNOWN (and unknown is divergence — the mismatch checker catches the pre-upgrade daemon in both directions) |
+| `GET /health` | — | `HealthFrame { version, sealed }` — liveness, daemon version and whether an intact seal covers the applied config. Missing `sealed` defaults to false. A missing version reads as UNKNOWN and triggers the mismatch check. |
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /tasks` | — | `TasksSnapshot { tasks }` — name-sorted `TaskSummary { name, state, pid, categories, depends_on }` rows. `depends_on` lists the run's direct process dependencies until release, then `[]`. Never-run tasks are `idle`; dismissed outcomes are omitted. |
 | `POST /tasks/refresh` | — | 204 after dismissing all finished successes and failures, including `deps-failed`. Returns 409 if none remain. |
@@ -544,6 +546,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its panes |
 | `resize_seat_freed` | — | the holder went away; the seat is claimable |
 | `config_changed` | `digest`, `kind` (`pending`/`error`), `message`? | the config file changed under the daemon — a new PENDING change exists (last one wins). Nothing runs on this event: the acknowledge is a deliberate apply (`a` in the TUI, `POST /config/apply`) or a discard (`d`, `POST /config/discard`). An `error` kind carries the loader's verdict verbatim — the daemon is unaffected |
+| `config_seal_changed` | `sealed` boolean | Emitted on seal, unseal, apply with a seal record, and break. A broken record stays false across applies until explicit sealing. |
 | `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added panes, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
 

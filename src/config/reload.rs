@@ -157,6 +157,8 @@ pub struct ConfigLedger {
     parser_defaults: (Option<u16>, Option<u16>),
     inner: Mutex<LedgerInner>,
     pub(crate) seal_changed: tokio::sync::Notify,
+    pub(crate) seal_events:
+        std::sync::OnceLock<tokio::sync::broadcast::Sender<crate::wire::LifecycleEvent>>,
 }
 
 struct LedgerInner {
@@ -219,6 +221,7 @@ impl ConfigLedger {
             home,
             parser_defaults,
             seal_changed: tokio::sync::Notify::new(),
+            seal_events: Default::default(),
             inner: Mutex::new(LedgerInner {
                 seal: None,
                 seal_revision: 0,
@@ -454,7 +457,7 @@ impl ConfigLedger {
         inner.server = server;
         if let Some(seal) = &mut inner.seal {
             seal.apply(&digest, &files, entries);
-            self.seal_changed.notify_one();
+            self.publish_seal(seal.covers(&digest, &files));
         }
         inner.seal_revision += 1;
         inner.current = current.clone();

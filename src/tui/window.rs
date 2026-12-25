@@ -112,13 +112,15 @@ pub(super) async fn window(
     // dead window.
     let (stats, mut operations, categories) = boot_arms(&client).await;
 
-    // THE LANDING: the dashboard unless `--process` aimed one (the
-    // aimed landing keeps today's screen; its unknown-name refusal
-    // already failed the raise). The drivers construct with their
-    // beats derived from the boot summaries — the activation rule's
-    // same arithmetic at first light.
     let landing = if aimed { Tab::Monitor } else { Tab::Dashboard };
     let mut state = Session::new(seat_token, landing);
+    // Subscribe before reading the seal so a flip during startup cannot be lost.
+    if cfg!(target_os = "macos") {
+        state.sealed = client
+            .get_json::<crate::wire::HealthFrame>("/health")
+            .await?
+            .sealed;
+    }
     // THE LOG PAGE'S LIVE RING: the constructor's dead stand-in seat
     // swaps for the session's own — the ring cloned whole (the retired
     // modal cloned it at open; the page is born with the window).
@@ -456,16 +458,10 @@ pub(super) async fn window(
                     state.pager_at = None;
                 }
             }
-            // A control verb settled: the footer note speaks
-            // the refusals, the ring keeps the permanent line, and the
-            // successes ride the lifecycle stream's own sync (a pin
-            // flips the state; an unpin fires the Unpinned event). One
-            // exception the strip cannot speak: the idempotent re-pin —
-            // same root, same resolved preset — where the daemon has
-            // nothing to say and correctly no event fires; the ring
-            // line is that keypress's only feedback.
+            // Control replies share the footer note with lifecycle receipts.
             settled = &mut state.control => {
                 match settled {
+                    Ok(Settled::SealChanged(digest)) => state.seal_receipt(digest),
                     Ok(Settled::TasksRefreshed) => monitor.sync_tasks().await,
                     Ok(Settled::Unpinned(reply)) => {
                         for name in &reply.unpinned {
@@ -722,6 +718,9 @@ pub(super) async fn window(
                             // warm, the chosen re-aims only if IT was
                             // released. No re-bootstrap; the kept
                             // subscriptions ride.
+                            Ok(crate::wire::LifecycleEvent::ConfigSealChanged { sealed }) => {
+                                state.seal_event(cfg!(target_os = "macos") && sealed);
+                            }
                             Ok(crate::wire::LifecycleEvent::ConfigApplied { diff }) => {
                                 let prose = applied_receipt(&diff);
                                 tracing::info!(target: LOG_TARGET, "{prose}");

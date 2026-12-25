@@ -89,6 +89,9 @@ pub(super) struct Session {
     // the real dispatch (the corner's click and `0` are the same
     // toggle). `None` before the first frame.
     pub(super) mode_hit: Option<Rect>,
+    pub(super) seal_hit: Option<Rect>,
+    pub(super) sealed: bool,
+    pub(super) seal_pending: bool,
     // THE HINTS' CLICK TARGETS: every hint site's leg targets,
     // recorded at render (the strip_hits law — the geometry settles
     // at the one site that always runs), cleared and refilled each
@@ -447,6 +450,9 @@ impl Session {
             advance_at: None,
             strip_hits: Vec::new(),
             mode_hit: None,
+            seal_hit: None,
+            sealed: false,
+            seal_pending: false,
             hint_hits: Vec::new(),
             hint_hover: None,
             filter_hits: Vec::new(),
@@ -477,6 +483,28 @@ impl Session {
             theme_mode: crate::tui::theme::boot_mode(),
             theme_snapshot: *crate::tui::theme::boot_snapshot(),
             theme_pick: [None, None],
+        }
+    }
+}
+
+impl Session {
+    pub(super) fn seal_event(&mut self, sealed: bool) {
+        self.sealed = sealed;
+        self.seal_pending = false;
+    }
+
+    pub(super) fn seal_receipt(&mut self, digest: Option<String>) {
+        // A later unseal or break can reach us before our HTTP reply.
+        if self.seal_pending {
+            self.seal_event(digest.is_some());
+        }
+        if !self.config_gate {
+            let receipt = crate::cli::seal::receipt(digest);
+            self.note = Some(Note::new(
+                receipt.trim_end().to_owned(),
+                tokio::time::Instant::now(),
+            ));
+            self.rearm_note();
         }
     }
 }
