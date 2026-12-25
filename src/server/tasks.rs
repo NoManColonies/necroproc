@@ -130,7 +130,11 @@ pub(super) async fn exec(
         .map_err(|_| conflict("cannot create task input token".into()))?;
     let token = format!("{:032x}", u128::from_ne_bytes(key));
     let mut instruction = body.clone();
-    instruction.args.extend(args);
+    // The launcher expands args once. Quote every dollar in parameters
+    // (including defaults) so the child receives their exact text.
+    instruction
+        .args
+        .extend(args.into_iter().map(|arg| arg.replace('$', "$$")));
     let (run, rx) = api
         .grimoire
         .claim_task(instruction, token.clone(), start)

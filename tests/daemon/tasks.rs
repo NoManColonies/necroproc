@@ -379,7 +379,7 @@ fn tasks_apply_edits_on_the_next_run_and_stop_on_removal_and_shutdown() {
 }
 
 #[test]
-fn task_parameters_expand_per_run_and_refusals_preserve_the_trail() {
+fn task_parameters_stay_literal_and_refusals_preserve_the_trail() {
     let dir = temp_e2e_dir("tasks-parameters-");
     let socket = dir.join("daemon.sock");
     let config = dir.join("config.yaml");
@@ -391,7 +391,7 @@ server: {{socket: {}}}
 tasks:
   - name: show
     cmd: /bin/echo
-    args: [fixed]
+    args: ['fixed-$MODE']
     env: {{MODE: local}}
     parameters:
       - {{name: target, spec: required}}
@@ -415,12 +415,15 @@ tasks:
         run_cli(&dir, &command)
     };
     for (args, expected) in [
-        (vec!["show", "a", "b"], "fixed a b"),
+        (vec!["show", "a", "b"], "fixed-local a b"),
         (
             vec!["show", "$MODE", "$$MODE", "x", "--", "-y", "${MODE}"],
-            "fixed local $MODE x -y local",
+            "fixed-local $MODE $$MODE x -y ${MODE}",
         ),
-        (vec!["show", "fresh"], "fixed fresh local"),
+        (
+            vec!["show", "$UNDEFINED_TASK_VALUE"],
+            "fixed-local $UNDEFINED_TASK_VALUE $MODE",
+        ),
         (vec!["exact", "a b&+#?=%雪", ""], "<a b&+#?=%雪><>"),
     ] {
         let mut command = vec!["exec"];
@@ -447,13 +450,6 @@ tasks:
         );
         assert_eq!(cli(&["inspect", "exact"]).stdout, trail);
     }
-    let failed = cli(&["exec", "show", "$UNDEFINED_TASK_VALUE"]);
-    let text = String::from_utf8_lossy(&failed.stdout);
-    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
-    assert!(
-        text.contains("args[1]") && text.contains("UNDEFINED_TASK_VALUE"),
-        "{text}"
-    );
     post_json(&socket, "/shutdown", "");
     let _ = daemon.exited();
 }

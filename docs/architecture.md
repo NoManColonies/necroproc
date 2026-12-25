@@ -935,10 +935,11 @@ Composition checks names against both catalogs. Normalization uses
 the process shorthand rules with the declaring file as the path base.
 Normalization also checks parameter names, defaults and order. The exec
 handler fills the declared parameters before admission, approval and
-claiming the run. It appends the raw values to a copy of the task's
-`args` for this run. The existing spawn path expands that list against
+claiming the run. It appends values and defaults to a copy of the task's
+`args`, quoting each dollar for the launcher's single expansion pass.
+The child receives literal parameters while fixed `args` expand against
 the child's environment. A refused argument count preserves the previous
-trail; a missing environment variable fails the new run at spawn.
+trail.
 `supervisor/grimoire/tasks.rs` keeps the latest run per task outside
 the process catalog. This excludes tasks from pins, stats, process
 events and process snapshots. Tasks have no file watcher.

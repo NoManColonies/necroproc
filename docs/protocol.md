@@ -138,7 +138,8 @@ probing the daemon and exit non-zero. Both routes are absent there.
 Send one percent-encoded `arg` per value, for example
 `?framed=true&arg=two%20words&arg=&arg=--watch`. The empty value counts.
 The daemon fills `parameters` in declaration order, appending the result
-after fixed `args`. A final wildcard consumes any remaining values.
+after fixed `args`. Values and defaults are literal; `$NAME`, `${NAME}`
+and `$$` pass through unchanged. A final wildcard consumes any remaining values.
 Argument count errors precede approval and leave the last run intact.
 
 Refresh affects every client. It preserves running tasks and terminal

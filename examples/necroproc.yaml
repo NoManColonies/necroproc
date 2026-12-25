@@ -335,3 +335,11 @@ tasks:
     post_cleanup:
       - cmd: echo
         args: [cleaning up task resource...]
+
+  - name: dynamic-arg
+    categories: [task_A]
+    cmd: echo
+    cwd: "~"
+    parameters:
+      - name: word
+        spec: required

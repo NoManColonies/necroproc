@@ -213,7 +213,7 @@ plus the split key:
   ```yaml
   parameters:
     - {name: target, spec: required}
-    - {name: mode, default: "$MODE"}
+    - {name: mode, default: fast}
     - {name: filter, spec: optional}
     - {name: flags, spec: wildcard}
   ```
@@ -226,10 +226,11 @@ plus the split key:
   Without it, surplus values fail.
 
   Put `--` before a dash-leading value, as in `necroproc exec test web
-  fast smoke -- --watch`. Each value stays one argument. Values and
-  defaults expand `$NAME` and `${NAME}` in the task environment at spawn;
-  `$$` gives a literal dollar. Single-quote references on the command line
-  to keep the caller's shell from expanding them first.
+  fast smoke -- --watch`. Each value stays one argument. `exec` passes
+  values and defaults literally, including `$NAME`, `${NAME}` and `$$`.
+  Your shell can still expand `"$NAME"` before calling `exec`; use
+  `'$NAME'` to pass the literal text. Fixed `args` keep their usual
+  environment expansion.
 
   `depends_on: [db, cache]` names processes visible from the task's file.
   Tasks cannot be dependency targets. `exec` starts missing dependencies
