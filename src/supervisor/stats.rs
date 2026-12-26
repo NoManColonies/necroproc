@@ -11,8 +11,7 @@
 //! consumer (one per node, retired by the same ending) — the sampler is
 //! daemon-wide, consumes no command states, and retires at nothing (it
 //! dies with the daemon, like the server itself). Its discipline is
-//! instead: infallible by construction (no unwraps — sysinfo's absence
-//! paths are Options, a vanished pid just drops out of the frame), the
+//! instead: retry table initialization, omit vanished pids, keep the
 //! `JoinHandle` observed with a loud tracing error on unexpected exit
 //! (the spawner's half, in `daemon`), and staleness client-visible
 //! through `sampled_at_ms` (a frozen stream is distinguishable from a
@@ -44,7 +43,20 @@ pub(crate) const STATS_TICK: Duration = Duration::from_secs(2);
 /// (sysinfo simply stops listing it), and an empty live set still lands a
 /// frame (an empty frame is the truth at that instant).
 pub(crate) async fn run(grimoire: std::sync::Arc<Grimoire>) {
-    let mut system = System::new();
+    // A failed initialization isn't a sample. Leave the watch untouched
+    // and warn once, even if the process table stays unavailable.
+    let mut warned = false;
+    let mut system = loop {
+        match System::new() {
+            Ok(system) => break system,
+            Err(error) if !warned => {
+                tracing::warn!(%error, "cannot initialize process telemetry; retrying");
+                warned = true;
+            }
+            Err(_) => {}
+        }
+        tokio::time::sleep(STATS_TICK).await;
+    };
     let mut tick = tokio::time::interval(STATS_TICK);
     // The telemetry truth is "the latest sample" — a tick the sampler
     // reached late is not worth catching up on; the next interval is the
@@ -85,14 +97,8 @@ pub(crate) fn sample(grimoire: &Grimoire, system: &mut System) -> StatsFrame {
     // process stay untouched in this `System`), and `remove_dead_processes`
     // so a vanished pid's stale entry cannot linger.
     if !wanted.is_empty() {
-        // THE PID LIST IS DEDUPED: sysinfo's targeted refresh with a
-        // duplicate pid lands NOTHING (the add path rejects the whole
-        // batch — demonstrated empirically on macOS 0.39). Production
-        // pids are unique by construction; the dedup is the sampler
-        // refusing to let a corrupt catalog freeze the whole frame.
-        let mut pids: Vec<Pid> = wanted.iter().map(|(_, pid)| *pid).collect();
-        pids.sort_unstable();
-        pids.dedup();
+        // sysinfo deduplicates the refresh list; keep every name in `wanted`.
+        let pids: Vec<Pid> = wanted.iter().map(|(_, pid)| *pid).collect();
         system.refresh_processes_specifics(
             ProcessesToUpdate::Some(&pids),
             true,
@@ -202,7 +208,7 @@ mod tests {
             ),
             ("corpse", State::Crashed(CrashReason::Exited(Some(1)))),
         ]);
-        let mut system = System::new();
+        let mut system = System::new().expect("initialize process telemetry");
         let own_pid = std::process::id();
         // THE STRONG REFS STAY IN THE ROOM: the grimoire holds weak
         // refs only (the pins/holds own the strong ones) — a test

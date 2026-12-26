@@ -19,7 +19,7 @@ pub fn iso8601_utc(now: Timestamp) -> String {
 }
 
 pub(crate) fn banner_stamp(now: Timestamp, zone: TimeZone) -> String {
-    let local = now.to_zoned(zone);
+    let local = now.to_zoned_datetime(zone);
     let pattern = if local.offset() == jiff::tz::Offset::UTC {
         "%Y-%m-%dT%H:%M:%SZ"
     } else {

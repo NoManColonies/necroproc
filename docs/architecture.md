@@ -107,8 +107,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   cpu% is an interval average, so sampling happens on a cadence, never
   inside a read handler; the frame is the horde's own facts — cpu,
   memory, disk — the machine-wide link carrying no per-process
-  public API and the frame speaking nothing for it; no watchdog — the loop is
-  infallible, its
+  public API and the frame speaking nothing for it; if table initialization
+  fails, the sampler warns once and retries every two seconds without
+  publishing a frame; no watchdog — the sampling loop is infallible, its
   `JoinHandle` observed, its staleness client-visible through
   `sampled_at_ms`).
 - `server/` — the axum router over the UDS listener: REST handlers, SSE

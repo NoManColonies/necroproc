@@ -17,15 +17,20 @@ resolver = "3"
 # the dependency list below as the full inventory.
 [dependencies]
 axum = "0.8"
-base64 = "0.22"
+# Use 0.23's decode diagnostics and the scalar STANDARD engine. Only
+# request std here; reqwest and hyper-util enable simd-unsafe through
+# their defaults on base64. termwiz still uses 0.22.
+base64 = { version = "0.23", default-features = false, features = ["std"] }
 clap = { version = "4.5", features = ["derive"] }
-dirs = "6"
+# Follow the maintained Codeberg line for Unix home directory lookup.
+dirs = "7"
 envy = "0.4"
 futures-core = "0.3"
 # ISO-8601 separator timestamps + epoch math — jiff owns the calendar
 # math and formatting; necroproc writes no date logic of its own
 # (it replaces any hand-rolled civil-from-days formatter).
-jiff = "0.2"
+# Use the stable 1.x timestamp and zoned datetime API.
+jiff = "1.1"
 # The `secret` verbs' prompt face (131): the value typed once on a
 # terminal — `password` is the feature; the overwrite's `Confirm`
 # rides the base crate. default-features off drops the `editor`
@@ -56,7 +61,8 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # jemalloc for the daemon bin (main.rs) — long-lived + bursty allocations
 # (see docs/architecture.md). poltergeist keeps the system allocator.
-tikv-jemallocator = "0.6"
+# Use 0.8 for its bundled jemalloc 5.4.0.
+tikv-jemallocator = "0.8"
 yaml_serde = "0.10.7"
 snafu = { version = "0.9.2", features = ["backtrace"] }
 # poltergeist: always-on signal receipts + TIOCGWINSZ winsize report.
@@ -129,10 +135,9 @@ toml = "1.2"
 unicode-truncate = "2"
 unicode-width = "0.2"
 # The owned window's cell text (`src/screen/window.rs`, 129): a compact
-# string — inline to twenty-four bytes, the heap past them, the kind
-# ratatui's own cell keeps — at the version ratatui-core already pins,
-# so a cluster a child prints is never cut and the lock gains no crate.
-compact_str = { version = "0.9", default-features = false }
+# string — inline to twenty-four bytes, the heap past them. Use 0.10
+# for the heap reallocation fix. ratatui-core still uses 0.9.
+compact_str = { version = "0.10", default-features = false }
 # The monitor pane renders the engine's owned window through tui-term's
 # PseudoTerminal. The crate's default `vt100` feature would bring vt100
 # 0.16 into the graph — a second terminal engine beside libghostty-vt,
@@ -156,7 +161,8 @@ notify-debouncer-full = { version = "0.8.0", features = ["tokio"] }
 # The stats sampler's per-process telemetry (cpu%, RSS, accumulated disk
 # IO): `system` gates the process table — everything else (disks,
 # components, users) stays out of the tree.
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+# 0.40 handles duplicate PIDs in targeted process refreshes.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
 
 # THE SECRET STORE'S TABLE (131): the platform store is each target's
 # own crate, installed as the default at startup
