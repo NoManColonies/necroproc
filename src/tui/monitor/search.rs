@@ -3,7 +3,11 @@
 use std::sync::Arc;
 
 use crossterm::event::KeyCode;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Position;
+use ratatui::layout::Rect;
 use ratatui::style::Color;
+use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
 use ratatui::text::Span;
@@ -35,6 +39,8 @@ pub(in crate::tui) struct Page {
     offset: usize, // rows above the results tail, like the live pane
     height: u16,
     grid: Option<Window>,
+    body: Rect,
+    pointer: Option<Position>,
 }
 
 impl Drop for Page {
@@ -66,6 +72,8 @@ impl Monitor {
                 sections: Vec::new(),
                 offset: 0,
                 grid: None,
+                body: Rect::default(),
+                pointer: None,
             });
             return Ok(true);
         };
@@ -94,6 +102,14 @@ impl Monitor {
     }
 }
 
+const CONTEXT: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Older,
+    Newer,
+}
+
 #[derive(Debug)]
 struct Section {
     top: usize, // index of the opening rule in the result list
@@ -106,13 +122,23 @@ impl Section {
     fn next(&self) -> usize {
         self.top + (self.end - self.first) + 3
     }
+
+    fn live_rule(&self, line: usize, total: usize) -> Option<Side> {
+        if line == self.top && self.first > 0 {
+            Some(Side::Older)
+        } else if line + 2 == self.next() && self.end < total {
+            Some(Side::Newer)
+        } else {
+            None
+        }
+    }
 }
 
 fn sections(hits: &[Hit], total: usize) -> Vec<Section> {
     let mut list: Vec<Section> = Vec::new();
     for hit in hits {
-        let first = hit.start.0.saturating_sub(3);
-        let end = (hit.end.0 + 4).min(total);
+        let first = hit.start.0.saturating_sub(CONTEXT);
+        let end = (hit.end.0 + 1 + CONTEXT).min(total);
         if let Some(last) = list.last_mut()
             && first <= last.end
         {
@@ -130,6 +156,79 @@ fn sections(hits: &[Hit], total: usize) -> Vec<Section> {
 }
 
 impl Page {
+    fn total(&self) -> usize {
+        self.original.history() + usize::from(self.original.rows())
+    }
+
+    fn target(&self, pos: Position) -> Option<(usize, Side)> {
+        if !self.body.contains(pos) {
+            return None;
+        }
+        let line = self.limit() - self.offset + usize::from(pos.y - self.body.y);
+        let i = self.sections.partition_point(|s| s.next() <= line);
+        Some((i, self.sections.get(i)?.live_rule(line, self.total())?))
+    }
+
+    pub(in crate::tui) fn point(&mut self, pos: Option<Position>) {
+        self.pointer = pos;
+    }
+
+    pub(in crate::tui) fn paint_hover(&mut self, body: Rect, buf: &mut Buffer, modal: bool) {
+        self.body = body;
+        if modal {
+            self.pointer = None;
+        }
+        if let Some(pos) = self.pointer
+            && self.target(pos).is_some()
+        {
+            buf.set_style(
+                Rect::new(body.x, pos.y, body.width, 1),
+                Style::new().add_modifier(Modifier::BOLD),
+            );
+        }
+    }
+
+    pub(in crate::tui) fn expand(&mut self, pos: Position) -> bool {
+        self.pointer = Some(pos);
+        let Some((i, side)) = self.target(pos) else {
+            return false;
+        };
+        let top = self.limit() - self.offset;
+        let total = self.total();
+        let section = &mut self.sections[i];
+        match side {
+            Side::Older => section.first = section.first.saturating_sub(CONTEXT),
+            Side::Newer => section.end = (section.end + CONTEXT).min(total),
+        }
+        // Only the gap on the pressed side can close. Even a single
+        // unexpanded block spans more rows than one press can cross.
+        let left = match side {
+            Side::Older => i.saturating_sub(1),
+            Side::Newer => i,
+        };
+        if left + 1 < self.sections.len()
+            && self.sections[left + 1].first <= self.sections[left].end
+        {
+            let right = self.sections.remove(left + 1);
+            self.sections[left].end = right.end;
+        }
+        for j in left + 1..self.sections.len() {
+            self.sections[j].top = self.sections[j - 1].next();
+        }
+        // Older rows open below the stationary rule. Newer rows
+        // push the content above the closing rule toward the top.
+        self.offset = match side {
+            Side::Older => self.limit().saturating_sub(top),
+            Side::Newer => self.offset.min(self.limit()),
+        };
+        self.grid = None;
+        true
+    }
+
+    pub(in crate::tui) fn editing(&self) -> bool {
+        self.input.editing()
+    }
+
     fn refresh(&mut self) -> Result<(), String> {
         self.offset = 0;
         self.grid = None;
@@ -137,10 +236,7 @@ impl Page {
         self.sections.clear();
         if self.input.filtering() {
             self.hits = self.owner.find(self.id, self.input.query())?;
-            self.sections = sections(
-                &self.hits,
-                self.original.history() + usize::from(self.original.rows()),
-            );
+            self.sections = sections(&self.hits, self.total());
         }
         Ok(())
     }
@@ -253,7 +349,10 @@ impl Page {
             if line + 1 == section.next() {
                 index += 1; // blank gap, including after the last section
             } else if offset == 0 || line + 2 == section.next() {
-                separator(&mut grid, y, section.position);
+                let position = section
+                    .live_rule(line, self.total())
+                    .map(|_| section.position);
+                separator(&mut grid, y, position);
             } else {
                 let row = section.first + offset - 1;
                 if source
@@ -283,14 +382,14 @@ impl Page {
     }
 }
 
-fn separator(grid: &mut Window, y: u16, position: usize) {
+fn separator(grid: &mut Window, y: u16, position: Option<usize>) {
     let ink = match theme::working() {
         Color::Cyan => Paint::Idx(6),
         Color::Indexed(i) => Paint::Idx(i),
         Color::Rgb(r, g, b) => Paint::Rgb(r, g, b),
         _ => Paint::Default,
     };
-    let head = format!("@@@ {position} ");
+    let head = position.map_or_else(|| "@@@ end ".to_owned(), |n| format!("@@@ {n} "));
     let mut chars = head.chars();
     for x in 0..grid.cols() {
         let glyph = chars.next().unwrap_or('─');

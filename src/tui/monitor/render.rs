@@ -348,14 +348,19 @@ pub(crate) fn process_hints(
     // window as the rule's scroll word, one snapshot) —
     // and `G tail` only while the pane sits away from the tail, where
     // the key would do nothing. No hint for a verb that cannot work.
-    legs.push(("/", "search"));
-    if scroll_len > 0 {
-        legs.push(("↑/↓", "scroll"));
-    }
+    legs.extend(search_hints(scroll_len));
     if scrollback > 0 {
         legs.push(("G", "tail"));
     }
-    (!legs.is_empty()).then_some(legs)
+    Some(legs)
+}
+
+pub(crate) fn search_hints(scroll_len: usize) -> &'static [(&'static str, &'static str)] {
+    if scroll_len > 0 {
+        &[("/", "search"), ("↑/↓", "scroll")]
+    } else {
+        &[("/", "search")]
+    }
 }
 
 /// The information's fit for the budget: whole spans while they fit,

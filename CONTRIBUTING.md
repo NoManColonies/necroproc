@@ -1198,7 +1198,9 @@ presets leg only where the chosen's catalog holds TWO OR MORE presets
 — a chooser of one has nothing to choose), the
 scroll word (`live tail` / `history ↑ N`) keeping the right — the
 footer not repeating the rule's words: `space presets` is the
-chosen's own hint, advertised where its gates live. The dashboard's
+chosen's own hint, advertised where its gates live. During scrollback
+search the pane shows only `/ search` and, when the results overflow,
+`↑/↓ scroll`. The dashboard's
 footer speaks ONE line on both halves — its navigation (`q quit ·
 tab/←/→ focus · L logs · ? hint · s shutdown · c rescan`) plus the same batch leg — the
 table's own rule carrying the halves' differences (`↑/↓ select ·
@@ -1240,7 +1242,14 @@ whole capture, including history. ASCII letters ignore case; other
 characters match exactly. Each hit appears in inverse video with three
 rows of context on either side. Touching or overlapping ranges merge.
 The cyan `@@@` rules name the first hit's distance in rows from the
-captured tail. The bottom rule shows the match count and scroll offset.
+captured tail. Hover over a rule to see it in bold. Left-click anywhere
+on the opening rule to reveal up to three older rows, or on the closing
+rule for up to three newer rows. Repeat to reveal more. When two blocks
+meet, their inner rules disappear and the combined block keeps the first
+hit's position. At either edge of the capture, `@@@ end` stays plain
+and ignores clicks. The rules work while typing and after `Enter`.
+The bottom rule shows the match count and scroll offset. The footer
+hides its shortcuts while typing and shows only `z freeze` after `Enter`.
 Editing the query or resizing rebuilds the sections from the same
 capture and returns to the newest match. Scroll up for older results.
 An empty query shows the original
@@ -1347,7 +1356,7 @@ else is swallowed.
 | `↑/↓` on the log page | scroll a row at a time; `PgUp`/`PgDn` a bodyful; `G`/`End` snap home to the live tail — the seat end-anchored, new lines landing below a detached window never pushing it; the wheel rides too |
 | `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
 | `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
-| `/` on the monitor | search frozen scrollback; `←/→` move the caret, `↑/↓` scroll results, `Enter` keeps the page and ends editing. `Esc` clears fresh typing or a standing page. Reopen with `/` and `Esc` leaves an unedited query standing. Changing processes closes search; changing tabs keeps it. |
+| `/` on the monitor | search frozen scrollback; `←/→` move the caret, `↑/↓` scroll results, click a numbered `@@@` rule to expand its side by up to three rows. `Enter` keeps the page and ends editing. `Esc` clears fresh typing or a standing page. Reopen with `/` and `Esc` leaves an unedited query standing. Changing processes closes search; changing tabs keeps it. |
 | `z` | print the visible monitor pane or committed search results on the main screen for selection; Enter returns to the monitor |
 | `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in every page footer's budget: a constrained row drops every other leg ahead of it). All three full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |
 | wheel | scroll the chosen pane's history or search results three rows per notch (monitor), or the surface under the cursor (dashboard — seated or not, one law: the offset steps, the seat/focus untouched, the hover re-hit-tested at the wheel's own cell, the keys own the cursor); an open chooser's glass takes it whole (its stored window steps three a notch, clamped at both ends, the cursor holding, the hover following — the confirm glass immune, no window to scroll) |

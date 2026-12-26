@@ -48,6 +48,21 @@ pub(super) fn handle_mouse(
     if state.shutdown.is_some() {
         return Flow::Continue;
     }
+    if let Some(page) = &mut monitor.search {
+        let active = state.active == Tab::Monitor && state.modal.is_none();
+        let pos = ratatui::layout::Position::new(mouse.column, mouse.row);
+        match mouse.kind {
+            MouseEventKind::Moved | MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
+                page.point(active.then_some(pos))
+            }
+            MouseEventKind::Down(crossterm::event::MouseButton::Left)
+                if active && page.expand(pos) =>
+            {
+                return Flow::Continue;
+            }
+            _ => {}
+        }
+    }
     if let Some(lines) = wheel_delta(mouse.kind) {
         match state.modal.as_mut() {
             // The scrollable bodies (keybind catalog, progress

@@ -81,20 +81,11 @@ const STRIP_ROWS: u16 = 1;
 const FOOTER_ROWS: u16 = 1;
 pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/bottom rules
 
-/// The monitor page's keybinding footer — the GLOBAL chrome only:
-/// `q quit · tab procs · z freeze`. The chosen process's
-/// own verbs live at the output panel's bottom rule — their
-/// state-adaptive gates at [`process_hints`]' home, and `space
-/// presets` with them (the keybind is the chosen's own; the footer
-/// does not repeat the panel's words — the dedup law). The footer
-/// speaks what works on
-/// either screen. `R revive` joins only when crashed
-/// corpses exist somewhere in the world — the verb is GLOBAL, it
-/// needs no chosen process — AND the row still holds the whole line
-/// with it: the leg yields to the budget (the wheel's precedent,
-/// measured — an unadvertised-but-mapped verb still speaks its
-/// refusal if pressed). The freeze is the monitor's own (`z` holds
-/// still HERE). `? hint` is the keybind catalog's leg — GLOBAL,
+/// The monitor footer leaves process verbs to [`process_hints`].
+/// Search hides all shortcuts while editing and keeps only `z freeze`
+/// after submission. Otherwise `q quit · tab procs · z freeze` lead.
+/// `R revive` joins if any process crashed and the whole line fits.
+/// `? hint` is the keybind catalog's leg — GLOBAL,
 /// its claim running FIRST in the budget order (a constrained row
 /// drops every other claim ahead of it — the scarcest cells go to
 /// the hint). `s shutdown` is the daemon's goodbye — GLOBAL like
@@ -118,11 +109,20 @@ pub const CHROME_ROWS: u16 = STRIP_ROWS + FOOTER_ROWS + 3; // + horde row + top/
 /// line and its targets.
 fn footer_line(
     crashed: usize,
+    search_editing: Option<bool>,
     width: u16,
     x: u16,
     y: u16,
     sink: &mut crate::tui::hint::HintSink,
 ) -> Line<'static> {
+    if let Some(editing) = search_editing {
+        if editing {
+            return Line::default();
+        }
+        let legs = [("z", "freeze")];
+        sink.row(&legs, x, y, width, true);
+        return Line::from(crate::tui::hint::padded(&legs, sink.hovered()));
+    }
     let mut legs: Vec<(&str, &str)> = vec![("q", "quit"), ("tab", "procs"), ("z", "freeze")];
     // The permanent chrome: each claim joins when the row can hold
     // it, its own budget check — the hint leg first (its claim runs
@@ -572,6 +572,7 @@ pub(super) fn draw<B: Backend>(
                             );
                             footer_line(
                                 monitor.failed_count(),
+                                monitor.search.as_ref().map(|page| page.editing()),
                                 footer_width,
                                 footer_area.x,
                                 footer_area.y,
@@ -789,13 +790,7 @@ fn render_page(
                 top_border(Some(&info), area.width)
             };
             Paragraph::new(top).render(area, buf);
-            // The panel's hint legs: the chosen process's own
-            // verbs, state-adaptive — no chosen, no hints (the
-            // rule runs bare to its scroll word). The compose
-            // rides here so the hover's bold lands; the targets
-            // record against each bottom rule's own scrollback —
-            // the rule the body names is the rule the targets
-            // name.
+            // The bottom rule and its targets share the visible page.
             let mut pane_hint = crate::tui::hint::HintSink::new(
                 crate::tui::hint::HintSurface::PaneRule,
                 hint_hover,
@@ -821,15 +816,21 @@ fn render_page(
                     super::monitor::scroll_word(window.offset()),
                 )
             };
-            let (depth, offset, word) = if let Some(page) = &mut monitor.search {
-                let seat = paint(page.window(body.height, body.width));
-                page.word().map_or(seat, |word| (page.limit(), 0, word))
-            } else if let Some(pane) = monitor.chosen_pane() {
-                paint(&pane.window())
+            let (hint_legs, word) = if let Some(page) = &mut monitor.search {
+                let (_, _, word) = paint(page.window(body.height, body.width));
+                page.paint_hover(body, buf, modal_up);
+                let legs = (!modal_up).then(|| super::monitor::search_hints(page.limit()).to_vec());
+                (legs, page.word().unwrap_or(word))
             } else {
-                (0, 0, super::monitor::scroll_word(0))
+                let (depth, offset, word) = monitor.chosen_pane().map_or_else(
+                    || (0, 0, super::monitor::scroll_word(0)),
+                    |pane| paint(&pane.window()),
+                );
+                (
+                    process_hints(monitor.chosen_summary(), modal_up, depth, offset),
+                    word,
+                )
             };
-            let hint_legs = process_hints(monitor.chosen_summary(), modal_up, depth, offset);
             let hints = hint_legs
                 .as_ref()
                 .map(|legs| crate::tui::hint::compose(legs, hint_hover));

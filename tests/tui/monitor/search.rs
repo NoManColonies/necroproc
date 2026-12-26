@@ -46,9 +46,20 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
         &["10 matches", "@@@ 10 ", "verse 27", "verse 39"],
     );
     let screen = screen_text(&captured);
-    assert_eq!(screen.matches("@@@ 10 ").count(), 2);
+    assert_eq!(screen.matches("@@@ 10 ").count(), 1);
+    assert!(screen.contains("@@@ end"));
+    assert!(!screen.contains("p unpin") && !screen.contains("z freeze"));
     assert_eq!(fg_at(&captured, 24, 80, 3, 0), Paint::Idx(6));
     assert!(!screen.contains("verse 26"));
+    click_at(&mut writer, 70, line_row_of(&captured, "@@@ end"));
+    let opening = line_row_of(&captured, "@@@ 10 ");
+    move_at(&mut writer, 70, opening);
+    click_at(&mut writer, 70, opening);
+    wait_until(&captured, &["verse 24", "10 matches ↑ 1"]);
+    assert!(!screen_text(&captured).contains("verse 23"));
+    click_at(&mut writer, 70, opening);
+    wait_until(&captured, &["verse 21", "10 matches ↑ 4"]);
+    assert!(!screen_text(&captured).contains("verse 20"));
     writer.write_all(b"\x7f").unwrap();
     wait_until(&captured, &["30 matches", "verse 39"]);
     assert!(!screen_text(&captured).contains("verse 10"));
@@ -67,9 +78,12 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
     assert!(!screen_text(&captured).contains("q quit"));
     // The hardcopy hands the terminal back in cooked mode.
     writer.write_all(b"\n").unwrap();
-    wait_until(&captured, &["30 matches ↑ 3", "q quit"]);
+    wait_until(&captured, &["30 matches ↑ 3", "z freeze"]);
+    let screen = screen_text(&captured);
+    assert!(!screen.contains("q quit") && !screen.contains("p unpin"));
+    assert!(screen.contains("/ search") && screen.contains("↑/↓ scroll"));
     writer.write_all(b"\x1b").unwrap();
-    wait_until(&captured, &["live tail", "verse 39"]);
+    wait_until(&captured, &["live tail", "verse 39", "q quit", "p unpin"]);
     writer.write_all(b"q").unwrap();
     wait_for_exit(&mut child, &captured);
     reader_thread.join().unwrap();
@@ -103,6 +117,13 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
     assert_eq!(bg_at(&captured, 24, 80, y, 0), Paint::Idx(1));
     assert_eq!(fg_at(&captured, 24, 80, y, 3), Paint::Idx(1));
     assert_eq!(bg_at(&captured, 24, 80, y, 3), Paint::Idx(4));
+    // The closing rule sits four rows below the hit. Three new
+    // context rows fill the gap to the next section exactly.
+    click_at(&mut writer, 1, y + 5);
+    wait_until(&captured, &["context 19", "context 21", "InkMark 25"]);
+    let merged = screen_text(&captured);
+    assert_eq!(merged.matches("@@@ 25 ").count(), 2);
+    assert!(!merged.contains("@@@ 15 "));
     master
         .resize(PtySize {
             rows: 24,

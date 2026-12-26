@@ -19,6 +19,111 @@ fn row(w: &Window, y: u16) -> String {
         .collect()
 }
 
+fn capture(hits: &[usize]) -> Monitor {
+    let text = (0..50)
+        .map(|i| {
+            if hits.contains(&i) {
+                format!("hit {i}")
+            } else {
+                format!("row {i}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\r\n");
+    let mut m = open(&text, "hit");
+    m.search.as_mut().unwrap().body = Rect::new(2, 3, 12, 24);
+    m
+}
+
+#[test]
+fn opening_and_closing_grow_independently_and_anchor_when_scrolled() {
+    let mut m = capture(&[10]);
+    let p = m.search.as_mut().unwrap();
+    p.window(10, 12);
+    let opening = Position::new(13, 3);
+    let closing = Position::new(2, 11);
+    for pos in [
+        Position::new(1, 3),
+        Position::new(14, 3),
+        Position::new(2, 4),
+        Position::new(2, 12),
+    ] {
+        assert!(!p.expand(pos));
+    }
+    for offset in [3, 6, 7] {
+        assert!(p.expand(opening));
+        assert_eq!(
+            (p.offset, p.sections[0].first, p.sections[0].end),
+            (offset, 7 - offset, 14)
+        );
+    }
+    assert_eq!(row(p.window(10, 12), 0), "@@@ end ────");
+    assert!(!p.expand(opening));
+    p.scroll(-7);
+    for end in [17, 20] {
+        assert!(p.expand(closing));
+        assert_eq!(
+            (p.offset, p.sections[0].first, p.sections[0].end),
+            (0, 0, end)
+        );
+        assert_eq!(row(p.window(10, 12), 7), format!("row {}", end - 1));
+    }
+}
+
+#[test]
+fn spent_rules_start_inert_and_partial_growth_reaches_the_floor() {
+    let mut m = capture(&[0, 44]);
+    let p = m.search.as_mut().unwrap();
+    assert_eq!(row(p.window(24, 12), 0), "@@@ end ────");
+    assert!(!p.expand(Position::new(2, 3)));
+    assert!(p.expand(Position::new(2, 18)));
+    assert_eq!(row(p.window(24, 12), 16), "row 49");
+    assert_eq!(row(p.window(24, 12), 17), "@@@ end ────");
+    assert!(!p.expand(Position::new(2, 20)));
+    let mut m = capture(&[49]);
+    let p = m.search.as_mut().unwrap();
+    assert_eq!(row(p.window(24, 12), 5), "@@@ end ────");
+    assert!(!p.expand(Position::new(2, 8)));
+}
+
+#[test]
+fn collisions_from_either_side_keep_outer_reach_and_first_position() {
+    for y in [8, 10] {
+        let mut m = capture(&[10, 18, 40]);
+        let p = m.search.as_mut().unwrap();
+        p.window(30, 12);
+        assert!(p.expand(Position::new(2, 3 + y)));
+        assert_eq!(p.sections.len(), 2);
+        assert_eq!(
+            (p.sections[0].first, p.sections[0].end, p.sections[1].top),
+            (7, 22, 18)
+        );
+        let grid = p.window(30, 12);
+        assert_eq!(row(grid, 0), "@@@ 39 ─────");
+        assert_eq!(row(grid, 8), "row 14");
+        assert_eq!(row(grid, 16), "@@@ 39 ─────");
+        assert_eq!(row(grid, 18), "@@@ 9 ──────");
+    }
+}
+
+#[test]
+fn edit_resize_and_switch_discard_growth() {
+    let mut m = capture(&[10]);
+    let pos = Position::new(2, 3);
+    assert!(m.search.as_mut().unwrap().expand(pos));
+    m.search_key(KeyCode::Backspace).unwrap();
+    let p = m.search.as_mut().unwrap();
+    assert_eq!(p.sections[0].first, 7);
+    assert!(p.expand(pos));
+    p.resize(20, 80);
+    assert_eq!(p.sections[0].first, 7);
+    assert!(p.expand(pos));
+    let other = ProcessName::new("other");
+    m.attach_parser(&other);
+    m.switch_to(&other);
+    assert!(m.search.is_none());
+}
+
 #[test]
 fn context_touching_and_gap_boundaries() {
     for distance in [6, 7, 8] {

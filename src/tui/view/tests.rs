@@ -20,7 +20,7 @@ fn footer(
         false,
         &mut hits,
     );
-    let line = footer_line(crashed, width, 0, 0, &mut sink);
+    let line = footer_line(crashed, None, width, 0, 0, &mut sink);
     (line, hits)
 }
 
@@ -44,6 +44,25 @@ fn dash_footer(
 }
 
 use ratatui::style::Modifier;
+
+#[test]
+fn search_footer_registers_only_freeze_and_nothing_while_editing() {
+    for editing in [true, false] {
+        let mut hits = Vec::new();
+        let mut sink = crate::tui::hint::HintSink::new(
+            crate::tui::hint::HintSurface::MonitorFooter,
+            None,
+            false,
+            &mut hits,
+        );
+        let line = footer_line(3, Some(editing), 100, 0, 0, &mut sink);
+        assert_eq!(
+            line.to_string().trim(),
+            if editing { "" } else { "z freeze" }
+        );
+        assert_eq!(hits.len(), usize::from(!editing));
+    }
+}
 
 mod draw;
 mod draw_pager;

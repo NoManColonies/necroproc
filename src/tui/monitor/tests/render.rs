@@ -1,4 +1,11 @@
 use super::*;
+use crate::tui::monitor::search_hints;
+
+#[test]
+fn search_hints_offer_scroll_only_when_results_overflow() {
+    assert_eq!(search_hints(0), [("/", "search")]);
+    assert_eq!(search_hints(1), [("/", "search"), ("↑/↓", "scroll")]);
+}
 
 use crate::cli::glyphs::Glyphs;
 use crate::cli::glyphs::Spinner;

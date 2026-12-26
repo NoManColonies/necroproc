@@ -20,6 +20,58 @@ fn motion(column: u16, row: u16) -> MouseEvent {
     }
 }
 
+#[test]
+fn search_rule_hover_only_changes_bold_and_only_left_press_expands() {
+    use crossterm::event::MouseButton;
+    use ratatui::buffer::Buffer;
+    use ratatui::style::Modifier;
+    use ratatui::style::Style;
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    monitor.attach_parser(&ProcessName::new("api"));
+    monitor.feed_chosen(b"0\r\n1\r\n2\r\n3\r\n4\r\n5\r\nhit");
+    for c in "/hit".chars() {
+        monitor.search_key(KeyCode::Char(c)).unwrap();
+    }
+    let body = Rect::new(2, 3, 20, 14);
+    let plain = Buffer::empty(Rect::new(0, 0, 24, 20));
+    let paint = |monitor: &mut Monitor| {
+        let mut buf = plain.clone();
+        let page = monitor.search.as_mut().unwrap();
+        page.window(body.height, body.width);
+        page.paint_hover(body, &mut buf, false);
+        buf
+    };
+    assert_eq!(paint(&mut monitor), plain);
+    let copy = monitor.freeze_page(14, 20);
+    let mut send = |event, monitor: &mut Monitor, state: &mut Session| {
+        handle_mouse(event, state, monitor, &mut driver, &mut dashboard);
+    };
+    let pos = motion(21, 3);
+    send(pos, &mut monitor, &mut state);
+    let mut bold = plain.clone();
+    bold.set_style(
+        Rect::new(2, 3, 20, 1),
+        Style::new().add_modifier(Modifier::BOLD),
+    );
+    assert_eq!(paint(&mut monitor), bold);
+    assert_eq!(monitor.freeze_page(14, 20), copy);
+    send(motion(2, 4), &mut monitor, &mut state);
+    assert_eq!(paint(&mut monitor), plain);
+    let click = |button| MouseEvent {
+        kind: MouseEventKind::Down(button),
+        ..pos
+    };
+    send(click(MouseButton::Right), &mut monitor, &mut state);
+    state.modal = Some(Kind::hints(Tab::Monitor));
+    send(click(MouseButton::Left), &mut monitor, &mut state);
+    assert_eq!(monitor.freeze_page(14, 20), copy);
+    state.modal = None;
+    send(click(MouseButton::Left), &mut monitor, &mut state);
+    assert!(monitor.freeze_page(14, 20).unwrap().contains("@@@ end"));
+    send(pos, &mut monitor, &mut state);
+    assert_eq!(paint(&mut monitor), plain);
+}
+
 /// The test's pre-paint stand-in for the render-written glass (the
 /// render is the production writer; the arm hit-tests through the
 /// glass, so a stand-in must stand).
