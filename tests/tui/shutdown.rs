@@ -125,6 +125,68 @@ fn summon_postgres_and_wait_alive(socket: &Path) {
     }
 }
 
+/// The heading, postgres and twenty short rows put the long pinned
+/// root on the last visible row. Its dependencies overflow the page.
+/// Postgres holds the page open while the fast pins drain.
+#[test]
+fn the_shutdown_page_recenters_as_the_pinned_tree_drains() {
+    let dir = temp_dir("shutdown-pins");
+    let socket = dir.join("daemon.sock");
+    let config = write_slow_config(&dir, &socket);
+    let root = "worker_with_a_long_backspace_at_the_bottom";
+    let mut pins = vec!["postgres".to_owned()];
+    pins.extend((1..=20).map(|i| format!("task{i:02}")));
+    pins.push(root.to_owned());
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&config)
+        .unwrap();
+    for name in pins[1..].iter().map(String::as_str).chain(["x", "y", "z"]) {
+        writeln!(
+            file,
+            "  - name: {name}\n    cmd: /bin/sleep\n    args: ['60']"
+        )
+        .unwrap();
+        if name == root {
+            writeln!(file, "    depends_on: [x, y, z]").unwrap();
+        }
+    }
+    let mut command = spawn_daemon(&config, &[]);
+    let mut daemon = Daemon::spawn(&mut command);
+    assert!(wait_for_socket(&socket));
+    pin_alive_all(
+        &dir,
+        &socket,
+        &pins.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["s shutdown", "postgres"]);
+    let mut writer = master.take_writer().unwrap();
+    writer.write_all(b"s").unwrap();
+    wait_until(&captured, &[" shut down the daemon? ", "> cancel"]);
+    writer.write_all(b"\x1b[A\r").unwrap();
+    wait_until(&captured, &["necroproc is shutting down", root]);
+    wait_until_gone(&captured, "worker");
+    wait_until(&captured, &["necroproc is shutting down", "postgres"]);
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+    let raw = captured.lock().unwrap();
+    let output = String::from_utf8_lossy(&raw);
+    assert!(!output.contains("index outside of buffer"));
+    assert!(output.contains("daemon shut down"));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !daemon.exited() {
+        assert!(Instant::now() < deadline, "daemon never exited");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// THE GOODBYE PAGE THROUGH A SLOW SETTLE: postgres ignores SIGINT,
 /// so the kill ladder walks its three-second grace — the page lives
 /// inside it. Risen by the keyboard's Enter, the page locks the

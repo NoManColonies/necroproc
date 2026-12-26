@@ -1049,7 +1049,9 @@ THAT LEAVES THE TREE IS BACKSPACED AWAY: the leaving row HOLDS ITS
 LINE while its text is erased from the right, one cell every 5ms
 (the length the row's own — a 21-cell row takes 105ms), the line
 shutting on the backspace that takes the last cell (the row is
-never shown empty) and the rows below closing up then; the frozen
+never shown empty) and the rows below closing up then. Each paint
+updates the leaving line's position so the backspace follows it
+as rows above close and the tree recenters. The frozen
 text is the row's LAST PAINTED face, the nesting indent never
 erased, the erasure the clock's own (a redraw burst cannot
 fast-forward it, a stalled terminal drops the steps it missed); a

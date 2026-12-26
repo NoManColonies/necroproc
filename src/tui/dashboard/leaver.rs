@@ -36,9 +36,8 @@
 //! wider than the glass clipping honestly (the off-glass cells count
 //! first). THE HOLD walks the old slots — a ghost's slot holds its
 //! ghost, every other slot takes the next fresh line in order, the
-//! fresh lines not taken append — so the tree is the NEW tree with
-//! each ghost still standing where it was until the backspace that
-//! takes its last cell.
+//! fresh lines not taken append. Each ghost follows its line as gaps
+//! above it close.
 
 use std::collections::BTreeSet;
 use std::collections::HashMap;
@@ -66,8 +65,8 @@ use super::tree::leading_blanks;
 pub(crate) const BACKSPACE_STEP: u64 = 5;
 
 /// One leaving row: its LAST PAINTED line frozen, the slot it holds
-/// (a content index into the last paint's rows — the hold weaves it
-/// back at the same index), the nesting indent's width (never
+/// (a content index updated each paint as the hold places the
+/// line), the nesting indent's width (never
 /// erased), the backspace's own `Effect`, and the two clocks —
 /// `born`, the frame the ghost rose at, and `last`, the paint that
 /// last fed it (the feed eats the real time since, unclamped).
@@ -240,9 +239,9 @@ impl Leavers {
     /// become the HELD LIST — walk the old slots: a ghost's slot
     /// holds its ghost, every other slot takes the next fresh line
     /// in order, the fresh lines not taken append. The tree is
-    /// therefore the NEW tree with each ghost still standing where it
-    /// was (ghosts count, so the block never jumps sideways at a
-    /// birth), and the standing law — the clamp, the pad, the air,
+    /// therefore the NEW tree with each ghost counted. Empty slots
+    /// above a ghost close up, so record its new index as it lands.
+    /// The standing law — the clamp, the pad, the air,
     /// the scroll window — runs over the held list unchanged. The
     /// ghost's line rides ownerless: the ripple never reaches it, and
     /// a ripple its owner had in flight finds no row. `seen` becomes
@@ -258,7 +257,9 @@ impl Leavers {
         let mut held: Vec<NamedRow> = Vec::with_capacity(old_len + rows.len());
         let mut next = 0usize;
         for slot in 0..old_len {
-            if let Some(ghost) = self.flying.iter().find(|ghost| ghost.slot == slot) {
+            if let Some(ghost) = self.flying.iter_mut().find(|ghost| ghost.slot == slot) {
+                // held.len() <= slot: the walk cannot visit this ghost twice.
+                ghost.slot = held.len();
                 held.push((ghost.line.clone(), None));
             } else if next < rows.len() {
                 let owner = owners.get(next).cloned().flatten();
@@ -281,7 +282,7 @@ impl Leavers {
     /// and the effect eating the real time since its last feed
     /// (`now − last`, unclamped — the CLOCK's own law: one 55ms feed
     /// erases five, eleven 1ms feeds erase one). Slots are content
-    /// indices and the strip is read per paint, so a scroll, a resize
+    /// indices in this paint's held list, so a scroll, a resize
     /// or a re-root mid-flight re-lays the held list safely; a ghost
     /// scrolled out simply waits, its clock running from `born`.
     pub(crate) fn feed(
@@ -351,6 +352,7 @@ impl Leavers {
 /// glass clips honestly — the off-glass cells count FIRST
 /// (`hidden = cells − rect.width`), so the erasure reaches the glass
 /// exactly when the clock says the visible tail starts falling.
+/// A strip outside the frame skips any missing cells.
 pub(crate) fn backspace(cells: usize) -> Effect {
     let mut air = Cell::default();
     air.set_bg(theme::page());
@@ -371,7 +373,9 @@ pub(crate) fn backspace(cells: usize) -> Effect {
             let on_glass = erased.saturating_sub(hidden).min(ctx.area.width as usize);
             for index in 0..on_glass {
                 let x = ctx.area.x + ctx.area.width - index as u16 - 1;
-                buf[(x, ctx.area.y)] = air.clone();
+                if let Some(cell) = buf.cell_mut((x, ctx.area.y)) {
+                    *cell = air.clone();
+                }
             }
         },
     )

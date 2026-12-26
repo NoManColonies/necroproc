@@ -87,6 +87,121 @@ fn paint(
     );
 }
 
+/// A heading and seventeen survivors above a pinned root and seven
+/// dependencies. Only the first five departing rows fit the shutdown
+/// page. Each expires one step before its successor.
+#[test]
+fn the_shutdown_tree_recenters_while_the_bottom_ghost_flies() {
+    let area = Rect::new(0, 1, 80, 23);
+    let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
+    let mut leavers = Leavers::new();
+    let mut scroll = 0;
+    let now = Instant::now();
+    let mut rows = vec![Line::from("processes")];
+    let mut owners = vec![None];
+    for i in 1..26 {
+        let name = format!("p{i:02}");
+        let text = if i < 18 {
+            name.clone()
+        } else {
+            format!("{name}{}", "x".repeat(i))
+        };
+        rows.push(Line::from(text));
+        owners.push(Some(ProcessName::new(name)));
+    }
+    paint(
+        &mut buf,
+        area,
+        &rows,
+        &owners,
+        &mut scroll,
+        &mut leavers,
+        now,
+    );
+    for step in 0..=25 {
+        buf.reset();
+        let tick = now + Duration::from_millis(step * BACKSPACE_STEP);
+        paint(
+            &mut buf,
+            area,
+            &rows[..18],
+            &owners[..18],
+            &mut scroll,
+            &mut leavers,
+            tick,
+        );
+        let spent = (step as usize).saturating_sub(20);
+        let air = spent / 2;
+        assert_eq!(leavers.flying().len(), 5 - spent);
+        for (i, ghost) in leavers.flying().iter().enumerate() {
+            assert_eq!(ghost.slot, 18 + i);
+            assert_eq!(ghost.line, rows[18 + spent + i]);
+        }
+        for (i, line) in rows[..18].iter().chain(&rows[18 + spent..23]).enumerate() {
+            let text = line.to_string();
+            let erased = if i < 18 { 0 } else { step as usize };
+            let y = area.y + (air + i) as u16;
+            assert_eq!(
+                row_text(&buf, y, 0, 80).trim(),
+                &text[..text.len() - erased],
+                "step {step}, row {y}"
+            );
+        }
+    }
+    assert!(leavers.flying().is_empty());
+}
+
+#[test]
+fn a_scrolled_out_ghost_waits_for_its_next_visible_feed() {
+    let area = Rect::new(0, 0, 8, 2);
+    let mut buf = Buffer::empty(area);
+    let mut leavers = Leavers::new();
+    let now = Instant::now();
+    let mut scroll = 0;
+    let rows = ["gone", "stay", "here"].map(Line::from);
+    let owners = ["gone", "stay", "here"].map(|name| Some(ProcessName::new(name)));
+    paint(
+        &mut buf,
+        area,
+        &rows,
+        &owners,
+        &mut scroll,
+        &mut leavers,
+        now,
+    );
+    for (offset, steps) in [(0, 0), (1, 1), (0, 2)] {
+        scroll = offset;
+        buf.reset();
+        let tick = now + Duration::from_millis(steps * BACKSPACE_STEP);
+        paint(
+            &mut buf,
+            area,
+            &rows[1..],
+            &owners[1..],
+            &mut scroll,
+            &mut leavers,
+            tick,
+        );
+        assert_eq!(
+            leavers.flying()[0].last,
+            if offset == 1 { now } else { tick }
+        );
+        if offset == 1 {
+            assert_eq!(row_text(&buf, 0, 2, 4), "stay");
+            assert_eq!(row_text(&buf, 1, 2, 4), "here");
+        }
+    }
+    assert_eq!(row_text(&buf, 0, 2, 4), "go  ");
+}
+
+#[test]
+fn a_backspace_past_the_buffer_leaves_it_untouched() {
+    let mut buf = Buffer::with_lines(["safe"]);
+    let before = buf.clone();
+    backspace(4).process(FxDuration::from_millis(5), &mut buf, Rect::new(0, 1, 4, 1));
+    assert_eq!(buf, before);
+}
+
 /// A line's cells read off the buffer — the pins' read of one row.
 fn row_text(buf: &Buffer, y: u16, from: u16, len: usize) -> String {
     (0..len)

@@ -664,16 +664,17 @@ util · entity → error → config + schema + wire → supervisor → server �
   the last paint's held list (the first paint seeding silently, a
   line off the glass leaving silently, the promoted block's
   separator dropping at once), a leaving line birthing a ghost —
-  its last painted line frozen, its slot held — whose text is
+  its last painted line frozen — whose text is
   erased from the right one cell every 5ms (the length the row's
   own, the frame the clock's, the paint that finds the ghost spent
   shutting the line so the row is never shown empty), the seated
   category's switch silent (no leaver born, none still flying
   surviving it) while a real departure under a seat still
-  backspaces, the hold walking the old slots so the rows below
-  close up only when the last cell goes —,
-  the
-  selector's law: the gutter column leading with the keyboard
+  backspaces. The hold walks the old slots and records each ghost's
+  index in the new list as it places the line. The strip and the
+  line use that same index, scroll and vertical padding on each
+  paint; the backspace skips cells outside the buffer.
+  The selector's law: the gutter column leading with the keyboard
   selection's yellow `>`, the mouse hover's cyan `>` and row-end's
   `<` (hover winning the gutter when they coincide), the
   `PANEL_SELECT` backdrop retired — a selected row keeps its
