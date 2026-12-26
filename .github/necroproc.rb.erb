@@ -1,0 +1,33 @@
+class Necroproc < Formula
+  desc "<%= description %>"
+  homepage "https://github.com/NoManColonies/necroproc"
+  license "MIT"
+
+  raise "necroproc requires macOS (Apple Silicon or Intel)" unless OS.mac?
+
+<% if system == "big_sur" -%>
+  depends_on :macos # Both binaries run on macOS 11 or later, Homebrew's minimum.
+<% else -%>
+  depends_on macos: :<%= system %>
+<% end -%>
+
+  on_macos do
+    on_arm do
+      url "https://github.com/NoManColonies/necroproc/releases/download/<%= tag %>/<%= assets.fetch("arm64").first %>"
+      sha256 "<%= assets.fetch("arm64").last %>"
+    end
+    on_intel do
+      url "https://github.com/NoManColonies/necroproc/releases/download/<%= tag %>/<%= assets.fetch("x86_64").first %>"
+      sha256 "<%= assets.fetch("x86_64").last %>"
+    end
+  end
+
+  def install
+    bin.install "necroproc"
+    prefix.install "LICENSE"
+  end
+
+  test do
+    assert_equal "necroproc <%= tag %>.0", shell_output("#{bin}/necroproc --version").strip
+  end
+end

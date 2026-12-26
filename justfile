@@ -30,12 +30,13 @@ cargo *args:
     done
     exec devcontainer exec $remote_env --workspace-folder "$PWD" cargo {{args}}
 
-# Install necroproc for this machine — THE ONE HOST-NATIVE CARGO FACE
+# Install necroproc for this machine — the other host-native build
+# runs on the macOS release runners, with both native knobs unset
 # (the ruling: the tree's faces ride the container, but a container
 # build is a Linux ELF and the host's own consumers cannot execute it —
 # the recording rig spawns necroproc as a macOS process, and the
 # user's TUI session runs host-native). Native-CPU codegen, inline so
-# the flag never leaks; both binaries onto your PATH. The engine's C
+# the flag never leaks; necroproc onto your PATH. The engine's C
 # library follows the same law: `LIBGHOSTTY_VT_SYS_CPU=native` beside
 # the flag (the sys crate defaults to Zig's `baseline` — built to run
 # anywhere, slower here). That build wants Zig 0.17.1 on the host's

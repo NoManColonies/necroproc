@@ -44,6 +44,15 @@ truth.
 
 ## Getting started
 
+On macOS (Apple Silicon or Intel), install the prebuilt binary with Homebrew
+starting with the 0.6 release:
+
+```sh
+brew install NoManColonies/tap/necroproc
+```
+
+To build from source:
+
 This project use Rust 1.100.1 pinned via `rust-toolchain.toml` (rustup should
 fetch this automatically)
 

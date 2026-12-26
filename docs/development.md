@@ -17,7 +17,10 @@ and the debugging idioms that the tree has already paid for.
   minor, so the pin moves with the engine, at a seal. `just install`
   needs the same Zig on the HOST's PATH: the official tarball for the
   machine, which links against the current SDKs (the 0.15 line's did
-  not — the reason the engine moved to 1.1.0 here).
+  not — the reason the engine moved to 1.1.0 here). Each macOS release
+  runner downloads its own official Zig archive and checks the SHA-256
+  pinned in `.github/workflows/release.yml` against the bytes. Update
+  both hashes from `https://ziglang.org/download/index.json` with the pin.
 - **Formatting is nightly rustfmt** with `imports_granularity = "Item"`
   (`rustfmt.toml`): run `cargo +nightly fmt` after every change; `cargo
   +nightly fmt --check` must be canonical.
@@ -30,8 +33,9 @@ and the debugging idioms that the tree has already paid for.
 
 ## The development container
 
-Every cargo invocation rides the dev container — same commands, one seat
-moved. The rig is the Dev Containers standard (containers.dev, the open
+Development cargo commands ride the dev container. The two macOS builds
+run natively: `just install` and the release workflow.
+The rig is the Dev Containers standard (containers.dev, the open
 multi-vendor specification): `.devcontainer/devcontainer.json` is its one
 source, driven by the `devcontainer` CLI (node rides nvm — the committed
 `.nvmrc` pins the version; `nvm use` is the CLI's first breath; node is
@@ -80,16 +84,14 @@ the CLI's runtime alone).
   `docker volume rm` them; a rustup home can migrate instead of
   re-fetching — one `docker run` copying the old volume into
   `.cache/rustup-home/`.
-- **One toolchain truth, two seats.** `rust-toolchain.toml` rides the
+- **Toolchains.** `rust-toolchain.toml` rides the
   mount and rustup honors it inside; the post-create installs nightly
   rustfmt beside it (the fmt gate's tool) and clippy + rust-analyzer
   as the pinned toolchain's components — any editor's LSP finds its
-  analyzer in-container. The HOST ARTIFACT is the one named exception:
-  `just install` builds natively on the host (both binaries onto the
-  PATH) — a container build is a Linux ELF, and the host's own
-  consumers cannot execute it: the recording rig spawns `necroproc` as
-  a macOS process, and the user's TUI session runs host-native. Every
-  other cargo face — gates, schema, tests — rides the container.
+  analyzer in-container. The container builds Linux ELF binaries.
+  `just install` uses the host's `+stable` and tunes `necroproc` for
+  this CPU. The macOS release runners use the pinned toolchain and
+  portable CPU defaults. Gates, schema and tests stay in the container.
 - **The strays stay inside.** The container's daemons and UDS sockets
   live in the container; nothing leaks to the host census. Git stays a
   host act. The seat runs the battery serially (`RUST_TEST_THREADS=1`
@@ -166,6 +168,55 @@ commands are unchanged; their seat is the container:
 
 A change is not done because its own test passes; it is done when the whole
 suite passes three times in a row.
+
+## Releases
+
+**One-time setup.** The public `NoManColonies/homebrew-tap` repository
+needs a default branch. In `NoManColonies/necroproc`, set the Actions
+repository secret `HOMEBREW_TAP_TOKEN` to a fine-grained PAT with
+**Contents: Read and write** on `homebrew-tap` alone. Only the final
+push uses it. The draft uses the source repository's `GITHUB_TOKEN`.
+
+**Rehearse before tagging.** Once the Release workflow is on the default
+branch, run `gh workflow run release.yml --ref <branch>`. Download the
+`rehearsal` artifact with `gh run download <run-id> -n rehearsal -D <dir>`.
+This run leaves releases and the tap untouched. In the download directory:
+
+1. Run `shasum -a 256 -c SHA256SUMS` and extract the archive for this Mac
+   into an empty directory. Each archive contains `necroproc` and `LICENSE`.
+2. Use the binary's absolute path for `--version`, `otool -L` and `otool -l`.
+   Check the crate version, system libraries and minimum macOS version.
+   For a live smoke test use a throwaway `HOME`, working directory, config
+   and short `NECROPROC_SOCKET`. Stop only that home's daemon with SIGINT
+   to its `daemon.pid`. Leave the seated daemon alone.
+
+**Tag and review.** Run the gates and `just cargo audit` before pushing
+the bare tag `X.Y`. The tagged commit must contain the workflow, crate
+version `X.Y.0`, its lockfile and the `## X.Y.0 — date` changelog section.
+The workflow builds `necroproc` with `--release --locked` on Apple Silicon
+and Intel. The engine uses Zig's baseline CPU. The binaries retain the
+linker's signature behavior; there is no Developer ID or notarization.
+Review the draft's verbatim changelog section, both
+`necroproc-X.Y-<target>.tar.gz` files and `SHA256SUMS`, then publish the
+draft by hand. Never move a tag or replace an asset. Fixes get a new tag.
+
+**Publication updates the tap.** The published release triggers a fresh
+download. `.github/release.rb` recomputes both hashes, checks the manifest,
+architecture, system linkage and absence of Cellar paths, and renders
+`.github/necroproc.rb.erb`. The higher deployment floor covers both Macs;
+macOS 11 is Homebrew's minimum. These are relocatable upstream archives,
+so the bottle-only `:any_skip_relocation` setting does not apply. Homebrew
+reads `X.Y` from the URL; `brew test` checks `X.Y.0`. The runner audits
+both architectures before pushing `Formula/necroproc.rb` to the tap's
+default branch. Change the template here to change future renders.
+
+**Check the installation.** Run `brew install NoManColonies/tap/necroproc`,
+`brew audit NoManColonies/tap/necroproc` and `brew test NoManColonies/tap/necroproc`.
+Compare `"$(brew --prefix)/bin/necroproc" --version` with the source
+install by full path. PATH order determines which client runs. A new
+daemon uses its summoner's binary; a running daemon keeps its version
+through `brew upgrade` until restarted. A mismatch warns and the client
+can still connect. `brew uninstall necroproc` removes the Homebrew copy.
 
 ## The dependency ritual
 
