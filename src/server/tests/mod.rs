@@ -151,6 +151,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
         crate::config::ResolvedConfig {
             task_categories: Default::default(),
             task_parameters: Default::default(),
+            task_order: Vec::new(),
             tasks: Default::default(),
             server: None,
             categories: Vec::new(),
@@ -650,6 +651,7 @@ processes:
     let resolved =
         crate::config::normalize(loaded, std::path::Path::new("/home/tester")).expect("normalize");
     let described = super::lifecycle::describe_of(&resolved);
+    assert!(described.tasks.is_empty());
 
     let sidecar = described
         .processes

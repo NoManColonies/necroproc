@@ -96,6 +96,18 @@ Errors are non-2xx statuses with an `ApiError` body:
 
 ## REST endpoints
 
+`GET /describe` returns `DescribeResponse { processes, tasks }`. Processes
+are sorted by name. Tasks follow declaration order. Clients treat a missing
+`tasks` field from a 0.6 daemon as an empty list and filter both lists
+locally for `describe NAME`.
+
+Each `TaskDescription` contains `name`, the unexpanded `command` (`cmd`
+and static `args` joined with spaces), `parameters`, `depends_on`,
+`categories` and `secrets` (keychain names only). Positional parameters
+appear in declaration order with `name` and `kind` (`required`, `optional`
+or `wildcard`). An optional parameter with a default includes the `default`
+string. For example: `{"name":"schema","kind":"optional","default":"public"}`.
+
 | Verb & path | Body | Reply |
 |---|---|---|
 | `GET /health` | — | `HealthFrame { version, sealed }` — liveness, daemon version and whether an intact seal covers the applied config. Missing `sealed` defaults to false. A missing version reads as UNKNOWN and triggers the mismatch check. |

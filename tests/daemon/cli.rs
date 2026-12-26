@@ -768,7 +768,7 @@ fn the_pin_takes_categories_refuses_the_mix_and_speaks_the_dropped_preset() {
 /// The describe verb end-to-end: the REAL CLI against the REAL daemon,
 /// the markdown face byte-exact. The config carries every shape at
 /// once — the default-pin fallback (the top speaks staging's prose and
-/// its `##` repeats it), a sparse sibling section, the shorthand's own
+/// its `###` repeats it), a sparse sibling section, the shorthand's own
 /// facts — and the name filter plus the unknown-name refusal ride the
 /// same daemon.
 #[test]
@@ -785,7 +785,7 @@ fn describe_speaks_the_catalogs_markdown() {
         format!(
             "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\ncategories: [backend, data]\n\nprocesses:\n  - name: api\n    categories: [backend]\n    default_pin_preset: staging\n    presets:\n      - name: staging\n        cmd: cargo\n        args: [run, --bin, api, --release]\n        summary: The staging variant.\n        description: What staging runs like.\n        depends_on: [postgres]\n      - name: dev\n        cmd: cargo\n        args: [run, --bin, api]\n  - name: postgres\n    cmd: {poltergeist}\n    args: [--stdout-text, wal-flush, --stdout-every, 200]\n    categories: [data]\n    summary: The wal keeper.\n    description: The dependency every stack grows from.\n",
             socket.display()
-        ),
+        ) + "\ntasks:\n  - name: migrate\n    cmd: run\n    parameters: [{name: db, spec: required}]\n",
     )
     .expect("write the temp config");
 
@@ -804,23 +804,23 @@ fn describe_speaks_the_catalogs_markdown() {
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let expected = format!(
-        "# api\n\n\
+        "# Processes\n\n## api\n\n\
          - **Summary:** The staging variant.\n\
          - **Description:** What staging runs like.\n\
          - **Categories:** backend\n\
          - **Pin:** `necroproc pin api`\n\
          - **Unpin:** `necroproc unpin api`\n\
          - **Presets:** dev, staging\n\n\
-         ## dev\n\n\
+         ### dev\n\n\
          - **Command:** `cargo run --bin api`\n\
          - **Pin:** `necroproc pin api --preset dev`\n\n\
-         ## staging\n\n\
+         ### staging\n\n\
          - **Summary:** The staging variant.\n\
          - **Description:** What staging runs like.\n\
          - **Command:** `cargo run --bin api --release`\n\
          - **Dependencies:** postgres\n\
          - **Pin:** `necroproc pin api --preset staging`\n\n\
-         # postgres\n\n\
+         ## postgres\n\n\
          - **Summary:** The wal keeper.\n\
          - **Description:** The dependency every stack grows from.\n\
          - **Categories:** data\n\
@@ -828,14 +828,27 @@ fn describe_speaks_the_catalogs_markdown() {
          - **Pin:** `necroproc pin postgres`\n\
          - **Unpin:** `necroproc unpin postgres`\n"
     );
-    assert_eq!(stdout, expected, "the whole catalog, byte-exact");
+    let tasks = "# Tasks\n\n## migrate\n\n\
+                 - **Command:** `run`\n\
+                 - **Parameters:** `db` (required)\n\
+                 - **Exec:** `necroproc exec migrate <db>`\n\
+                 - **Abort:** `necroproc abort migrate`\n\
+                 - **Inspect:** `necroproc inspect migrate`\n";
+    assert_eq!(
+        stdout,
+        format!("{expected}\n{tasks}"),
+        "the whole catalog, byte-exact"
+    );
+    let output = run_cli(&dir, &["describe", "migrate"]);
+    assert!(output.status.success(), "{:?}", output.status);
+    assert_eq!(output.stdout, tasks.as_bytes());
 
     // A named pick: one block alone, byte-exact.
     let output = run_cli(&dir, &["describe", "postgres"]);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let expected = format!(
-        "# postgres\n\n\
+        "# Processes\n\n## postgres\n\n\
          - **Summary:** The wal keeper.\n\
          - **Description:** The dependency every stack grows from.\n\
          - **Categories:** data\n\
@@ -850,7 +863,10 @@ fn describe_speaks_the_catalogs_markdown() {
     let output = run_cli(&dir, &["describe", "ghost"]);
     assert_eq!(output.status.code(), Some(1), "the unknown refuses");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("no such process: ghost"), "{stderr}");
+    assert!(
+        stderr.contains("no such process or task: ghost"),
+        "{stderr}"
+    );
 
     // The guard's Drop speaks the graceful SIGINT (children pruned,
     // socket unlinked) — the raw shutdown POST is the suite's
@@ -895,7 +911,7 @@ fn describe_summons_the_daemon_when_none_answers() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert_eq!(
         stdout,
-        "# api\n\n\
+        "# Processes\n\n## api\n\n\
          - **Summary:** The idle sentinel.\n\
          - **Command:** `top`\n\
          - **Pin:** `necroproc pin api`\n\

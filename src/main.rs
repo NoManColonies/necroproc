@@ -113,11 +113,11 @@ enum Command {
         #[arg(value_name = "NAME")]
         name: Option<String>,
     },
-    /// Print the configured processes' Markdown description — the whole
+    /// Describe processes and tasks in Markdown — the whole
     /// catalog, or one NAME. Daemon-backed: a cold daemon rises to
     /// answer, so a bare describe works with nothing running
     Describe {
-        /// Describe only this process (an unknown name refuses)
+        /// Describe only this process or task (an unknown name refuses)
         #[arg(value_name = "NAME")]
         name: Option<String>,
     },

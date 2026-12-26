@@ -287,20 +287,48 @@ pub struct CategorySummary {
     pub members: Vec<ProcessName>,
 }
 
-/// `GET /describe` — the catalog's self-description: every configured
-/// process with its prose, its categories, and its launch facts, in
-/// the resolved map's own order (name-sorted). One route serves all —
-/// the describe verb filters client-side; there is no per-name route.
+/// `GET /describe` — processes in name order and tasks in declaration
+/// order. The describe verb filters by name client-side.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct DescribeResponse {
     pub processes: Vec<ProcessDescription>,
+    #[serde(default)]
+    pub tasks: Vec<TaskDescription>,
+}
+
+/// A task's static command and the positional values appended at execution.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct TaskDescription {
+    pub name: ProcessName,
+    pub command: String,
+    pub parameters: Vec<ParameterDescription>,
+    pub depends_on: Vec<ProcessName>,
+    pub categories: Vec<CategoryName>,
+    /// Keychain names only, qualified outside the default namespace.
+    pub secrets: Vec<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ParameterDescription {
+    Required {
+        name: String,
+    },
+    Optional {
+        name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        default: Option<String>,
+    },
+    Wildcard {
+        name: String,
+    },
 }
 
 /// One configured process's description. The top-level prose is the
 /// IMPLICIT default preset's when the process is one (no explicit
 /// `presets` — its shorthand spoke), else the DEFAULT-PIN preset's
 /// (the variant a bare pin raises): `summary`/`description` appear
-/// whenever data exists, a fallback deliberately duplicating its `##`
+/// whenever data exists, a fallback deliberately duplicating its `###`
 /// section. Top-level `command`/`depends_on` ride ONLY for an
 /// implicit-default process — a multi-preset process speaks per-preset
 /// below.
@@ -328,7 +356,7 @@ pub struct ProcessDescription {
     pub deferred: bool,
     /// The EXPLICIT presets only — an implicit-default process serves
     /// an empty vec (its facts spoke at top level; no duplicate
-    /// `## default`).
+    /// `### default`).
     pub presets: Vec<PresetDescription>,
 }
 

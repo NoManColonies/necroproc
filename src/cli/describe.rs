@@ -5,17 +5,11 @@
 //! included. One route serves all; a NAME filters client-side (an
 //! unknown name refuses — the themed error line, exit failure).
 //!
-//! The markdown prints PLAIN (agent-parseable text: no theme, no
-//! glyphs — the styled voice stays for the error line only). The face:
-//! a `# name` block per process with labeled bullets (`Summary`,
-//! `Description`, `Categories`, the backticked `Command`, `Dependencies`,
-//! the backticked control pair `Pin`/`Unpin` — how the process is raised
-//! and lowered — and `Presets`, flat, when explicit presets exist), a
-//! `## preset` section beneath per explicit preset, each carrying its
-//! own `--preset` pin form. Absent fields and empty lists skip their
-//! bullets; values ride VERBATIM (the config author speaks markdown
-//! already — no escaping); the payload's own order is preserved; an
-//! empty catalog prints nothing, exit 0.
+//! Plain Markdown: `# Processes` then `# Tasks`, each with `## name`
+//! entries in payload order. Processes carry Pin/Unpin and a `### preset`
+//! section per explicit preset. Tasks show positional parameters and
+//! Exec/Abort/Inspect. Prose is verbatim. Empty sections and absent
+//! bullets disappear; an empty catalog prints nothing, exit 0.
 
 use std::io::stdout;
 use std::path::Path;
@@ -28,63 +22,109 @@ use crate::entity::ProcessName;
 use crate::error::cli::Error;
 use crate::error::cli::VerdictSnafu;
 use crate::wire::DescribeResponse;
+use crate::wire::ParameterDescription;
 use crate::wire::PresetDescription;
 use crate::wire::ProcessDescription;
+use crate::wire::TaskDescription;
 
 /// `describe [NAME]` — fetch the catalog's self-description, filter to
-/// one process when a name rides, render the markdown face, print it.
+/// one process or task when named, render the markdown face, print it.
 /// The whole verb is one read; the daemon it wakes stays standing.
 pub async fn describe(name: Option<String>, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, "describe");
     let response: DescribeResponse = client.get_json("/describe").await?;
-    let rendered = render(select(&response, name.as_deref())?);
+    let rendered = render(&select(response, name.as_deref())?);
     let mut out = stdout();
     emit(&mut out, rendered.as_bytes())
 }
 
-/// The name filter: no name walks the whole payload (its own order);
-/// a name picks its one process; an unknown name refuses — the same
-/// words the daemon's own 404s speak (`no such process: …`), carried
-/// to `main`'s themed error line.
-fn select<'a>(
-    response: &'a DescribeResponse,
-    name: Option<&str>,
-) -> Result<Vec<&'a ProcessDescription>, Error> {
-    match name {
-        None => Ok(response.processes.iter().collect()),
-        Some(name) => match response.processes.iter().find(|p| p.name.as_str() == name) {
-            Some(process) => Ok(vec![process]),
-            None => Err(VerdictSnafu {
-                message: format!("no such process: {name}"),
+/// Names are unique across both lists.
+fn select(mut response: DescribeResponse, name: Option<&str>) -> Result<DescribeResponse, Error> {
+    if let Some(name) = name {
+        response.processes.retain(|p| p.name.as_str() == name);
+        response.tasks.retain(|t| t.name.as_str() == name);
+        if response.processes.is_empty() && response.tasks.is_empty() {
+            return Err(VerdictSnafu {
+                message: format!("no such process or task: {name}"),
             }
-            .build()),
-        },
+            .build());
+        }
     }
+    Ok(response)
 }
 
-/// The markdown face: one `# name` block per process, blank-line
-/// separated, the payload's order kept. Ends with a single newline
-/// (the last bullet's) — an empty catalog renders the empty string.
-fn render<'a>(processes: impl IntoIterator<Item = &'a ProcessDescription>) -> String {
+fn render(response: &DescribeResponse) -> String {
     let mut out = String::new();
-    for (index, process) in processes.into_iter().enumerate() {
-        if index > 0 {
-            out.push('\n');
-        }
+    if !response.processes.is_empty() {
+        out.push_str("# Processes\n");
+    }
+    for process in &response.processes {
         render_process(&mut out, process);
     }
+    if !response.tasks.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("# Tasks\n");
+    }
+    for task in &response.tasks {
+        render_task(&mut out, task);
+    }
     out
+}
+
+fn render_task(out: &mut String, task: &TaskDescription) {
+    let name = task.name.as_str();
+    out.push_str(&format!("\n## {name}\n\n"));
+    code_bullet(out, "Command", &task.command);
+    let mut exec = format!("necroproc exec {name}");
+    let mut parameters = Vec::new();
+    for parameter in &task.parameters {
+        let (label, slot) = match parameter {
+            ParameterDescription::Required { name } => {
+                (format!("`{name}` (required)"), format!("<{name}>"))
+            }
+            ParameterDescription::Optional { name, default } => {
+                let label = match default {
+                    Some(value) => format!("`{name}` (optional, default: `{value}`)"),
+                    None => format!("`{name}` (optional)"),
+                };
+                (label, format!("[{name}]"))
+            }
+            ParameterDescription::Wildcard { name } => {
+                (format!("`{name}` (wildcard)"), format!("[{name}...]"))
+            }
+        };
+        parameters.push(label);
+        exec.push(' ');
+        exec.push_str(&slot);
+    }
+    names_bullet(out, "Parameters", parameters.iter().map(String::as_str));
+    names_bullet(
+        out,
+        "Dependencies",
+        task.depends_on.iter().map(ProcessName::as_str),
+    );
+    names_bullet(
+        out,
+        "Categories",
+        task.categories.iter().map(CategoryName::as_str),
+    );
+    names_bullet(out, "Secrets", task.secrets.iter().map(String::as_str));
+    code_bullet(out, "Exec", &exec);
+    code_bullet(out, "Abort", &format!("necroproc abort {name}"));
+    code_bullet(out, "Inspect", &format!("necroproc inspect {name}"));
 }
 
 /// One process's block: the header, then its body — the bullets
 /// (Summary, Description, Categories, Command, Dependencies, Secrets
 /// — absent ones skipped), the control pair (Pin/Unpin — EVERY
 /// process speaks them), `Presets` when explicit presets exist, and a
-/// `## preset` section per explicit preset. The control pair keeps every block's
+/// `### preset` section per explicit preset. The control pair keeps every block's
 /// body non-empty; the walk's separator (one blank line) never doubles.
 fn render_process(out: &mut String, process: &ProcessDescription) {
-    out.push_str("# ");
+    out.push_str("\n## ");
     out.push_str(process.name.as_str());
     out.push('\n');
     let mut body = String::new();
@@ -138,7 +178,7 @@ fn render_preset(out: &mut String, process: &str, preset: &PresetDescription) {
     if !out.is_empty() {
         out.push('\n');
     }
-    out.push_str("## ");
+    out.push_str("### ");
     out.push_str(preset.name.as_str());
     out.push('\n');
     let mut body = String::new();
@@ -173,7 +213,7 @@ fn render_preset(out: &mut String, process: &str, preset: &PresetDescription) {
 /// as one spawnable line each. The bare `pin <name>` is always valid
 /// (every process has a resolvable default-pin preset — explicit or
 /// first-in-list); `unpin <name>` takes no preset at all, so it rides
-/// process-level only, never inside a `##` section.
+/// process-level only, never inside a `###` section.
 fn control_bullets(out: &mut String, process: &str) {
     code_bullet(out, "Pin", &format!("necroproc pin {process}"));
     code_bullet(out, "Unpin", &format!("necroproc unpin {process}"));
@@ -226,7 +266,14 @@ mod tests {
     use super::*;
     use crate::entity::PresetName;
 
-    /// A bare process: nothing but its name — every bullet skipped.
+    fn processes(processes: Vec<ProcessDescription>) -> String {
+        render(&DescribeResponse {
+            processes,
+            tasks: vec![],
+        })
+    }
+
+    /// A bare process: nothing but its name and controls.
     fn described(name: &str) -> ProcessDescription {
         ProcessDescription {
             name: ProcessName::new(name),
@@ -267,10 +314,10 @@ mod tests {
         process.command = Some("cargo run --bin api -- --port 8080".to_owned());
         process.depends_on = vec![ProcessName::new("postgres"), ProcessName::new("redis")];
 
-        let rendered = render(&[process]);
+        let rendered = processes(vec![process]);
         assert_eq!(
             rendered,
-            "# api\n\
+            "# Processes\n\n## api\n\
              \n\
              - **Summary:** Short summary of the process.\n\
              - **Description:** Longer description.\n\
@@ -295,10 +342,10 @@ mod tests {
         staging.secrets = vec![String::from("staging-db")];
         process.presets = vec![staging];
 
-        let rendered = render(&[process]);
+        let rendered = processes(vec![process]);
         assert_eq!(
             rendered,
-            "# api\n\
+            "# Processes\n\n## api\n\
              \n\
              - **Dependencies:** postgres\n\
              - **Secrets:** db-pass, api-token\n\
@@ -306,7 +353,7 @@ mod tests {
              - **Unpin:** `necroproc unpin api`\n\
              - **Presets:** staging\n\
              \n\
-             ## staging\n\
+             ### staging\n\
              \n\
              - **Command:** `cargo run --bin api`\n\
              - **Secrets:** staging-db\n\
@@ -316,7 +363,7 @@ mod tests {
 
     /// THE MULTI-PRESET FACE — the byte-pinned contract: the top speaks
     /// the default-pin preset's prose (deliberately duplicating its
-    /// `##` section), the top command stays absent, a sparse section
+    /// `###` section), the top command stays absent, a sparse section
     /// skips its absent bullets, the payload's order rules — and the
     /// control surface rides: the flat `Presets` bullet (payload order,
     /// comma-joined), the bare pair at the process level, each section
@@ -334,10 +381,10 @@ mod tests {
         // The resolved map's own order (name-sorted) carries through.
         process.presets = vec![dev, staging];
 
-        let rendered = render(&[process]);
+        let rendered = processes(vec![process]);
         assert_eq!(
             rendered,
-            "# api\n\
+            "# Processes\n\n## api\n\
              \n\
              - **Summary:** The staging variant.\n\
              - **Categories:** backend\n\
@@ -345,12 +392,12 @@ mod tests {
              - **Unpin:** `necroproc unpin api`\n\
              - **Presets:** dev, staging\n\
              \n\
-             ## dev\n\
+             ### dev\n\
              \n\
              - **Command:** `cargo run --bin api`\n\
              - **Pin:** `necroproc pin api --preset dev`\n\
              \n\
-             ## staging\n\
+             ### staging\n\
              \n\
              - **Summary:** The staging variant.\n\
              - **Command:** `cargo run --bin api --release`\n\
@@ -366,10 +413,10 @@ mod tests {
     fn the_command_rides_verbatim() {
         let mut process = described("api");
         process.command = Some("cargo run --bin $BIN -- --port $PORT".to_owned());
-        let rendered = render(&[process]);
+        let rendered = processes(vec![process]);
         assert_eq!(
             rendered,
-            "# api\n\n\
+            "# Processes\n\n## api\n\n\
              - **Command:** `cargo run --bin $BIN -- --port $PORT`\n\
              - **Pin:** `necroproc pin api`\n\
              - **Unpin:** `necroproc unpin api`\n"
@@ -384,54 +431,107 @@ mod tests {
     fn the_walk_keeps_the_payloads_order_and_the_empty_catalog_renders_nothing() {
         let web = described("web");
         let api = described("api");
-        let rendered = render([&api, &web]);
+        let rendered = processes(vec![api, web]);
         assert_eq!(
             rendered,
-            "# api\n\
+            "# Processes\n\n## api\n\
              \n\
              - **Pin:** `necroproc pin api`\n\
              - **Unpin:** `necroproc unpin api`\n\
              \n\
-             # web\n\
+             ## web\n\
              \n\
              - **Pin:** `necroproc pin web`\n\
              - **Unpin:** `necroproc unpin web`\n",
             "the payload's order, blank-line separated, one trailing newline"
         );
 
-        let rendered = render(Vec::<&ProcessDescription>::new());
+        let rendered = processes(vec![]);
         assert_eq!(rendered, "", "an empty catalog renders nothing");
     }
 
-    /// The name filter: no name walks all; a name picks its one block
-    /// (by name — never by seat); an unknown name refuses with the
-    /// daemon's own words.
+    fn task() -> TaskDescription {
+        TaskDescription {
+            name: ProcessName::new("migrate"),
+            command: "run $BIN".into(),
+            parameters: vec![],
+            depends_on: vec![],
+            categories: vec![],
+            secrets: vec![],
+        }
+    }
+
+    #[test]
+    fn task_parameters_and_controls_follow_declaration_order() {
+        use ParameterDescription::*;
+        let mut migration = task();
+        migration.parameters = vec![
+            Required { name: "db".into() },
+            Optional {
+                name: "schema".into(),
+                default: Some("public".into()),
+            },
+            Optional {
+                name: "table".into(),
+                default: None,
+            },
+            Wildcard {
+                name: "files".into(),
+            },
+        ];
+        migration.depends_on.push(ProcessName::new("postgres"));
+        migration.categories.push(CategoryName::new("data"));
+        migration.secrets.push("prod/db".into());
+        assert_eq!(
+            render(&DescribeResponse {
+                processes: vec![],
+                tasks: vec![migration]
+            }),
+            "# Tasks\n\n## migrate\n\n\
+             - **Command:** `run $BIN`\n\
+             - **Parameters:** `db` (required), `schema` (optional, default: `public`), `table` (optional), `files` (wildcard)\n\
+             - **Dependencies:** postgres\n\
+             - **Categories:** data\n\
+             - **Secrets:** prod/db\n\
+             - **Exec:** `necroproc exec migrate <db> [schema] [table] [files...]`\n\
+             - **Abort:** `necroproc abort migrate`\n\
+             - **Inspect:** `necroproc inspect migrate`\n"
+        );
+    }
+
     #[test]
     fn the_name_filter_picks_one_and_the_unknown_refuses() {
         let mut web = described("web");
         web.command = Some("npm run dev".to_owned());
         let api = described("api");
         let response = DescribeResponse {
-            processes: vec![api, web],
+            processes: vec![api.clone(), web.clone()],
+            tasks: vec![task()],
         };
 
-        let picked = select(&response, Some("web")).expect("the named pick answers");
-        let names: Vec<_> = picked.iter().map(|p| p.name.as_str()).collect();
-        assert_eq!(names, vec!["web"], "the one block, alone");
+        let picked = |name| render(&select(response.clone(), name).unwrap());
+        assert_eq!(picked(Some("web")), processes(vec![web.clone()]));
+        let tasks = "# Tasks\n\n## migrate\n\n\
+                     - **Command:** `run $BIN`\n\
+                     - **Exec:** `necroproc exec migrate`\n\
+                     - **Abort:** `necroproc abort migrate`\n\
+                     - **Inspect:** `necroproc inspect migrate`\n";
+        assert_eq!(picked(Some("migrate")), tasks);
+        assert_eq!(
+            picked(None),
+            format!("{}\n{tasks}", processes(vec![api, web]))
+        );
 
-        let all = select(&response, None).expect("the nameless walk answers");
-        assert_eq!(all.len(), 2, "no name walks the whole payload");
-
-        let verdict = select(&response, Some("ghost"));
+        let verdict = select(response, Some("ghost"));
         let err = verdict.expect_err("the unknown name refuses");
         assert!(
-            err.to_string().contains("no such process: ghost"),
-            "the daemon's own words: {err}"
+            err.to_string().contains("no such process or task: ghost"),
+            "{err}"
         );
     }
 
     /// DEFERRED BULLETS: `- **Deferred:** true` prints on an
-    /// implicit-default deferred process and on each deferred `## preset`
+    /// implicit-default deferred process and on each deferred `### preset`
     /// section, and is omitted whenever `deferred` is `false`.
     #[test]
     fn deferred_bullet_renders_only_when_true_on_process_and_presets() {
@@ -439,8 +539,8 @@ mod tests {
         sidecar.command = Some("node sidecar.js".to_owned());
         sidecar.deferred = true;
         assert_eq!(
-            render(&[sidecar]),
-            "# sidecar\n\
+            processes(vec![sidecar]),
+            "# Processes\n\n## sidecar\n\
              \n\
              - **Command:** `node sidecar.js`\n\
              - **Deferred:** true\n\
@@ -454,20 +554,20 @@ mod tests {
         let fg = preset("fg", "node fg.js");
         worker.presets = vec![bg, fg];
         assert_eq!(
-            render(&[worker]),
-            "# worker\n\
+            processes(vec![worker]),
+            "# Processes\n\n## worker\n\
              \n\
              - **Pin:** `necroproc pin worker`\n\
              - **Unpin:** `necroproc unpin worker`\n\
              - **Presets:** bg, fg\n\
              \n\
-             ## bg\n\
+             ### bg\n\
              \n\
              - **Command:** `node bg.js`\n\
              - **Deferred:** true\n\
              - **Pin:** `necroproc pin worker --preset bg`\n\
              \n\
-             ## fg\n\
+             ### fg\n\
              \n\
              - **Command:** `node fg.js`\n\
              - **Pin:** `necroproc pin worker --preset fg`\n"

@@ -515,13 +515,20 @@
     },
     "DescribeResponse": {
       "title": "DescribeResponse",
-      "description": "`GET /describe` — the catalog's self-description: every configured\nprocess with its prose, its categories, and its launch facts, in\nthe resolved map's own order (name-sorted). One route serves all —\nthe describe verb filters client-side; there is no per-name route.",
+      "description": "`GET /describe` — processes in name order and tasks in declaration\norder. The describe verb filters by name client-side.",
       "type": "object",
       "properties": {
         "processes": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/DescribeResponse/$defs/ProcessDescription"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/DescribeResponse/$defs/TaskDescription"
           }
         }
       },
@@ -532,6 +539,64 @@
         "CategoryName": {
           "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
           "type": "string"
+        },
+        "ParameterDescription": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "required"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "optional"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "wildcard"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            }
+          ]
         },
         "PresetDescription": {
           "description": "One explicit preset's description — the variant's own facts. The\nlaunch line is the same AS-WRITTEN cast (a preset always has its\n`cmd`).",
@@ -586,7 +651,7 @@
           "type": "string"
         },
         "ProcessDescription": {
-          "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `##`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
+          "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `###`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
           "type": "object",
           "properties": {
             "categories": {
@@ -623,7 +688,7 @@
               "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
             },
             "presets": {
-              "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`## default`).",
+              "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`### default`).",
               "type": "array",
               "items": {
                 "$ref": "#/$defs/DescribeResponse/$defs/PresetDescription"
@@ -654,6 +719,51 @@
         "ProcessName": {
           "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
           "type": "string"
+        },
+        "TaskDescription": {
+          "description": "A task's static command and the positional values appended at execution.",
+          "type": "object",
+          "properties": {
+            "categories": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/CategoryName"
+              }
+            },
+            "command": {
+              "type": "string"
+            },
+            "depends_on": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
+              }
+            },
+            "name": {
+              "$ref": "#/$defs/DescribeResponse/$defs/ProcessName"
+            },
+            "parameters": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/DescribeResponse/$defs/ParameterDescription"
+              }
+            },
+            "secrets": {
+              "description": "Keychain names only, qualified outside the default namespace.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "name",
+            "command",
+            "parameters",
+            "depends_on",
+            "categories",
+            "secrets"
+          ]
         }
       }
     },
@@ -2445,7 +2555,7 @@
     },
     "ProcessDescription": {
       "title": "ProcessDescription",
-      "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `##`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
+      "description": "One configured process's description. The top-level prose is the\nIMPLICIT default preset's when the process is one (no explicit\n`presets` — its shorthand spoke), else the DEFAULT-PIN preset's\n(the variant a bare pin raises): `summary`/`description` appear\nwhenever data exists, a fallback deliberately duplicating its `###`\nsection. Top-level `command`/`depends_on` ride ONLY for an\nimplicit-default process — a multi-preset process speaks per-preset\nbelow.",
       "type": "object",
       "properties": {
         "categories": {
@@ -2482,7 +2592,7 @@
           "$ref": "#/$defs/ProcessDescription/$defs/ProcessName"
         },
         "presets": {
-          "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`## default`).",
+          "description": "The EXPLICIT presets only — an implicit-default process serves\nan empty vec (its facts spoke at top level; no duplicate\n`### default`).",
           "type": "array",
           "items": {
             "$ref": "#/$defs/ProcessDescription/$defs/PresetDescription"
@@ -3011,6 +3121,120 @@
         "name",
         "cmd"
       ]
+    },
+    "TaskDescription": {
+      "title": "TaskDescription",
+      "description": "A task's static command and the positional values appended at execution.",
+      "type": "object",
+      "properties": {
+        "categories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskDescription/$defs/CategoryName"
+          }
+        },
+        "command": {
+          "type": "string"
+        },
+        "depends_on": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskDescription/$defs/ProcessName"
+          }
+        },
+        "name": {
+          "$ref": "#/$defs/TaskDescription/$defs/ProcessName"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TaskDescription/$defs/ParameterDescription"
+          }
+        },
+        "secrets": {
+          "description": "Keychain names only, qualified outside the default namespace.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "command",
+        "parameters",
+        "depends_on",
+        "categories",
+        "secrets"
+      ],
+      "$defs": {
+        "CategoryName": {
+          "description": "A category's name in a config file's registry — the grouping\nvocabulary (bulk actions select by it). Per-file declared, merged\nin walk order; a label, not an identity.",
+          "type": "string"
+        },
+        "ParameterDescription": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "required"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "default": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "optional"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "const": "wildcard"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "name"
+              ]
+            }
+          ]
+        },
+        "ProcessName": {
+          "description": "A process's unique identity, as declared in `necroproc.yaml`. serde\nserializes the newtype transparently as its inner string (wire).",
+          "type": "string"
+        }
+      }
     },
     "TaskParameter": {
       "type": "object",

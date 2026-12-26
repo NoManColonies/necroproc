@@ -190,6 +190,7 @@ fn described(
     describe_of(&ResolvedConfig {
         task_categories: Default::default(),
         task_parameters: Default::default(),
+        task_order: Vec::new(),
         tasks: Default::default(),
         server: None,
         categories,
@@ -197,10 +198,60 @@ fn described(
     })
 }
 
+#[test]
+fn describe_preserves_task_order_and_exposes_only_public_facts() {
+    let yaml = "
+categories: [data]
+processes: [{name: postgres, cmd: postgres}]
+tasks:
+  - name: migrate
+    cmd: run
+    args: [$BIN, up]
+    parameters:
+      - {name: db, spec: required}
+      - {name: schema, default: public}
+      - {name: table, spec: optional}
+      - {name: files, spec: wildcard}
+    depends_on: [postgres]
+    categories: [data]
+    secrets: [{name: db, namespace: prod, env: DB_PASS}]
+    env: {PRIVATE: hidden}
+  - name: backup
+    cmd: save
+";
+    let root = std::path::Path::new("/cfg");
+    let loaded = crate::config::parse_loaded(yaml, root).unwrap();
+    let response = describe_of(&crate::config::normalize(loaded, root).unwrap());
+    let json = serde_json::to_value(&response).unwrap();
+    assert_eq!(
+        json["tasks"],
+        serde_json::json!([
+            {"name":"migrate", "command":"run $BIN up", "parameters":[
+                {"name":"db","kind":"required"},
+                {"name":"schema","kind":"optional","default":"public"},
+                {"name":"table","kind":"optional"},
+                {"name":"files","kind":"wildcard"}
+            ], "depends_on":["postgres"], "categories":["data"], "secrets":["prod/db"]},
+            {"name":"backup", "command":"save", "parameters":[], "depends_on":[], "categories":[], "secrets":[]}
+        ])
+    );
+    assert_eq!(
+        serde_json::from_value::<crate::wire::DescribeResponse>(json).unwrap(),
+        response
+    );
+}
+
+#[test]
+fn describe_accepts_a_process_only_daemon_payload() {
+    let response: crate::wire::DescribeResponse =
+        serde_json::from_str(r#"{"processes":[]}"#).unwrap();
+    assert!(response.tasks.is_empty());
+}
+
 /// The implicit-default process speaks EVERYTHING at the top: prose,
 /// categories, the AS-WRITTEN launch line, the edges — and its wire
 /// `presets` vec stays empty (the facts spoke at top level; no
-/// duplicate `## default`).
+/// duplicate `### default`).
 #[test]
 fn the_implicit_default_process_speaks_everything_at_the_top() {
     let mut shorthand = instruction("api", "default");

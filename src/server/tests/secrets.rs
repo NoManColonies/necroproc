@@ -87,6 +87,7 @@ fn resolved(processes: Vec<(&str, ResolvedProcess)>) -> ResolvedConfig {
     ResolvedConfig {
         task_categories: Default::default(),
         task_parameters: Default::default(),
+        task_order: Vec::new(),
         tasks: Default::default(),
         server: None,
         categories: Vec::new(),

@@ -283,8 +283,7 @@ pub(super) async fn categories(State(config): State<ConfigShared>) -> Json<Categ
     Json(CategoriesResponse { categories })
 }
 
-/// The describe resolution: one [`ProcessDescription`] per process, in
-/// the resolved map's own order (name-sorted), the serving laws
+/// Processes in name order, then tasks in declaration order, the serving laws
 /// applied — see the wire type. Pure so the pins drive it directly;
 /// the endpoint is its thin JSON face. `pub(crate)`: the same law as
 /// `run_pin` — the unit tests reach past the endpoint.
@@ -296,7 +295,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
             // THE PROSE SEAT: the default-pin instruction carries it —
             // the implicit default's own facts when the process is one
             // (the shorthand route), else the preset a bare pin raises
-            // (the fallback that deliberately duplicates its `##`
+            // (the fallback that deliberately duplicates its `###`
             // section). Absent only when that preset declares neither.
             let pin_default = &node.presets[&node.default_pin_preset];
             ProcessDescription {
@@ -326,7 +325,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
                 deferred: node.implicit_default && pin_default.deferred,
                 // THE EXPLICIT PRESETS only — an implicit-default
                 // process serves an empty vec (its facts spoke at top
-                // level; no duplicate `## default`).
+                // level; no duplicate `### default`).
                 presets: if node.implicit_default {
                     Vec::new()
                 } else {
@@ -352,13 +351,16 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
             }
         })
         .collect();
-    DescribeResponse { processes }
+    DescribeResponse {
+        processes,
+        tasks: super::tasks::descriptions(config),
+    }
 }
 
 /// The launch line AS WRITTEN: `cmd + " " + args.join(" ")`, inline
 /// `$VAR` references intact; no args yields the bare command (no
 /// trailing space).
-fn command_line(cmd: &str, args: &[String]) -> String {
+pub(super) fn command_line(cmd: &str, args: &[String]) -> String {
     if args.is_empty() {
         cmd.to_owned()
     } else {

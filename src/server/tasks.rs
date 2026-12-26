@@ -9,6 +9,8 @@ use crate::entity::State as Phase;
 use crate::supervisor::grimoire::tasks::Run;
 use crate::wire::AbortTaskResponse;
 use crate::wire::ApiError;
+use crate::wire::ParameterDescription;
+use crate::wire::TaskDescription;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::Path;
@@ -25,6 +27,47 @@ use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
+
+/// Static task definitions for `/describe`, in declaration order.
+pub(super) fn descriptions(config: &crate::config::ResolvedConfig) -> Vec<TaskDescription> {
+    config
+        .task_order
+        .iter()
+        .map(|name| {
+            let task = &config.tasks[name];
+            TaskDescription {
+                name: name.clone(),
+                command: super::lifecycle::command_line(&task.cmd, &task.args),
+                parameters: config.task_parameters[name]
+                    .iter()
+                    .map(describe_parameter)
+                    .collect(),
+                depends_on: task.depends_on.clone(),
+                categories: config.task_categories[name].clone(),
+                secrets: task
+                    .secrets
+                    .iter()
+                    .map(|reference| reference.key().to_string())
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+fn describe_parameter(parameter: &Parameter) -> ParameterDescription {
+    match parameter {
+        Parameter::Required(name) => ParameterDescription::Required { name: name.clone() },
+        Parameter::Defaulted(name, value) => ParameterDescription::Optional {
+            name: name.clone(),
+            default: Some(value.clone()),
+        },
+        Parameter::Optional(name) => ParameterDescription::Optional {
+            name: name.clone(),
+            default: None,
+        },
+        Parameter::Wildcard(name) => ParameterDescription::Wildcard { name: name.clone() },
+    }
+}
 
 pub(super) async fn list(State(g): State<Shared>) -> Json<crate::wire::TasksSnapshot> {
     Json(g.tasks.snapshot())

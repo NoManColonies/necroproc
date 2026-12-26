@@ -577,16 +577,16 @@ fn deferred_rides_the_wire_status_and_describe() {
     );
 
     // `describe` prints `- **Deferred:** true` on implicit-default
-    // `sidecar` and on `worker`'s `## bg` preset only.
+    // `sidecar` and on `worker`'s `### bg` preset only.
     let desc = run_cli(&dir, &["describe"]);
     assert!(desc.status.success(), "{:?}", desc.status);
     let md = String::from_utf8_lossy(&desc.stdout);
     assert!(
-        md.contains("# sidecar") && md.contains("- **Deferred:** true"),
+        md.contains("\n## sidecar") && md.contains("- **Deferred:** true"),
         "describe speaks Deferred on sidecar: {md}"
     );
     assert!(
-        md.contains("## bg\n\n- **Command:**") && md.contains("## fg"),
+        md.contains("\n### bg\n\n- **Command:**") && md.contains("\n### fg"),
         "describe speaks both presets: {md}"
     );
     // Exactly two `- **Deferred:** true` bullets: `sidecar` and `worker / bg`.

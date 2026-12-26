@@ -36,6 +36,7 @@ pub fn schema_json() -> String {
     use crate::wire::RestartResponse;
     use crate::wire::ReviveResponse;
     use crate::wire::StatsFrame;
+    use crate::wire::TaskDescription;
     use crate::wire::WalkProgress;
     use crate::wire::WalkReceipt;
 
@@ -102,6 +103,11 @@ pub fn schema_json() -> String {
             (
                 "DescribeResponse",
                 serde_json::to_value(schema_for!(DescribeResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "TaskDescription",
+                serde_json::to_value(schema_for!(TaskDescription))
                     .expect("schema serialization cannot fail"),
             ),
             (

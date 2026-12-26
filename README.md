@@ -144,7 +144,7 @@ just dev                                                            # Start devc
 just cargo run -- --config examples/necroproc.yaml pin api          # start `api` and auto-raises its dependency closure
 just cargo run -- --config examples/necroproc.yaml pin --categories service  # pin by category — each resolves to its members
 just cargo run -- --config examples/necroproc.yaml status           # the dependency tree: pins, states, presets
-just cargo run -- --config examples/necroproc.yaml describe         # every process's Markdown description (the agent's discovery verb)
+just cargo run -- --config examples/necroproc.yaml describe         # processes and tasks in Markdown
 just cargo run -- --config examples/necroproc.yaml describe api     # one process's description alone
 just cargo run -- --config examples/necroproc.yaml                  # the terminal UI
 just cargo run -- --config examples/necroproc.yaml tree             # the standalone tree-view — the dependency tree alone
@@ -188,19 +188,24 @@ prints the applied digest and the diff's classes (`released`/`restarted`/
 rescue when the last pending change was discarded by accident (the same
 pending, the same digest, appliable again).
 
-`describe [NAME]` is the discovery verb, built for agents: it prints the
-configured processes as Markdown on stdout — a `# name` block per process
-with `Summary`, `Description`, `Categories`, the backticked `Command`, and
-`Dependencies` bullets, the backticked `Pin`/`Unpin` commands that raise
-and lower the process, a flat `Presets` bullet when explicit presets
-exist, and a `## preset` section per explicit preset carrying its own
-`--preset` pin command. Absent fields and empty lists skip their bullets;
-the prose rides verbatim (the config author speaks markdown already). It
-is daemon-backed like every
-read verb: with nothing running, a daemon rises to answer, so a bare
-`describe` works on a cold box and still speaks the config's CURRENT truth
-(sync included). A NAME filters to one process; an unknown name refuses
-(one error line, exit non-zero); an empty catalog prints nothing, exit 0.
+`describe [NAME]` prints the daemon's current catalog as Markdown on stdout.
+It starts a daemon if needed and reflects synced config changes. Each
+`## name` appears under one of two headings:
+
+- `# Processes` lists processes by name, with their prose, `Pin` and
+  `Unpin` commands. Each explicit `### preset` has its own `--preset`
+  pin command.
+- `# Tasks` lists tasks in declaration order with `Exec`, `Abort` and
+  `Inspect` commands. `Parameters` shows each positional argument's kind
+  and any default. In `necroproc exec migrate <db> [table] [files...]`,
+  `db` is required, `table` is optional and `files` takes the remaining
+  values. Supply values in order, without the brackets.
+
+Commands appear as written, alongside dependencies, categories and secret
+names where present. Prose is verbatim. Empty sections and absent bullets
+are omitted. A NAME selects one process or task under its heading. An
+unknown name prints one error line and exits non-zero. An empty catalog
+prints nothing and exits 0.
 
 `status` draws the forest from one snapshot: every pinned process a root (the
 pin glyph, config order), unpinned strays beside them with the explicit
