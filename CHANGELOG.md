@@ -1,5 +1,131 @@
 # Changelog
 
+## 0.6.0 — 2026-12-26
+
+The fifth tagged release — the tasks release. A grimoire can now
+declare work that finishes: a task borrows its dependencies, runs
+to completion and gives them back. The secret vault splits into
+namespaces; the owner can seal a running configuration and spare
+each subsequent raise its authentication dialog; the monitor learns
+to search its scrollback; and necroproc finds its way onto Homebrew.
+
+### Breaking changes
+
+- The secret vault moves to version 2, one keychain credential per
+  namespace. A version 1 vault reads as `default` and migrates on
+  the first write to that namespace. The new credential is read
+  back and verified before the old one is removed. Older binaries
+  cannot read the new accounts — stop older writers and upgrade
+  the daemon before rotating secrets.
+- `secret export` writes version 2 JSON and transfers one namespace
+  at a time. `secret import` still accepts version 1 documents,
+  placing their entries in `default`.
+- The tree view gains named `processes`, `tasks` and `shared`
+  sections. Output parsers that depend on the old separators must
+  move.
+
+### Tasks
+
+- `tasks` is a new top-level list in the grimoire. A task is a
+  short-running command with its own pseudo-terminal, environment,
+  secrets, hooks and terminal history. A successful exit leaves it
+  `done`. Only one instance of a named task can run at a time.
+- `necroproc exec NAME` runs a task, forwards terminal input and
+  streams its output. `necroproc abort NAME` stops it;
+  `necroproc inspect NAME` prints its latest terminal trail and
+  follows the run if it is still alive.
+- A task takes `before_init` and `post_cleanup` hooks. The startup
+  hook gains the stdout routing available to a process's
+  `pre_spawn` hook. When the last startup hook pipes its output
+  into the child's stdin, the pipe closes after the last byte —
+  the child can read to EOF. The same holds for processes.
+- `depends_on` lets a task borrow processes. The daemon raises
+  missing dependencies, reuses living ones and waits for readiness
+  before running the task. The handles survive through
+  `post_cleanup` and are released on every exit, including an
+  abort or a disconnected executor. A process nobody else holds
+  goes down with the task. Tasks cannot depend on other tasks.
+- `parameters` declares positional arguments for
+  `necroproc exec NAME [VALUE]…`. Required, optional and defaulted
+  parameters are filled in declaration order; a final wildcard
+  takes the rest. Values follow the configured `args` and pass
+  through literally, without environment expansion. Use `--`
+  before a value beginning with a dash.
+- The task's terminal takes the caller's dimensions, falling back
+  to 24 rows and 80 columns without a terminal. Redirecting the
+  executor's stdout strips colour from the client's banners.
+- Tasks join the tree from their first run. A running task shows
+  its process dependencies; a finished task keeps its outcome
+  until `r refresh` dismisses finished results across clients.
+  Refresh leaves running tasks and their terminal history alone.
+
+### Namespaced secrets
+
+- `secret create` and `secret delete` take `-n NAME`
+  (`--namespace NAME`). The same secret name can hold different
+  values in different namespaces. Omit the namespace to use
+  `default`.
+- A secret reference gains `namespace`:
+  `{ name: db, namespace: prod, env: DB_PASS }`. A process, task
+  or hook can draw from several namespaces, reading each requested
+  vault once per attempt. Rotation matches both the namespace and
+  the name.
+- Each namespace has its own 64 KiB keychain budget. The first
+  create opens it; deleting its last entry removes it.
+  `secret list` shows names outside `default` as `namespace/name`.
+- `secret export` can select a namespace with `-n` or ask at a
+  terminal. Import takes its destination from the document.
+
+### Configuration seals
+
+- On macOS, `necroproc config seal` asks the owner to approve the
+  running configuration. While the seal holds, pins, preset swaps,
+  manual restarts, revives and task executions skip the owner
+  dialog. Secret exports and overwrites keep their own approval
+  requirements.
+- A pending configuration change or error refuses the seal.
+  Editing a sealed configuration leaves the running one sealed;
+  applying the change asks for approval even when nothing needs
+  restarting. A successful apply seals the new configuration.
+- `seals` is a list of files and directories on a process or task.
+  A change to a covered path breaks the seal and restores the
+  ordinary authentication prompts. It does not itself request a
+  restart — list the path in `watches` for that. Only an explicit
+  `config seal` restores a broken seal.
+- `necroproc config unseal` drops the seal. The seal lives in
+  memory and ends with the daemon.
+- The TUI footer shows `Config sealed` or `Config open` beside the
+  version. Click the indicator to toggle it on macOS. Every
+  connected client sees the change.
+
+### Terminal UI
+
+- `/` on the monitor freezes a copy of the scrollback and opens
+  search. Matches are highlighted in their original output, with
+  three rows of context on either side. Nearby matches share a
+  section; the newest results are in view first. Resizing
+  recomputes the sections against the same frozen capture while
+  the live process continues writing.
+- The Unicode state circles are bold.
+- The dashboard yields its disk column when the table has fewer
+  than 90 cells to spend. Disk sampling and telemetry continue.
+
+### Fixes
+
+- A departing row could outlive its old position in a shrinking
+  tree and panic the renderer during daemon shutdown. The
+  departure animation now follows the surviving rows and stays
+  inside the drawing buffer.
+
+### Distribution
+
+- necroproc is available through Homebrew on Apple Silicon and
+  Intel Macs: `brew install NoManColonies/tap/necroproc`.
+- Each release carries a portable macOS binary for each
+  architecture and a `SHA256SUMS` manifest. Both binaries link
+  only to system libraries. The native `just install` build
+  remains available for a machine-specific build.
+
 ## 0.5.0 — 2026-12-22
 
 The fourth tagged release — the secrets release. A secret lives in
