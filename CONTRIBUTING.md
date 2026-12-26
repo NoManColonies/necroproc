@@ -1241,12 +1241,13 @@ query follows the title on the top rule. Type a substring to search the
 whole capture, including history. ASCII letters ignore case; other
 characters match exactly. Each hit appears in inverse video with three
 rows of context on either side. Touching or overlapping ranges merge.
-The cyan `@@@` rules name the first hit's distance in rows from the
-captured tail. Hover over a rule to see it in bold. Left-click anywhere
+Each cyan `@@@` rule shows the distance from the captured tail to the
+context row beside it. The numbers update as the block expands. Hover
+over a numbered rule to see the entire line in bold. Left-click anywhere
 on the opening rule to reveal up to three older rows, or on the closing
 rule for up to three newer rows. Repeat to reveal more. When two blocks
-meet, their inner rules disappear and the combined block keeps the first
-hit's position. At either edge of the capture, `@@@ end` stays plain
+meet, their inner rules disappear and the outer positions remain.
+At either edge of the capture, `@@@ end` stays plain
 and ignores clicks. The rules work while typing and after `Enter`.
 The bottom rule shows the match count and scroll offset. The footer
 hides its shortcuts while typing and shows only `z freeze` after `Enter`.

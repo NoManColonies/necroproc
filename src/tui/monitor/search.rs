@@ -115,7 +115,6 @@ struct Section {
     top: usize, // index of the opening rule in the result list
     first: usize,
     end: usize, // exclusive screen row
-    position: usize,
 }
 
 impl Section {
@@ -148,7 +147,6 @@ fn sections(hits: &[Hit], total: usize) -> Vec<Section> {
                 top: list.last().map_or(0, Section::next),
                 first,
                 end,
-                position: total - 1 - hit.start.0,
             });
         }
     }
@@ -349,9 +347,13 @@ impl Page {
             if line + 1 == section.next() {
                 index += 1; // blank gap, including after the last section
             } else if offset == 0 || line + 2 == section.next() {
-                let position = section
-                    .live_rule(line, self.total())
-                    .map(|_| section.position);
+                let total = self.total();
+                // Distance from the tail to the adjacent context row.
+                // `end` is exclusive, so the last row is `end - 1`.
+                let position = section.live_rule(line, total).map(|side| match side {
+                    Side::Older => total - 1 - section.first,
+                    Side::Newer => total - section.end,
+                });
                 separator(&mut grid, y, position);
             } else {
                 let row = section.first + offset - 1;

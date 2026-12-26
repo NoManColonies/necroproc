@@ -22,6 +22,46 @@ use crate::tui::modal::ConfirmAction;
 use crate::tui::modal::Kind;
 
 #[test]
+fn hover_bolds_the_entire_search_rule_through_expansion() {
+    use crossterm::event::KeyCode;
+    use ratatui::layout::Position;
+    use ratatui::style::Modifier;
+    let name = ProcessName::new("api");
+    let mut monitor = Monitor::fixture(vec![], Some(name.clone()));
+    monitor.attach_parser(&name);
+    monitor.feed_chosen(b"0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\nhit");
+    for c in "/hit".chars() {
+        monitor.search_key(KeyCode::Char(c)).unwrap();
+    }
+    let mut dashboard = DashboardDriver::new(Box::pin(tokio_stream::pending()), &[], 0, Vec::new());
+    let mut session = Session::new(Default::default(), Tab::Monitor);
+    let mut terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let pos = Position::new(79, 3);
+    for (hover, expand, label) in [
+        (false, false, "@@@ 18 "),
+        (true, false, "@@@ 18 "),
+        (true, true, "@@@ 21 "),
+    ] {
+        let page = monitor.search.as_mut().unwrap();
+        page.point(hover.then_some(pos));
+        if expand {
+            assert!(page.expand(pos));
+        }
+        draw(&mut terminal, &mut monitor, &mut dashboard, &mut session).unwrap();
+        let buf = terminal.backend().buffer();
+        let text: String = (0..80).map(|x| buf[(x, 3)].symbol()).collect();
+        assert!(text.starts_with(label) && text.ends_with('─'), "{text}");
+        for x in 0..80 {
+            assert_eq!(
+                buf[(x, 3)].modifier.contains(Modifier::BOLD),
+                hover,
+                "column {x}"
+            );
+        }
+    }
+}
+
+#[test]
 fn seal_has_a_fixed_target_and_cyan_faces_on_every_page() {
     use ratatui::style::Modifier;
     let mut monitor = Monitor::fixture(vec![], None);

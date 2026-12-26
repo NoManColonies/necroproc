@@ -43,22 +43,22 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
     writer.write_all(b"/verse 3").unwrap();
     wait_until(
         &captured,
-        &["10 matches", "@@@ 10 ", "verse 27", "verse 39"],
+        &["10 matches", "@@@ 13 ", "verse 27", "verse 39"],
     );
     let screen = screen_text(&captured);
-    assert_eq!(screen.matches("@@@ 10 ").count(), 1);
+    assert_eq!(screen.matches("@@@ 13 ").count(), 1);
     assert!(screen.contains("@@@ end"));
     assert!(!screen.contains("p unpin") && !screen.contains("z freeze"));
     assert_eq!(fg_at(&captured, 24, 80, 3, 0), Paint::Idx(6));
     assert!(!screen.contains("verse 26"));
     click_at(&mut writer, 70, line_row_of(&captured, "@@@ end"));
-    let opening = line_row_of(&captured, "@@@ 10 ");
+    let opening = line_row_of(&captured, "@@@ 13 ");
     move_at(&mut writer, 70, opening);
     click_at(&mut writer, 70, opening);
-    wait_until(&captured, &["verse 24", "10 matches ↑ 1"]);
+    wait_until(&captured, &["@@@ 16 ", "verse 24", "10 matches ↑ 1"]);
     assert!(!screen_text(&captured).contains("verse 23"));
     click_at(&mut writer, 70, opening);
-    wait_until(&captured, &["verse 21", "10 matches ↑ 4"]);
+    wait_until(&captured, &["@@@ 19 ", "verse 21", "10 matches ↑ 4"]);
     assert!(!screen_text(&captured).contains("verse 20"));
     writer.write_all(b"\x7f").unwrap();
     wait_until(&captured, &["30 matches", "verse 39"]);
@@ -108,10 +108,19 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
     pin_alive(&dir, &socket, "scribe");
     wait_until(&captured, &["context 39"]);
     writer.write_all(b"/ink\r").unwrap();
-    wait_until(&captured, &["3 matches", "@@@ 5 ", "@@@ 15 ", "InkMark 35"]);
+    wait_until(&captured, &["3 matches", "@@@ 8 ", "@@@ 12 ", "InkMark 35"]);
     assert!(!screen_text(&captured).contains("InkMark 15"));
     wheel(&mut writer, 4, true);
-    wait_until(&captured, &["@@@ 25 ", "InkMark 15", "3 matches ↑ 11"]);
+    wait_until(
+        &captured,
+        &[
+            "@@@ 28 ",
+            "@@@ 22 ",
+            "@@@ 18 ",
+            "InkMark 15",
+            "3 matches ↑ 11",
+        ],
+    );
     let y = line_row_of(&captured, "InkMark 15") - 1;
     assert_eq!(fg_at(&captured, 24, 80, y, 0), Paint::Idx(4));
     assert_eq!(bg_at(&captured, 24, 80, y, 0), Paint::Idx(1));
@@ -122,8 +131,8 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
     click_at(&mut writer, 1, y + 5);
     wait_until(&captured, &["context 19", "context 21", "InkMark 25"]);
     let merged = screen_text(&captured);
-    assert_eq!(merged.matches("@@@ 25 ").count(), 2);
-    assert!(!merged.contains("@@@ 15 "));
+    assert!(merged.contains("@@@ 28 ") && merged.contains("@@@ 12 "));
+    assert!(!merged.contains("@@@ 22 ") && !merged.contains("@@@ 18 "));
     master
         .resize(PtySize {
             rows: 24,
@@ -132,7 +141,7 @@ fn coloured_sections_scroll_and_reflow_on_master_resize() {
             pixel_height: 0,
         })
         .unwrap();
-    wait_screen_at(&captured, 24, 50, "@@@ 9 ");
+    wait_screen_at(&captured, 24, 50, "@@@ 12 ");
     let screen = screen_text_at(&captured, 24, 50);
     assert!(
         screen.contains("InkMark 35") && !screen.contains("InkMark 15"),

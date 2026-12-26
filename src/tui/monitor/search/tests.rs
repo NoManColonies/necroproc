@@ -52,6 +52,12 @@ fn opening_and_closing_grow_independently_and_anchor_when_scrolled() {
     }
     for offset in [3, 6, 7] {
         assert!(p.expand(opening));
+        if offset < 7 {
+            assert_eq!(
+                row(p.window(10, 12), 0),
+                format!("@@@ {} ─────", 42 + offset)
+            );
+        }
         assert_eq!(
             (p.offset, p.sections[0].first, p.sections[0].end),
             (offset, 7 - offset, 14)
@@ -67,6 +73,7 @@ fn opening_and_closing_grow_independently_and_anchor_when_scrolled() {
             (0, 0, end)
         );
         assert_eq!(row(p.window(10, 12), 7), format!("row {}", end - 1));
+        assert_eq!(row(p.window(10, 12), 8), format!("@@@ {} ─────", 50 - end));
     }
 }
 
@@ -87,7 +94,7 @@ fn spent_rules_start_inert_and_partial_growth_reaches_the_floor() {
 }
 
 #[test]
-fn collisions_from_either_side_keep_outer_reach_and_first_position() {
+fn collisions_from_either_side_keep_both_outer_positions() {
     for y in [8, 10] {
         let mut m = capture(&[10, 18, 40]);
         let p = m.search.as_mut().unwrap();
@@ -99,10 +106,10 @@ fn collisions_from_either_side_keep_outer_reach_and_first_position() {
             (7, 22, 18)
         );
         let grid = p.window(30, 12);
-        assert_eq!(row(grid, 0), "@@@ 39 ─────");
+        assert_eq!(row(grid, 0), "@@@ 42 ─────");
         assert_eq!(row(grid, 8), "row 14");
-        assert_eq!(row(grid, 16), "@@@ 39 ─────");
-        assert_eq!(row(grid, 18), "@@@ 9 ──────");
+        assert_eq!(row(grid, 16), "@@@ 28 ─────");
+        assert_eq!(row(grid, 18), "@@@ 12 ─────");
     }
 }
 
@@ -137,7 +144,7 @@ fn context_touching_and_gap_boundaries() {
         assert_eq!(list.last().unwrap().end, distance + 4);
         if distance == 8 {
             assert_eq!(list[1].top, 7);
-            assert_eq!(list[1].position, 3);
+            assert_eq!(list[1].first, 5);
         }
     }
 }
@@ -155,14 +162,14 @@ fn context_from_history_with_full_width_rules_marks_and_hardcopy() {
     let mut m = open(&text, "hit");
     let page = m.search.as_mut().unwrap();
     let grid = page.window(20, 12);
-    for y in [0, 8] {
-        assert_eq!(row(grid, y), "@@@ 44 ─────");
+    for (y, position) in [(0, 47), (8, 41)] {
+        assert_eq!(row(grid, y), format!("@@@ {position} ─────"));
         assert!((0..12).all(|x| grid.cell(y, x).unwrap().fg() == Paint::Idx(6)));
     }
     assert_eq!(row(grid, 1), "row 2");
     assert_eq!(row(grid, 7), "row 8");
     assert_eq!(row(grid, 9), "");
-    assert_eq!(row(grid, 10), "@@@ 34 ─────");
+    assert_eq!(row(grid, 10), "@@@ 37 ─────");
     for x in 0..3 {
         let c = grid.cell(4, x).unwrap();
         assert_eq!((c.fg(), c.bg()), (Paint::Idx(4), Paint::Idx(1)));
@@ -199,7 +206,7 @@ fn only_an_edit_or_resize_resets_the_list_and_escape_frees_the_copy() {
     let page = m.search.as_mut().unwrap();
     page.resize(10, 4);
     assert_eq!(page.offset, 0);
-    assert_eq!(page.sections[0].position, 120);
+    assert_eq!(page.total() - 1 - page.hits[0].start.0, 120);
     assert_eq!(page.hits.len(), 60);
     m.search_key(KeyCode::Enter).unwrap();
     m.search_key(KeyCode::Char('/')).unwrap();
