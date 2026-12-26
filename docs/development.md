@@ -178,7 +178,8 @@ repository secret `HOMEBREW_TAP_TOKEN` to a fine-grained PAT with
 push uses it. The draft uses the source repository's `GITHUB_TOKEN`.
 
 **Rehearse before tagging.** Once the Release workflow is on the default
-branch, run `gh workflow run release.yml --ref <branch>`. Download the
+branch, run `gh workflow run release.yml --ref <branch>` with `draft_tag`
+empty. Download the
 `rehearsal` artifact with `gh run download <run-id> -n rehearsal -D <dir>`.
 This run leaves releases and the tap untouched. In the download directory:
 
@@ -199,6 +200,20 @@ linker's signature behavior; there is no Developer ID or notarization.
 Review the draft's verbatim changelog section, both
 `necroproc-X.Y-<target>.tar.gz` files and `SHA256SUMS`, then publish the
 draft by hand. Never move a tag or replace an asset. Fixes get a new tag.
+
+**Recover a build failure before draft creation.** If the tagged source
+is correct and only the build environment or workflow needed repair,
+push the workflow fix to `main`, then run
+`gh workflow run release.yml --ref main -f draft_tag=X.Y`. This uses
+the repaired workflow to build and package the existing tag, including
+its own changelog. It refuses to create a second draft or release.
+Re-running the original failed job uses its original workflow.
+
+Ghostty runs Git from its extracted source under `target/` and checks
+tags against Ghostty's own version. `.cargo/config.toml` stops Git
+discovery at `target/`; the workflow also sets the boundary for older
+tags. For a local install from the original `0.6` checkout, use
+`GIT_CEILING_DIRECTORIES="$PWD/target" just install`.
 
 **Publication updates the tap.** The published release triggers a fresh
 download. `.github/release.rb` recomputes both hashes, checks the manifest,

@@ -21,3 +21,8 @@
 # explicit, recorded act. That is the law's shape on purpose.
 [registry]
 global-min-publish-age = "14 days"
+
+# Ghostty's vendored Zig build runs git tag --points-at HEAD from
+# target/.../out/src. Keep it from treating necroproc tags as its own.
+[env]
+GIT_CEILING_DIRECTORIES = { value = "target", relative = true }
