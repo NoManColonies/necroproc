@@ -116,7 +116,7 @@ fn disk_follows_table_width_and_the_hover_stays_last() {
             assert_eq!(widths.len(), if disk { 12 } else { 11 });
             let visible = super::super::show_disk(width);
             let rows = table_rows(
-                &[&api],
+                &[crate::tui::dashboard::Entry::Process(&api)],
                 &stats,
                 &crate::cli::glyphs::Glyphs::ASCII,
                 None,

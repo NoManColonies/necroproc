@@ -520,8 +520,10 @@ async fn restart_readers(
     let mut out = anstream::stdout();
     let face = throb::roll(glyphs.spinners);
     let styles = Styles::STYLED;
+    let snapshot: crate::wire::ProcessesSnapshot = client.get_json("/processes").await?;
     for process in &walkers {
-        let route = format!("/processes/{process}/restart");
+        let name = snapshot.naming.operand(process);
+        let route = format!("/processes/{}/restart", crate::wire::encoded(name.as_str()));
         let mut stream = client.post_sse(&route, &()).await?;
         let receipt = pump_progress(
             &mut stream,

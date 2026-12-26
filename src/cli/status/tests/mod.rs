@@ -71,7 +71,10 @@ fn preset(name: &str, deps: &[&str]) -> PresetSummary {
 }
 
 fn snapshot(processes: Vec<ProcessSummary>) -> ProcessesSnapshot {
-    ProcessesSnapshot { processes }
+    ProcessesSnapshot {
+        naming: Default::default(),
+        processes,
+    }
 }
 
 /// The health fact's row law: a checked attempt's pending (and,

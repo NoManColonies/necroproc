@@ -487,7 +487,9 @@ fn the_arrows_belong_to_the_input_and_jk_type() {
     // The one index space: the searched set is web's alone.
     let visible = super::super::dash::visible_catalog(&monitor, &dashboard_driver);
     assert_eq!(visible.len(), 1, "the query narrowed the set");
-    assert_eq!(visible[0].name.as_str(), "web");
+    assert!(
+        matches!(visible[0], crate::tui::dashboard::Entry::Process(s) if s.name.as_str()=="web")
+    );
 
     // Up/Down SWALLOWED: the selection stands (the walk waits for
     // the mode to end).

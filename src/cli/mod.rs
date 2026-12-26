@@ -361,7 +361,7 @@ pub async fn restart(
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
     for name in names {
-        let route = format!("/processes/{name}/restart");
+        let route = format!("/processes/{}/restart", crate::wire::encoded(&name));
         let mut stream = client.post_sse(&route, &()).await?;
         let receipt = pump_progress(
             &mut stream,
@@ -694,6 +694,36 @@ pub(crate) fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
+async fn request_target(
+    client: &Client,
+    name: &str,
+) -> Result<crate::config::workspace::StreamTarget, Error> {
+    let snapshot = match client.get_json::<ProcessesSnapshot>("/processes").await {
+        Ok(snapshot) => snapshot,
+        // Early daemons can serve output through SSE alone.
+        Err(ClientError::Api { status: 404, .. }) => {
+            return Ok(
+                crate::config::workspace::Naming::default().stream_target(&ProcessName::new(name))
+            );
+        }
+        Err(err) => return Err(err.into()),
+    };
+    let identity = snapshot
+        .naming
+        .resolve(name)
+        .map_err(|message| VerdictSnafu { message }.build())?;
+    if snapshot.processes.iter().any(|row| row.name == identity) {
+        Ok(snapshot.naming.stream_target(&identity))
+    } else {
+        // A task or an unknown name keeps its original route. The
+        // endpoint owns the lookup and the exact unknown-name error.
+        Ok(crate::config::workspace::StreamTarget {
+            name: identity,
+            operand: ProcessName::new(name),
+        })
+    }
+}
+
 /// `tail <name> [--history]` — follow a process's PTY output
 /// (docker-logs-follow style). The stream always opens with the snapshot;
 /// `--history` prints it (screen + scrollback, replayable ANSI — history
@@ -716,7 +746,8 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
     // The seat conversation names its process: tail follows exactly
     // one, so the aim is born seeded and never moves (the channel's
     // sender drops at once — the ritual parks on the connection alone).
-    let (aim_tx, aim_rx) = tokio::sync::watch::channel(Some(ProcessName::new(name.clone())));
+    let target = request_target(&client, &name).await?;
+    let (aim_tx, aim_rx) = tokio::sync::watch::channel(Some(target.clone()));
     drop(aim_tx);
     let seat_token: crate::tui::SeatToken = Arc::new(parking_lot::Mutex::new(None));
     tokio::spawn(crate::tui::hold_resize_seat(
@@ -729,8 +760,10 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
         None,
     ));
 
-    let route = crate::wire::stream::output_route(&name);
-    let mut stream = client.output_stream(&name, history).await?;
+    let route = crate::wire::stream::output_route(target.operand.as_str());
+    let mut stream = client
+        .output_stream(target.operand.as_str(), history)
+        .await?;
     let mut out = stdout();
 
     // SIGWINCH: the viewport moved — the holder speaks the new truth.
@@ -738,7 +771,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
     // only the resize interleaves with the follow.
     let mut winch = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::window_change())
         .context(IoSnafu)?;
-    let mut followed = Box::pin(follow(&mut stream, &route, &name, &mut out));
+    let mut followed = Box::pin(follow(&mut stream, &route, target.name.as_str(), &mut out));
     loop {
         tokio::select! {
             followed = followed.as_mut() => return followed,
@@ -751,7 +784,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
                     && let Some((rows, cols)) = crate::util::term::terminal_size()
                 {
                     let request = ResizeRequest {
-                        process: ProcessName::new(name.clone()),
+                        process: target.name.clone(),
                         rows: rows.max(1),
                         cols: cols.max(1),
                         token,
@@ -775,7 +808,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
 pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("dump {name}"));
-    let mut route = format!("/processes/{name}/output");
+    let mut route = format!("/processes/{}/output", crate::wire::encoded(&name));
     if history {
         route.push_str("?history=true");
     }

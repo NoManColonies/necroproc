@@ -431,7 +431,7 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
             .join(" · ")
     };
     let alive = summary("api", State::Alive);
-    let alive = Some(&alive);
+    let alive = Some(crate::tui::dashboard::Entry::Process(&alive));
     // Unfocused or cursorless: the slot spends nothing.
     assert!(table_hints(Half::Tree, 1, None, false, false, false).is_none());
 
@@ -490,8 +490,15 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
     // motion the watchdog's own work (the pane rule's set, whole).
     let mut pinned = summary("web", State::Alive);
     pinned.pinned = true;
-    let hints =
-        table_hints(Half::Table, 1, Some(&pinned), false, false, false).expect("the pinned row");
+    let hints = table_hints(
+        Half::Table,
+        1,
+        Some(crate::tui::dashboard::Entry::Process(&pinned)),
+        false,
+        false,
+        false,
+    )
+    .expect("the pinned row");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · space presets · p unpin · r restart"
@@ -501,8 +508,15 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
         State::Crashed(CrashReason::SpawnFailed),
     ] {
         let row = summary("corpse", state.clone());
-        let hints =
-            table_hints(Half::Table, 1, Some(&row), false, false, false).expect("the gated row");
+        let hints = table_hints(
+            Half::Table,
+            1,
+            Some(crate::tui::dashboard::Entry::Process(&row)),
+            false,
+            false,
+            false,
+        )
+        .expect("the gated row");
         assert_eq!(
             words(&hints),
             "↑/↓ select · / search · enter menu · space presets · p pin · r restart",
@@ -510,16 +524,30 @@ fn the_table_hint_gates_each_leg_on_its_own_verb() {
         );
     }
     let failed = summary("held", State::DepsFailed);
-    let hints =
-        table_hints(Half::Table, 1, Some(&failed), false, false, false).expect("the held row");
+    let hints = table_hints(
+        Half::Table,
+        1,
+        Some(crate::tui::dashboard::Entry::Process(&failed)),
+        false,
+        false,
+        false,
+    )
+    .expect("the held row");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · space presets · p pin · r restart"
     );
     for state in &[State::Idle, State::Banished, State::Summoning, State::Dying] {
         let row = summary("rest", state.clone());
-        let hints =
-            table_hints(Half::Table, 1, Some(&row), false, false, false).expect("the seated row");
+        let hints = table_hints(
+            Half::Table,
+            1,
+            Some(crate::tui::dashboard::Entry::Process(&row)),
+            false,
+            false,
+            false,
+        )
+        .expect("the seated row");
         assert_eq!(
             words(&hints),
             "↑/↓ select · / search · enter menu · space presets · p pin",
@@ -610,8 +638,15 @@ fn the_space_leg_hides_below_two_presets() {
         depends_on: Vec::new(),
         deferred: false,
     }];
-    let hints =
-        table_hints(Half::Table, 1, Some(&one), false, false, false).expect("the nav legs stand");
+    let hints = table_hints(
+        Half::Table,
+        1,
+        Some(crate::tui::dashboard::Entry::Process(&one)),
+        false,
+        false,
+        false,
+    )
+    .expect("the nav legs stand");
     assert_eq!(
         words(&hints),
         "↑/↓ select · / search · enter menu · p pin · r restart",

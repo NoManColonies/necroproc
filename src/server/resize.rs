@@ -46,11 +46,16 @@ use super::Shared;
 /// window picks it up instantly (a lock queue of depth one, no
 /// polling anywhere).
 pub(super) async fn sse_resize_seat(
+    State(config): State<super::ConfigShared>,
     State(seat): State<ResizeSeat>,
     State(grimoire): State<Shared>,
     State(going_down): State<GoingDown>,
-    Query(claim): Query<SeatClaimQuery>,
+    Query(mut claim): Query<SeatClaimQuery>,
 ) -> Response {
+    claim.process = match super::resolve(&config.current(), claim.process.as_str()) {
+        Ok(name) => name,
+        Err(error) => return error.into_response(),
+    };
     // The conversation names a real process — the frozen unknown-name
     // grammar; the seat exists to serve a process's geometry.
     if claim.task {
@@ -124,10 +129,16 @@ pub(super) struct SeatClaimQuery {
 /// re-speaking a geometry the process already stands at) answers an
 /// empty list.
 pub(super) async fn resize(
+    State(config): State<super::ConfigShared>,
     State(grimoire): State<Shared>,
     State(seat): State<ResizeSeat>,
-    Json(request): Json<ResizeRequest>,
+    Json(mut request): Json<ResizeRequest>,
 ) -> Result<Json<ResizeResponse>, Failure> {
+    // A grant returns the canonical identity. Clients may also repeat
+    // the original operand, which still has to match the lease below.
+    if !seat.holds(&request.process, &request.token) {
+        request.process = super::resolve(&config.current(), request.process.as_str())?;
+    }
     // Who are you talking about? The frozen unknown-name grammar
     // answers before any gate — an unknown process can never hold a
     // seat, so the token verdict would be meaningless noise.

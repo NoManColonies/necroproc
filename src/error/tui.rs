@@ -42,6 +42,9 @@ pub enum Error {
     /// ordinary terminal — the attach rule, one name deeper.
     #[snafu(display("no process named {name} is configured"))]
     UnknownProcess { name: String },
+
+    #[snafu(display("{message}"))]
+    Workspace { message: String },
 }
 
 /// The shared connect story speaks through this enum's own Client

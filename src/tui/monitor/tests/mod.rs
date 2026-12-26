@@ -55,7 +55,13 @@ impl Monitor {
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),
             lifecycle: None,
-            aim: watch::channel(chosen.clone()).0,
+            aim: watch::channel(
+                chosen
+                    .as_ref()
+                    .map(|n| crate::config::workspace::Naming::default().stream_target(n)),
+            )
+            .0,
+            naming: Default::default(),
             tee: RingTee::new(1),
             chosen,
             config_pending_prose: None,

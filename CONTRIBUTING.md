@@ -193,13 +193,48 @@ plus the split key:
   apply flips either door without restarting anything; outside the
   pane or the core terminal it names, enabled or not, a door reports
   nothing.
+- `workspace` — an optional mapping with a required `name` and optional
+  `cwd`. For example, this file defines `ops/api` and `ops/db`:
+
+  ```yaml
+  workspace: {name: ops, cwd: services}
+  processes:
+    - {name: api, cmd: ./api, depends_on: [db]}
+    - {name: db, cmd: ./db, cwd: database}
+  ```
+
+  Here `api` runs in `services` and `db` in `database`, both relative
+  to the file. Processes, presets and tasks use their own `cwd` first,
+  then the workspace's, then the directory of the file that defines
+  them. Inherited paths use the same expansion rules as explicit ones.
+
+  The root may always omit `workspace`. Either **all included files**
+  declare one, including nested files, or **none** do. In the latter
+  case they inherit the root's workspace. Files declaring the same
+  name, including the root, merge only if their settings match as
+  written. Two declarations without `cwd` match; each file keeps its
+  own directory as the fallback. `default` and `current` are reserved
+  workspace names. Workspace, process and task names must be nonempty
+  and cannot contain `/`.
+
+  In `depends_on` and `conflict_with`, `db` and `current/db` both
+  mean the current workspace's `db`. Use `ops/db` to reach that
+  workspace from anywhere, or `default/db` for the implicit workspace.
+  Dependencies can cross sibling files. Unknown targets fail validation.
+
+  Use `necroproc pin ops/api` or `necroproc exec ops/job` on the
+  command line. When any include declares a workspace, every process or task name
+  argument (including `--process`) needs a prefix. Use `default/api`
+  for an unnamed root's `api`, which still appears as `api` in the
+  catalog. Otherwise bare names select the root workspace, named or
+  implicit. `current/` is only valid in config references.
 - `tasks` — short commands started by `necroproc exec NAME`. Each task
   requires `name` and `cmd`. Optional fields: `args`, `parameters`, `cwd`, `env`,
   `env_files` (`env_file`), `env_whitelist` (`env_filters`),
   `strip_env_prefixes`, `secrets`, `seals`, `categories`, `depends_on`, `before_init`
   and `post_cleanup`. Other fields, including `presets`, `check`, `watches`,
   `pre_spawn`, `postmortem`, `on_restart` and `on_healthy`, are rejected.
-  Names are unique across tasks and processes. Categories must be declared
+  Names are unique across tasks and processes in each workspace. Categories must be declared
   in the same file. The tree filters tasks by these labels; category
   commands select processes only. Paths and
   environment expansion follow process shorthand. Env files are read
@@ -235,7 +270,7 @@ plus the split key:
   `'$NAME'` to pass the literal text. Fixed `args` keep their usual
   environment expansion.
 
-  `depends_on: [db, cache]` names processes visible from the task's file.
+  `depends_on: [db, cache]` names processes in the task's workspace.
   Tasks cannot be dependency targets. `exec` starts missing dependencies
   at their dependency presets and waits for readiness before `before_init`.
   The same deferred ordering applies as for processes. After cleanup,
@@ -636,9 +671,7 @@ plus the split key:
   carry none). Pure metadata: nothing here changes a spawn, a watch,
   or a restart, and the daemon never serves it to clients. The laws:
   a process may only name categories declared in its OWN file's
-  registry — no cross-import, not even from a file that file includes
-  (stricter than the `depends_on` visibility law: categories are each
-  file's local vocabulary), and the refusal names the process, the
+  registry, even when files share a workspace. The refusal names the process, the
   category, and — where the category lives elsewhere — that file too.
   At composition the per-file registries union in walk order (each
   list in declaration order), and a repeated category is IGNORED, the
@@ -651,20 +684,12 @@ plus the split key:
   never the root), `~` expanding, `$` refusing (includes are literal
   paths, no env expansion). Each file composes ONCE, so cycles break
   free silently; a missing include refuses the boot naming includer
-  and included. The laws the split obeys: a process's relative paths
-  (`cwd`, `watches`, `snapshot_file`) anchor against its
-  OWN file's dir (the `watches` paths excepted — they anchor against
-  the process's effective `cwd`, else the chain's `PWD` (the
-  declaring file's own directory); the `env_files` entries
-  excepted too — a relative one follows the `cwd`, itself anchored to
-  the declaring file, an undeclared `cwd` anchoring at that same
-  declaring file's directory (the chain's `PWD`)), so splitting a file
-  never changes a relative path's meaning; every `depends_on` edge may only name a process declared in
-  the edge's own file or in a file that file includes (the refusal
-  names both files — the root's closure is everything composed, so
-  the law only bites non-root files); a repeated process or preset
-  name refuses naming the PRIOR declaring file; `[server]` and `[ui]`
-  (and `[integration]`)
+  and included. Relative `cwd` and `snapshot_file` paths use the
+  declaring file's directory as their base. Watches and working-directory
+  relative env files follow the effective `cwd`, including a workspace
+  fallback, or the chain's `PWD` when neither is set. A repeated process or task
+  name within a workspace, or a repeated preset name within a process,
+  fails with the prior declaring file. `server`, `ui` and `integration`
   stay root-only.
 
 The daemon watches its config file AND every file its composition
@@ -720,7 +745,7 @@ hot-reload" is the socket and the geometry (they cannot move
 mid-flight) — warned and applied to the stored copy only.
 
 Every composed file passes the deprecation registry's lint at load —
-deprecated keys, and instructions declaring no `cwd` — taught at the
+deprecated keys, and instructions with no declared or inherited `cwd` — taught at the
 daemon's boot (one warn per sighting) and by `config verify` on both
 faces, never refusing. The cwd-less teaching names the fallback (it
 runs where `PWD` points — this file's own directory unless a layer
@@ -1012,8 +1037,16 @@ Crossing below 120 cells resets the filter to `<no filter>` (an
 invisible filter is a trap), and an applied config re-fetches the
 registry — a refresh that removes the seated category resets with it.
 
-The bottom half is the
-flat table of the
+The dashboard table and `necroproc tabular` group qualified names
+under `▼ workspace` markers in name order. Bare processes appear in
+that order without a marker. Click a marker or press `Enter` on it to
+collapse (`▶︎`) or expand (`▼`) the group. Right-click selects the
+marker. A marker is dim at rest, yellow when selected and cyan under
+the pointer. Groups start open and remember their state across tabs.
+Search and the category filter show only groups with matching members.
+Categories span workspaces.
+
+The bottom half shows the
 FULL catalog (the rested and never-summoned included): gutter · pin ·
 name · preset (`—` unselected) · state · pid · uptime · runs (the first run
 plus every restart — the never-spawned Idle exempt, its bare restart
@@ -1355,8 +1388,8 @@ else is swallowed.
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
 | `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row raises the goodbye page — the whole frame the lockdown glass (every key and mouse event dead, ctrl-c alone keeping its reflex), the throbber leading the walked sentence in the title, the tree's body draining as the daemon lays the world to rest; the reply's arrival breaks the window through the farewell frame and the finish line prints on the ordinary terminal (`daemon shut down` — or the released count), the daemon process dead beneath; a failed goodbye lifts the page, the footer speaking the refusal |
 | `↑/↓` on the log page | scroll a row at a time; `PgUp`/`PgDn` a bodyful; `G`/`End` snap home to the live tail — the seat end-anchored, new lines landing below a detached window never pushing it; the wheel rides too |
-| `↑/↓` on the dashboard | walk the table half's selection cursor (wrapping — the ends hand to each other; the view follows; the chosen row carries the gutter's yellow `>` over its untouched stripe), or scroll the focused tree half — the table's own hints ride its bottom rule's left slot: `↑/↓ select` while it owns the focus, `enter menu` while it owns the focus and the cursor exists, the row's quick verbs behind them (`space presets` where the seated catalog holds a choice, `p pin`/`p unpin` by the bit, `r restart` uniform over the gate states — an at-rest row hides the leg); any modal up hides the slot whole (the keys answer the modal). The pointer hover speaks the gutter's cyan `>` and the row-end's `<` — pure sight, seats nothing |
-| `Enter` on the dashboard | open the selected row's verb menu — `view output` / pin / the presets row (where the catalog holds a choice) / restart, exactly what the state allows — the TABLE half's key (the tree half's Enter is unmapped; the tree is click-inert) |
+| `↑/↓` on the dashboard | Move the table cursor through workspace markers and visible processes, wrapping at either end, or scroll the focused tree. The selected row has a yellow `>`. Hover shows cyan `>` and `<` without moving the cursor. The table hints show `enter collapse` or `enter expand` on a marker. A process shows `enter menu`, `p pin` or `p unpin`, plus `space presets` and `r restart` when available. A modal hides the table hints. |
+| `Enter` on the dashboard table or bare tabular | Collapse or expand the selected workspace. On a process, open the verb menu: view output, pin, presets or restart as available. |
 | `/` on the monitor | search frozen scrollback; `←/→` move the caret, `↑/↓` scroll results, click a numbered `@@@` rule to expand its side by up to three rows. `Enter` keeps the page and ends editing. `Esc` clears fresh typing or a standing page. Reopen with `/` and `Esc` leaves an unedited query standing. Changing processes closes search; changing tabs keeps it. |
 | `z` | print the visible monitor pane or committed search results on the main screen for selection; Enter returns to the monitor |
 | `?` | the keybind catalog — the active page's every keybind and its action, grouped by surface, one read-only glass a quarter of the screen wide (the keys left-aligned in the page's one key column — its width the page's widest key — the actions and the flanked `── header ──` separators meeting at its shared edge, the separator the theme's primary voice; `esc close` always; `↑/↓ scroll` joins the corner only while the content overflows the screen; the wheel scrolls it too; a row click is inert — the rows are words, not verbs; the footer blanks under it). The listing is the canonical, unconditional face — `R revive` always, `p pin/unpin` the slash-joined form — where the footers keep their state gates and yield order (`? hint` claims FIRST in every page footer's budget: a constrained row drops every other leg ahead of it). All three full-window pages speak the key — and the key toggles its own glass (`?` again closes it, every other key staying swallowed under it); the bare windows stay unmapped-and-unhinted; any other modal and the config gate swallow it |

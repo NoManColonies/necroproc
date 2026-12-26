@@ -35,7 +35,6 @@ use crate::wire::StatsFrame;
 use super::rules::search_span;
 use super::rules::top_rule;
 use super::sidebar::SIDEBAR_MIN_COLS;
-use super::sidebar::filtered_catalog;
 use super::sidebar::{self};
 use super::theme;
 
@@ -108,15 +107,7 @@ pub(super) fn render(
     // FILTERED catalog.
     let filter = driver.filter_set();
     driver.leavers.select(driver.seated_category().cloned());
-    let visible = filtered_catalog(summaries, filter.as_ref(), &driver.table_search);
-    driver.table_selected = match driver.table_selected {
-        Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
-        _ => None,
-    };
-    driver.hover = match driver.hover {
-        Some(hover) if !visible.is_empty() => Some(hover.min(visible.len() - 1)),
-        _ => None,
-    };
+    let visible = driver.render_entries(summaries);
 
     // THE MARK: the seated category's name in the selection's yellow
     // — the stacked face's own facts slot, both bearers — and the
@@ -281,7 +272,6 @@ pub(super) fn render(
         rows,
         &visible,
         facts,
-        driver.table_selected.and_then(|i| visible.get(i).copied()),
         driver,
         hint,
         now,

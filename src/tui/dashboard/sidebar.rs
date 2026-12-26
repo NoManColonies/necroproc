@@ -142,25 +142,17 @@ pub(in crate::tui) fn sidebar_hit(
     Some(((row - first) as usize).saturating_add(scroll).min(last))
 }
 
-/// THE FILTER'S CATALOG VIEW: the summaries the seated category
-/// selects, in catalog order — the table's rows, the seat's walk, the
-/// hit-test's index space (`None` selects everything: the unfiltered
-/// catalog, the old law bit-for-bit) — narrowed further by the
-/// search's query (the ONE derivation: the walk, the hit-test, the
-/// render, and the mouse's routing all read the searched set, no
-/// second index space). The category filter composes: search narrows
-/// WITHIN the seated subset. The chrome counts stay global — this is
-/// the view, not the world. Pure, unit-tested.
+/// Narrow the catalog in name order before grouping the matching
+/// members by workspace. The global counts still use the full catalog.
 pub(in crate::tui) fn filtered_catalog<'a>(
     summaries: &'a [ProcessSummary],
     filter: Option<&BTreeSet<ProcessName>>,
     search: &Search,
-) -> Vec<&'a ProcessSummary> {
+) -> impl Iterator<Item = &'a ProcessSummary> {
     summaries
         .iter()
-        .filter(|summary| selected(summary, filter))
-        .filter(|summary| search.matches(summary.name.as_str()))
-        .collect()
+        .filter(move |summary| selected(summary, filter))
+        .filter(move |summary| search.matches(summary.name.as_str()))
 }
 /// THE FLOAT'S OWN GATE: the quick verbs' hint legs (`p pin · P
 /// unpin`), spoken only where they can work — the gated-verb law. A

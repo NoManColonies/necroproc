@@ -70,3 +70,4 @@ mod version;
 mod walks;
 mod watches;
 mod wires;
+mod workspace;

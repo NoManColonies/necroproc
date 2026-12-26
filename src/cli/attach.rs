@@ -56,12 +56,16 @@ pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     // error line. The output stream carries the recovery: attach's
     // terminal is reset on every reset, the new body's snapshot
     // re-seeds it.
-    let mut stream = client.output_frames(&name).await?;
+    let target = super::request_target(&client, &name).await?;
+    let name = target.operand.as_str();
+    let mut stream = client.output_frames(name).await?;
     let route = stream.route().to_owned();
     // The daemon's server-side screen size is the summon truth: the
     // terminal is its exact shape — the same law the monitor's panes
     // wear (a client screen indistinguishable from the server's).
-    let geometry: ScreenGeometry = client.get_json(&format!("/screen?process={name}")).await?;
+    let geometry: ScreenGeometry = client
+        .get_json(&format!("/screen?process={}", crate::wire::encoded(name)))
+        .await?;
     let terminals = Arc::new(Terminals::spawn());
     let pane = Pane::birth(&terminals, &geometry);
 

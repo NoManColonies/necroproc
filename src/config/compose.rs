@@ -18,7 +18,7 @@
 //!   would make the daemon invisible to the client's discovery peek,
 //!   which reads only the root file).
 //! - **Duplicates refuse at the map's birthplace** — a repeated
-//!   process name (same file or another file) or a repeated preset
+//!   process or task name within a workspace, or a repeated preset
 //!   name within its process names the PRIOR declaring file. Presets
 //!   are per-process, per-file vocabulary — no cross-file preset
 //!   import.
@@ -33,9 +33,7 @@
 //!   [`super::normalize`], where the refusal speaks).
 //!
 //! The walk also collects the composition's facts for the consumers
-//! downstream: process name → declaring file, each file's DECLARED
-//! include targets (the visibility law's edges — a dedup skip never
-//! hides a declaration), each file's category registry, and the
+//! downstream: process name → declaring file, category registries, and the
 //! composed file list with its bytes (the ledger's composite digest,
 //! the watcher's watch set).
 
@@ -68,19 +66,13 @@ use super::deprecate;
 use super::deprecate::Deprecation;
 use super::normalize::expand_tilde;
 
-/// The composition a load produced: the merged config plus the facts
-/// the visibility law, the ledger's digest, and the watcher's watch
-/// set read. `Default` is the empty composition — the shape tests
-/// hand-build; its consumers treat every name as untracked (the
-/// visibility pass vacuous, the anchors the root's own).
+/// Source files, workspace policy and categories for the composed catalog.
 #[derive(Debug, Default)]
 pub struct Composition {
     /// Process name → declaring file (absolute; canonical where the
     /// file resolves, lexical otherwise).
     pub(crate) files: BTreeMap<ProcessName, PathBuf>,
-    /// File → the canonical targets of its DECLARED `includes:` — the
-    /// visibility law's edges, dedup-independent.
-    pub(crate) declared: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    pub(crate) workspace_required: bool,
     /// File → that file's own category registry, declaration order,
     /// in-file duplicates already dropped (first seat). The usage
     /// law's lookup: a process may only name entries in its OWN
@@ -108,29 +100,12 @@ impl Composition {
             .map(|(path, text)| (path.clone(), text.clone().into_bytes()))
             .collect()
     }
-
-    /// The files a declaring file can see: itself plus everything its
-    /// `includes:` declarations reach, directly or through nesting —
-    /// closure over the DECLARED edges, not the resolution order.
-    pub(crate) fn visible_from(&self, file: &Path) -> BTreeSet<PathBuf> {
-        let mut seen = BTreeSet::new();
-        let mut frontier = vec![file.to_path_buf()];
-        while let Some(current) = frontier.pop() {
-            if !seen.insert(current.clone()) {
-                continue;
-            }
-            if let Some(targets) = self.declared.get(&current) {
-                frontier.extend(targets.iter().cloned());
-            }
-        }
-        seen
-    }
 }
 
 /// A parsed config plus the facts of its composition — the anchor
 /// every root-relative path resolves against (`dir`, the `[server]`
 /// anchor, unchanged from the single-file shape) and the composition
-/// the visibility law and the hot reload read.
+/// the normalizer and hot reload read.
 #[derive(Debug)]
 pub struct Loaded {
     pub config: Config,
@@ -182,7 +157,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
 struct Walker {
     visited: BTreeSet<PathBuf>,
     files: BTreeMap<ProcessName, PathBuf>,
-    declared: BTreeMap<PathBuf, BTreeSet<PathBuf>>,
+    workspaces: super::workspace::Declarations,
     categories: BTreeMap<PathBuf, Vec<CategoryName>>,
     composed: Vec<(PathBuf, String)>,
     processes: Vec<Process>,
@@ -200,6 +175,7 @@ impl Walker {
         let home = paths::home_dir();
         self.visit(path, Some(text), None, &home)?;
         Ok(Config {
+            workspace: self.workspaces.root.take(),
             server: self.server.take(),
             ui: self.ui.take(),
             integration: self.integration.take(),
@@ -211,7 +187,7 @@ impl Walker {
     }
 
     /// One file's visit: dedup on the canonical path, parse, the
-    /// root-only law, the declared edges, the name map, then the
+    /// root-only law, workspace declarations, the name map, then the
     /// recursion. `text` is `Some` only for the root (already read by
     /// the caller); `includer` is `None` only for the root.
     fn visit(
@@ -243,16 +219,10 @@ impl Walker {
         let canonical = canonical_or_absolute(&resolved);
 
         // Include-once: a target already composed is skipped — cycles
-        // break free silently. The DECLARED edge below still stands.
+        // break free silently.
         if !self.visited.insert(canonical.clone()) {
             return Ok(());
         }
-
-        // THE VALUE LINT rides every text, before the typed parse: the
-        // registry reads the raw tree (includes included — every text
-        // this walk visits is linted), the DTOs untouched. A sighting
-        // collects; it never refuses.
-        self.deprecations.extend(deprecate::lint(&text, &canonical));
 
         let config: Config = yaml_serde::from_str(&text).context(ParseSnafu {
             path: resolved.clone(),
@@ -288,25 +258,34 @@ impl Walker {
             self.integration = config.integration;
         }
 
-        // The DECLARED edges, recorded before the recursion — a dedup
-        // skip or a cycle never hides a declaration. The targets speak
-        // the CANONICAL vocabulary — the same stroke the visit below
-        // speaks — so a `..`-written include (`../shared/x.yaml`) and a
-        // symlinked dir land on the very identity the file is visited
-        // (and mapped) under; a lexical `..` here would miss every
-        // membership the visibility law asks of it.
+        // Preserve canonical walk order for the digest and category registry.
         let mut targets = BTreeSet::new();
         for include in &config.includes {
             targets.insert(canonical_or_absolute(&anchor_include(
                 include, &canonical, home,
             )?));
         }
-        self.declared.insert(canonical.clone(), targets.clone());
-
+        let workspace =
+            self.workspaces
+                .register(&canonical, includer.is_none(), config.workspace)?;
+        // Lint the original spellings with the effective workspace,
+        // including a root cwd inherited by a nested file.
+        self.deprecations
+            .extend(deprecate::lint(&text, &canonical, workspace.as_ref()));
+        let member = |name| super::workspace::member(&canonical, workspace.as_ref(), name);
+        let cwd = || workspace.as_ref().and_then(|ws| ws.cwd.clone());
         // The name map's birthplace: a repeated process name — same
         // file or another file — names the PRIOR declaring file; a
         // repeated preset within its process names the file too.
-        for process in &config.processes {
+        for mut process in config.processes {
+            process.name = member(process.name)?;
+            if process.presets.is_empty() {
+                process.cwd = process.cwd.or_else(cwd);
+            } else {
+                for preset in &mut process.presets {
+                    preset.cwd = preset.cwd.take().or_else(cwd);
+                }
+            }
             let name = ProcessName::new(process.name.clone());
             if let Some(prior) = self.files.get(&name) {
                 return DuplicateProcessSnafu {
@@ -327,9 +306,11 @@ impl Walker {
                 }
             }
             self.files.insert(name, canonical.clone());
-            self.processes.push(process.clone());
+            self.processes.push(process);
         }
-        for task in config.tasks {
+        for mut task in config.tasks {
+            task.name = member(task.name)?;
+            task.cwd = task.cwd.or_else(cwd);
             let name = ProcessName::new(task.name.clone());
             if let Some(file) = self.files.insert(name.clone(), canonical.clone()) {
                 return DuplicateProcessSnafu { name, file }.fail();
@@ -373,7 +354,7 @@ impl Walker {
         }
         Composition {
             files: self.files,
-            declared: self.declared,
+            workspace_required: self.workspaces.required(),
             categories: self.categories,
             category_registry,
             composed: self.composed,

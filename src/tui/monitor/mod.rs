@@ -81,6 +81,7 @@ use super::LOG_TARGET;
 use super::freeze;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
+use crate::config::workspace::StreamTarget;
 use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
@@ -116,6 +117,7 @@ pub struct Monitor {
     /// Server-sorted summaries — `/processes`'s own order, so the
     /// chosen process is simply the first.
     pub summaries: Vec<ProcessSummary>,
+    naming: crate::config::workspace::Naming,
     pub task_summaries: Vec<crate::wire::TaskSummary>,
     /// The process the pane shows (the first name, `--process`'s aim, or
     /// the dropdown's switch — `switch_to`).
@@ -155,7 +157,7 @@ pub struct Monitor {
     /// the resize-seat claim ritual follows the pane —
     /// [`Monitor::switch_to`] sends, the claim task re-claims under
     /// the new name. Seeded with the boot aim (`chosen`).
-    aim: watch::Sender<Option<ProcessName>>,
+    aim: watch::Sender<Option<StreamTarget>>,
     /// The ring handle, kept so a config apply's ADDED rows can open
     /// subscriptions of their own (the boot fan-out's same task).
     tee: RingTee,
@@ -237,7 +239,11 @@ impl Monitor {
         let terminals = Arc::new(Terminals::spawn());
         let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
         let summaries = snapshot.processes;
-        let chosen = pick_chosen(chosen_flag, &summaries)?;
+        let flag = chosen_flag
+            .map(|name| snapshot.naming.resolve(name))
+            .transpose()
+            .map_err(|message| tui::WorkspaceSnafu { message }.build())?;
+        let chosen = pick_chosen(flag.as_ref().map(ProcessName::as_str), &summaries)?;
 
         // THE RECONNECTOR'S DISCOVERY: a pending change that predates
         // the window opens GATED — the note is the first thing the
@@ -271,11 +277,16 @@ impl Monitor {
         }
         let mut tasks = HashMap::new();
         for (name, pane) in &panes {
-            let task = subscription(name.clone(), client.clone(), pane.handle(), tee.clone());
+            let task = subscription(
+                snapshot.naming.stream_target(name),
+                client.clone(),
+                pane.handle(),
+                tee.clone(),
+            );
             tasks.insert(name.clone(), tokio::spawn(task));
         }
         let lifecycle = Some(client.sse("/sse/events").await?);
-        let aim = watch::channel(chosen.clone()).0;
+        let aim = watch::channel(chosen.as_ref().map(|n| snapshot.naming.stream_target(n))).0;
 
         Ok(Self {
             client: client.clone(),
@@ -289,6 +300,7 @@ impl Monitor {
             swap: swap::SwapState::new(),
             search: None,
             summaries,
+            naming: snapshot.naming,
             task_summaries: Self::list_tasks(client).await?,
             panes,
             terminals,
@@ -327,6 +339,7 @@ impl Monitor {
             swap: swap::SwapState::new(),
             search: None,
             summaries: snapshot.processes,
+            naming: snapshot.naming,
             task_summaries: Self::list_tasks(client).await?,
             panes: HashMap::new(),
             terminals: Arc::new(Terminals::spawn()),
@@ -360,6 +373,7 @@ impl Monitor {
                 return;
             }
         };
+        self.naming = snapshot.naming;
         // RELEASED: the panes leave — their terminals dropped with
         // them — and the tasks retire. (A released chosen re-aims
         // below.)
@@ -381,7 +395,7 @@ impl Monitor {
             };
             let pane = Pane::birth(&self.terminals, &summary.geometry);
             let task = subscription(
-                name.clone(),
+                self.naming.stream_target(name),
                 self.client.clone(),
                 pane.handle(),
                 self.tee.clone(),
@@ -400,7 +414,8 @@ impl Monitor {
             self.search = None;
             let former = self.chosen.clone();
             self.chosen = pick_chosen(None, &snapshot.processes).unwrap_or(None);
-            self.aim.send_replace(self.chosen.clone());
+            self.aim
+                .send_replace(self.chosen.as_ref().map(|n| self.naming.stream_target(n)));
             // The release's re-aim swaps the pane too — unless the
             // first of the list IS the released name (the body never
             // visibly changed; the sweep has nothing to wash).
@@ -414,7 +429,7 @@ impl Monitor {
     /// The aim as the claim ritual reads it: a receiver seeded with
     /// the boot aim and following every [`Monitor::switch_to`] — the
     /// resize seat's conversation names its process.
-    pub fn aim(&self) -> watch::Receiver<Option<ProcessName>> {
+    pub(crate) fn aim(&self) -> watch::Receiver<Option<StreamTarget>> {
         self.aim.subscribe()
     }
 
@@ -457,7 +472,8 @@ impl Monitor {
             self.chosen = Some(name.clone());
             // The aim moves with the pane: the seat conversation
             // re-claims under the new name (the claim task watches).
-            self.aim.send_replace(self.chosen.clone());
+            self.aim
+                .send_replace(self.chosen.as_ref().map(|n| self.naming.stream_target(n)));
             // A REAL swap arms the sweep — a visible body leaving
             // for another. The boot aim (no former) and a same-name
             // no-op stay instant: nothing visibly changed.
@@ -502,6 +518,7 @@ impl Monitor {
     /// picker's choice; `None` is the default-pin preset. The name is
     /// the caller's — the chosen process's, or the verb menu's row.
     pub fn pin_process(&self, name: ProcessName, preset: Option<PresetName>) -> StreamCall {
+        let name = self.naming.operand(&name);
         let client = self.client.clone();
         Box::pin(async move {
             let stream = client
@@ -525,6 +542,7 @@ impl Monitor {
     /// verb keys never ask for that refusal (the toggle and the menu
     /// check the pin state first), but the server's law stands.
     pub fn unpin_process(&self, name: ProcessName) -> UnpinCall {
+        let name = self.naming.operand(&name);
         let client = self.client.clone();
         Box::pin(async move {
             client
@@ -547,6 +565,7 @@ impl Monitor {
     /// pre-spawn liturgy, the attempt window, the conclusion — each a
     /// ring line as the walk passes it.
     pub fn restart_process(&self, name: ProcessName) -> StreamCall {
+        let name = crate::wire::encoded(self.naming.operand(&name).as_str());
         let client = self.client.clone();
         Box::pin(async move {
             let stream = client
@@ -782,7 +801,10 @@ impl Monitor {
             .get_json::<ProcessesSnapshot>("/processes")
             .await
         {
-            Ok(snapshot) => self.summaries = snapshot.processes,
+            Ok(snapshot) => {
+                self.naming = snapshot.naming;
+                self.summaries = snapshot.processes;
+            }
             Err(err) => tracing::warn!("the process sync failed: {err}"),
         }
     }

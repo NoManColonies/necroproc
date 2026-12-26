@@ -4,6 +4,10 @@ categories:
   - weirdo
   - task_B
 
+workspace:
+  name: example
+  cwd: ../..
+
 processes:
   # Dies on its own after 10s with code 1 → `Crashed(Exited(Some(1)))`; the
   # first Crashed corpse to practice `restart` on.
@@ -12,7 +16,7 @@ processes:
     description: |
       This process is used to demonstrate a process that crash after a few second
     cmd: ./target/debug/poltergeist
-    cwd: ../..
+    cwd: .
     args:
       - --stdout-text
       - "feeling faint; I need help at \"$PWD\""
@@ -31,7 +35,7 @@ processes:
   - name: haunted
     summary: A process that doesn't response to SIGTERM
     cmd: ./target/debug/poltergeist
-    cwd: ../..
+    cwd: .
     args:
       - --stdout-text
       - "you cannot banish me"
@@ -47,7 +51,7 @@ processes:
     description: |
       This process will exit with exit code 0 after a few second
     cmd: ./target/debug/poltergeist
-    cwd: ../..
+    cwd: .
     args:
       - --exit-after
       - "15"
@@ -62,7 +66,7 @@ processes:
   - name: bad-dependency
     summary: A process that depend on dep that die mid-way
     cmd: ./target/debug/poltergeist
-    cwd: ../..
+    cwd: .
     args:
       - --stdout-text
       - "Some thing is wrong"
@@ -74,7 +78,7 @@ processes:
   # Unaffected by child with dependency that die mid-way
   - name: bad-dependency-parent
     cmd: ./target/debug/poltergeist
-    cwd: ../..
+    cwd: .
     args:
       - --stdout-text
       - "A chill goes down the spine"
@@ -87,7 +91,7 @@ tasks:
   - name: stdin-redirecter
     categories: [task_B]
     cmd: cat
-    cwd: "~"
+    cwd: .
     before_init:
       - cmd: echo
         args:

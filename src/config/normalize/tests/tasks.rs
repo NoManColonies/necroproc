@@ -151,10 +151,7 @@ tasks:
         load(&yaml.replace("cmd: x", "cmd: x, depends_on: [job]")),
         Err(ConfigError::UnknownDependency { .. })
     ));
-    assert!(matches!(
-        load(&yaml.replace("[db, cache]", "[app]")),
-        Err(ConfigError::HiddenDependency { .. })
-    ));
+    load(&yaml.replace("[db, cache]", "[app]")).unwrap();
     for (from, to) in [
         ("name: job", "name: app"),
         ("    categories: [local]", "    categories: [root]"),

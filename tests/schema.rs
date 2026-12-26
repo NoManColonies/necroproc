@@ -13,6 +13,22 @@ use serde_json::Value;
 const COMMITTED: &str = include_str!("../necroproc.schema.json");
 
 #[test]
+fn workspace_is_optional_closed_and_requires_only_a_name() {
+    let schema: Value = serde_json::from_str(COMMITTED).unwrap();
+    assert_eq!(
+        schema["properties"]["workspace"]["anyOf"][0]["$ref"],
+        "#/$defs/Workspace"
+    );
+    let ws = &schema["$defs"]["Workspace"];
+    assert_eq!(ws["additionalProperties"], false);
+    assert_eq!(ws["required"], serde_json::json!(["name"]));
+    assert!(ws["properties"]["cwd"].is_object());
+    let description = &schema["$defs"]["DescribeResponse"]["properties"];
+    assert!(description["root_workspace"].is_object());
+    assert_eq!(description["workspace_required"]["default"], false);
+}
+
+#[test]
 fn tasks_have_a_closed_flat_schema() {
     let schema: Value = serde_json::from_str(COMMITTED).unwrap();
     assert_eq!(

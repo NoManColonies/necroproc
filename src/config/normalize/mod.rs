@@ -5,7 +5,7 @@
 //! paths anchored absolute, env_files existence-checked at load (fail fast
 //! on typos).
 //!
-//! Cyclic dependencies are ALLOWED: unknown targets and visibility still
+//! Cyclic dependencies are ALLOWED: unknown targets still
 //! refuse at load, and the daemon marks in-cycle edges on the union graph
 //! ([`cyclic_marks`]) so gates break deadlocks and ownership stays a forest.
 //!
@@ -23,7 +23,6 @@ pub(crate) use steps::resolve_path;
 use steps::check_categories;
 use steps::check_deferred_cycles;
 use steps::check_dependencies;
-use steps::check_visibility;
 use steps::normalize_process;
 
 use std::collections::BTreeMap;
@@ -48,6 +47,9 @@ mod tests;
 /// DTO rule: they exist for human friendliness only).
 #[derive(Debug, Serialize)]
 pub struct ResolvedConfig {
+    /// Request spelling is independent of the sealed execution instructions.
+    #[serde(skip)]
+    pub naming: super::workspace::Naming,
     /// Flat daemon settings, passed through — envy env-var layering and the
     /// socket's tilde expansion happen at boot.
     pub server: Option<Server>,
@@ -96,8 +98,7 @@ pub struct ResolvedProcess {
 
 /// Validate + map a parsed config: the composition's unique names are
 /// the composer's guarantee, preset references valid, dependency
-/// targets exist, every edge VISIBLE from its declaring file (the
-/// composition law). Cyclic dependencies are allowed (marked by the
+/// targets exist. Cyclic dependencies are allowed (marked by the
 /// daemon on the union graph). Every failure names the offending process.
 pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigError> {
     let Loaded {
@@ -159,13 +160,20 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         .values()
         .flat_map(|p| p.presets.values())
         .chain(tasks.values());
-    check_dependencies(&processes, bodies.clone())?;
-    check_visibility(bodies, &composition)?;
+    check_dependencies(&processes, bodies)?;
     check_categories(&config.processes, &composition)?;
     check_deferred_cycles(&processes)?;
     conflicts::validate(&processes)?;
 
     Ok(ResolvedConfig {
+        naming: super::workspace::Naming {
+            root_workspace: Some(
+                config
+                    .workspace
+                    .map_or_else(|| "default".into(), |ws| ws.name),
+            ),
+            workspace_required: composition.workspace_required,
+        },
         server: config.server,
         categories: composition.category_registry,
         tasks,

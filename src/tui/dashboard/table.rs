@@ -24,9 +24,8 @@ pub(super) fn render_table_half(
     rule: Line<'static>,
     header: Row<'static>,
     rows: Vec<Row<'static>>,
-    owners: &[&ProcessSummary],
+    owners: &[Entry<'_>],
     facts: (u16, u16),
-    selected_summary: Option<&ProcessSummary>,
     driver: &mut DashboardDriver,
     hint: &mut crate::tui::hint::HintSink,
     now: std::time::Instant,
@@ -83,7 +82,9 @@ pub(super) fn render_table_half(
             width: body.width,
             height: 1,
         };
-        ripples.wash(buf, strip, &summary.name, now, ripple::Origin::Centre);
+        if let Entry::Process(summary) = summary {
+            ripples.wash(buf, strip, &summary.name, now, ripple::Origin::Centre);
+        }
     }
     // The half's own hint legs, read AFTER the clamp (the cursor the
     // rule names is the cursor the body shows) — and under the
@@ -93,7 +94,7 @@ pub(super) fn render_table_half(
     let hints = table_hints(
         driver.focus,
         catalog,
-        selected_summary,
+        driver.table_selected.and_then(|i| owners.get(i).copied()),
         driver.table_search.editing(),
         driver.table_search.standing(),
         hint.modal_up,
@@ -104,8 +105,8 @@ pub(super) fn render_table_half(
 /// The table half's own hint legs — its bottom rule's left slot, each
 /// leg keeping its own gate (the keybind-table law: a hint only
 /// where the verb can work): `↑/↓ select` rides the table half OWNING
-/// the arrows over a catalog to walk; `enter menu` rides the CURSOR's
-/// existence ON THE OWNING HALF (the tree half's Enter is unmapped).
+/// the arrows over a catalog to walk. Enter opens a process menu or
+/// folds or unfolds a workspace (the tree half's Enter is unmapped).
 /// THE ROW'S QUICK VERBS behind the nav set, the monitor rule's own
 /// face: `space presets` over a seated row whose catalog holds TWO
 /// OR MORE presets (the count is the gate — a chooser of one has
@@ -134,7 +135,7 @@ pub(super) fn render_table_half(
 pub(in crate::tui) fn table_hints(
     focus: Half,
     catalog: usize,
-    selected: Option<&ProcessSummary>,
+    selected: Option<Entry<'_>>,
     search_editing: bool,
     search_standing: bool,
     modal_up: bool,
@@ -155,20 +156,8 @@ pub(in crate::tui) fn table_hints(
             legs.push(("esc", "clear"));
         }
     }
-    if focus == Half::Table && selected.is_some() {
-        legs.push(("enter", "menu"));
-    }
-    if let Some(summary) = selected.filter(|_| focus == Half::Table) {
-        if summary.presets.len() >= 2 {
-            legs.push(("space", "presets"));
-        }
-        legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
-        if matches!(
-            summary.state,
-            State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
-        ) {
-            legs.push(("r", "restart"));
-        }
+    if let Some(entry) = selected.filter(|_| focus == Half::Table) {
+        entry.hints(&mut legs);
     }
     (!legs.is_empty()).then_some(legs)
 }

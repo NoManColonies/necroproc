@@ -64,29 +64,16 @@ pub enum ConfigError {
         backtrace: snafu::Backtrace,
     },
 
-    /// A `depends_on` edge names a declared process the declaring file
-    /// cannot see: the dependency lives in a file the declaring file
-    /// does not include (directly or through nesting). Both absolute
-    /// paths named. (The edge's facts box into their own struct — four
-    /// paths would otherwise bloat every `Result<_, ConfigError>`
-    /// caller past the large-Err law.)
-    #[snafu(display(
-        "process `{}` depends on `{}`, which is declared in {} — \
-         not visible from {} (declare the include, or move the edge)",
-        edge.process.as_str(),
-        edge.dep.as_str(),
-        edge.dep_file.display(),
-        edge.file.display(),
-    ))]
-    HiddenDependency {
-        edge: Box<HiddenEdge>,
+    #[snafu(display("{}: {message}", file.display()))]
+    Workspace {
+        file: PathBuf,
+        message: String,
         backtrace: snafu::Backtrace,
     },
 
     /// A process's `categories:` membership names a category its OWN
     /// file's registry does not declare — categories are each file's
-    /// local vocabulary, no cross-import even through `includes`
-    /// (stricter than the dependency visibility law's closure). The
+    /// local vocabulary, even in a shared workspace. The
     /// verdict names the process, the category, the process's file —
     /// and, where the category lives in another file, that file too.
     /// (The edge's facts box into their own struct — the enum stays
@@ -140,8 +127,7 @@ pub enum ConfigError {
     /// lands LAST and would win them silently). The defect names the
     /// process, the site (the preset's own list, or the hook's list,
     /// index and cmd) and the reason. (The facts box into their own
-    /// struct — the enum stays inside the large-Err law, the
-    /// [`HiddenEdge`] precedent.)
+    /// struct to keep the enum small.)
     #[snafu(display("{defect}"))]
     SecretRef {
         defect: Box<SecretRefDefect>,
@@ -307,24 +293,8 @@ pub enum ConfigError {
     },
 }
 
-/// The hidden edge's facts — the visibility refusal's payload, boxed
-/// so [`ConfigError`] stays small (four paths would bloat every
-/// `Result<_, ConfigError>` caller past the large-Err law).
-#[derive(Debug)]
-pub struct HiddenEdge {
-    /// The process declaring the edge.
-    pub process: ProcessName,
-    /// The dependency it names.
-    pub dep: ProcessName,
-    /// The declaring file (canonical absolute).
-    pub file: PathBuf,
-    /// The dependency's declaring file (canonical absolute).
-    pub dep_file: PathBuf,
-}
-
 /// The secret reference's defect facts (132) — boxed so
-/// [`ConfigError`] stays inside the large-Err law (the
-/// [`HiddenEdge`] precedent). The Display is the whole verdict: the
+/// [`ConfigError`] stays inside the large-Err law. The Display is the whole verdict: the
 /// process, the site, the reason.
 #[derive(Debug)]
 pub struct SecretRefDefect {
@@ -349,7 +319,7 @@ impl std::fmt::Display for SecretRefDefect {
 }
 
 /// The foreign-category refusal's payload — the usage law's boxed
-/// sibling of [`HiddenEdge`] (two names and two paths would otherwise
+/// sibling of [`SecretRefDefect`] (two names and two paths would otherwise
 /// bloat every `Result<_, ConfigError>` caller past the large-Err
 /// law).
 #[derive(Debug)]

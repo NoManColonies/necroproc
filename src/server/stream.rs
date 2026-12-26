@@ -54,12 +54,13 @@ use super::lookup;
 /// every stream body does; a lagged subscriber ends at the quiet
 /// window ([`OutputTapeStream`]).
 pub(super) async fn stream_output(
+    State(config): State<super::ConfigShared>,
     State(grimoire): State<Shared>,
     State(going_down): State<GoingDown>,
     Path(name): Path<String>,
     Query(query): Query<OutputQuery>,
 ) -> Result<Response, ApiError> {
-    let meta = lookup(&grimoire, &name)?;
+    let meta = lookup(&grimoire, &config, &name)?;
     let (rx, snapshot) = if query.history.unwrap_or(false) {
         let (rx, snapshot) = super::sse::subscribe_and_snapshot(&meta).await;
         (rx, Some(snapshot))

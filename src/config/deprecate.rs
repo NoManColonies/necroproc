@@ -4,15 +4,14 @@
 //! THE MECHANISM — A REGISTRY, NOT SCATTERED WARNS: one const table of
 //! deprecated key → teaching message; a future deprecation is one row.
 //! THE SECOND SPECIES — THE ABSENCE: the table speaks keys, and the
-//! absence of one is a sighting too — an instruction (a process
-//! without explicit presets, an explicit preset on itself) declaring
-//! no `cwd` warns: it runs where `PWD` points — the declaring file's
+//! absence of one is a sighting too — an instruction without a
+//! declared or inherited `cwd` warns: it runs where `PWD` points — the declaring file's
 //! own directory unless a layer above rewrote it (121's fallback) —
 //! and every path anchored to the working directory follows. A future
 //! deprecation is one row; the absence is one const.
 //! THE COLLECTION — THE VALUE-LINT LAW: each file's text parses to a
-//! [`yaml_serde::Value`] BEFORE the typed parse (the walker rides every
-//! text, includes included), and a recursive walk over the mapping keys
+//! [`yaml_serde::Value`] once the composer knows the file's effective
+//! workspace. A recursive walk over the mapping keys
 //! collects one [`Deprecation`] per sighting — the warning names its
 //! exact address in the config's vocabulary (`process 'api' pre-spawn
 //! hook #2`). Comments are not values, so a comment mentioning a
@@ -98,12 +97,16 @@ impl fmt::Display for Deprecation {
 /// — YAML's parser eats them) and walk it. A text that does not parse
 /// lint to nothing: a broken config's fix is its parse error, not its
 /// warnings.
-pub(crate) fn lint(text: &str, file: &Path) -> Vec<Deprecation> {
+pub(crate) fn lint(
+    text: &str,
+    file: &Path,
+    workspace: Option<&super::Workspace>,
+) -> Vec<Deprecation> {
     let Ok(value) = yaml_serde::from_str::<Value>(text) else {
         return Vec::new();
     };
     let mut found = Vec::new();
-    walk(&value, &mut Vec::new(), file, &mut found);
+    walk(&value, &mut Vec::new(), file, workspace, &mut found);
     found
 }
 
@@ -117,13 +120,19 @@ pub(crate) fn lint(text: &str, file: &Path) -> Vec<Deprecation> {
 /// the message names it — then the walk descends past it (a
 /// deprecated key may nest deprecated ones; the table is flat, the
 /// tree is not).
-fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<Deprecation>) {
+fn walk(
+    value: &Value,
+    address: &mut Vec<String>,
+    file: &Path,
+    workspace: Option<&super::Workspace>,
+    found: &mut Vec<Deprecation>,
+) {
     let Value::Mapping(map) = value else {
         // A bare sequence at this position (an unshaped list): its
         // elements walk unnamed — the table's keys live in mappings.
         if let Value::Sequence(items) = value {
             for item in items {
-                walk(item, address, file, found);
+                walk(item, address, file, workspace, found);
             }
         }
         return;
@@ -157,8 +166,13 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                         .and_then(|map| map.get("name"))
                         .and_then(Value::as_str);
                     address.push(match named {
-                        Some(name) if key == "tasks" => format!("task '{name}'"),
-                        Some(name) => format!("process '{name}'"),
+                        Some(name) => {
+                            let kind = if key == "tasks" { "task" } else { "process" };
+                            match workspace {
+                                Some(ws) => format!("{kind} '{}/{name}'", ws.name),
+                                None => format!("{kind} '{name}'"),
+                            }
+                        }
                         None => format!("#{}", index + 1),
                     });
                     // THE ABSENCE SPECIES: the instructions this
@@ -175,9 +189,9 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                         .and_then(Value::as_sequence)
                         .filter(|presets| !presets.is_empty());
                     if preset_list.is_none() {
-                        judge(item, address, file, found);
+                        judge(item, address, file, workspace, found);
                     }
-                    walk(item, address, file, found);
+                    walk(item, address, file, workspace, found);
                     address.pop();
                 }
             }
@@ -196,8 +210,8 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                         Some(name) => format!("preset '{name}'"),
                         None => format!("#{}", index + 1),
                     });
-                    judge(preset, address, file, found);
-                    walk(preset, address, file, found);
+                    judge(preset, address, file, workspace, found);
+                    walk(preset, address, file, workspace, found);
                     address.pop();
                 }
             }
@@ -209,13 +223,13 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
                 let voice = key.replace('_', "-");
                 for (index, item) in items.iter().enumerate() {
                     address.push(format!("{voice} hook #{}", index + 1));
-                    walk(item, address, file, found);
+                    walk(item, address, file, workspace, found);
                     address.pop();
                 }
             }
             (_, child) => {
                 address.push(key.to_string());
-                walk(child, address, file, found);
+                walk(child, address, file, workspace, found);
                 address.pop();
             }
         }
@@ -227,12 +241,20 @@ fn walk(value: &Value, address: &mut Vec<String>, file: &Path, found: &mut Vec<D
 /// its landed address, the const's words. Every non-empty string is a
 /// declaration (`.` first among them; the quoted `"~"` and `$HOME`
 /// the taught home forms); a non-mapping element is never judged.
-fn judge(value: &Value, address: &[String], file: &Path, found: &mut Vec<Deprecation>) {
+fn judge(
+    value: &Value,
+    address: &[String],
+    file: &Path,
+    workspace: Option<&super::Workspace>,
+    found: &mut Vec<Deprecation>,
+) {
     let Some(map) = value.as_mapping() else {
         return;
     };
     let unset = match map.get("cwd") {
-        None | Some(Value::Null) => true,
+        None | Some(Value::Null) => workspace
+            .and_then(|ws| ws.cwd.as_ref())
+            .is_none_or(|cwd| cwd.as_os_str().is_empty()),
         Some(Value::String(text)) => text.is_empty(),
         Some(_) => false,
     };

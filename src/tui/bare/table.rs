@@ -9,8 +9,6 @@ use ratatui::style::Style;
 use ratatui::widgets::Table;
 use ratatui::widgets::TableState;
 
-use crate::wire::ProcessSummary;
-
 use super::Monitor;
 use super::dashboard;
 use super::theme;
@@ -49,23 +47,11 @@ pub(super) fn bare_table_body(
     // THE RENDER'S CLAMP: the cursor and the hover settle against the
     // fresh catalog — the full render's own law, the bare window's
     // one site.
-    dashboard.table_selected = match dashboard.table_selected {
-        Some(selected) if !monitor.summaries.is_empty() => {
-            Some(selected.min(monitor.summaries.len() - 1))
-        }
-        _ => None,
-    };
-    dashboard.hover = match dashboard.hover {
-        Some(hover) if !monitor.summaries.is_empty() => {
-            Some(hover.min(monitor.summaries.len() - 1))
-        }
-        _ => None,
-    };
+    let catalog = dashboard.render_entries(&monitor.summaries);
     let (widest_name, widest_preset) = dashboard::column_facts(&monitor.summaries);
     let (air, widths) = dashboard::columns(area.width, widest_name, widest_preset);
     let disk = dashboard::show_disk(area.width);
     let header = dashboard::table_header(disk);
-    let catalog: Vec<&ProcessSummary> = monitor.summaries.iter().collect();
     let rows = dashboard::table_rows(
         &catalog,
         &dashboard.latest,
@@ -105,6 +91,9 @@ pub(super) fn bare_table_body(
             y: area.y + 1 + (index - dashboard.table_scroll) as u16,
             width: area.width,
             height: 1,
+        };
+        let dashboard::Entry::Process(summary) = summary else {
+            continue;
         };
         ripples.wash(
             frame.buffer_mut(),

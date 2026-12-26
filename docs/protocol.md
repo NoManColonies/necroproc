@@ -96,7 +96,26 @@ Errors are non-2xx statuses with an `ApiError` body:
 
 ## REST endpoints
 
-`GET /describe` returns `DescribeResponse { processes, tasks }`. Processes
+`GET /processes` and `GET /describe` both carry `root_workspace`
+(a string, `default` for an implicit root) and `workspace_required`
+(true when included files declare workspaces). A client reading a 0.6
+response without these fields matches names literally. `status NAME`,
+`describe NAME` and `--process NAME` use the same rules as the daemon:
+
+- `workspace/name` selects the qualified identity. `default/name`
+  selects a bare identity. `current/` is reserved for config references.
+- When `workspace_required` is true, a bare operand fails even if a
+  bare identity exists. Otherwise a bare operand selects the root workspace.
+- Encode names as a single path segment or query value, for example
+  `GET /processes/ops%2Fapi/output`. JSON requests use `ops/api`.
+  Responses and events carry catalog identities, including bare names
+  for the implicit workspace. A client targeting a bare row when a
+  prefix is required sends `default/name`. Long-lived streams use this
+  explicit spelling even when optional so a reconnect after config
+  apply still targets the same process. Resize grants and release
+  events identify the process by its catalog name.
+
+`GET /describe` returns `processes` and `tasks` alongside these fields. Processes
 are sorted by name. Tasks follow declaration order. Clients treat a missing
 `tasks` field from a 0.6 daemon as an empty list and filter both lists
 locally for `describe NAME`.
@@ -313,6 +332,7 @@ one channel: every frame a walk writes reaches every reader of that
 operation's stream, in order — but there is no registry to attach to a
 stranger's operation; a stream belongs to its POST.
 
+`ProcessSummary.cwd` includes an inherited workspace `cwd` as written.
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 `health` (the current attempt's readiness verdict: `none` — no check
 configured, the implicit default — `pending`, `healthy`, `failed`),
@@ -720,6 +740,10 @@ In the TUI the pending note owns the keyboard: while it is up, `a` and
 reflex). A window that boots into an EXISTING pending discovers it
 through `GET /config/pending` — the reconnector's audience — and
 opens gated.
+
+Moving a process to another workspace removes its old identity and
+adds the new one. Changing a workspace `cwd` changes execution only
+for instructions that inherit it.
 
 Apply runs THE DIFF over the catalog, keyed by process NAME, and each
 class gets its runtime action:

@@ -4,7 +4,7 @@ use super::*;
 #[derive(Clone, Debug, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Task {
-    /// Unique across tasks and processes, including included files.
+    /// Unique across tasks and processes in the workspace. `/` is reserved.
     pub name: String,
     pub cmd: String,
     #[serde(default)]
@@ -13,7 +13,7 @@ pub struct Task {
     /// then optional, then at most one wildcard.
     #[serde(default)]
     pub parameters: Vec<TaskParameter>,
-    /// Visible processes to start and gate before `before_init`. Held through cleanup.
+    /// Processes to start before `before_init`. Bare names refer to this workspace.
     #[serde(default)]
     pub depends_on: Vec<String>,
     pub cwd: Option<PathBuf>,

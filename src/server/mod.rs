@@ -256,7 +256,10 @@ async fn health(State(config): State<ConfigShared>) -> Json<HealthFrame> {
 }
 
 /// `GET /processes` — the JSON snapshot of EVERY configured process.
-async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
+async fn processes(
+    State(grimoire): State<Shared>,
+    State(config): State<ConfigShared>,
+) -> Json<ProcessesSnapshot> {
     let mut rows: Vec<ProcessSummary> = grimoire
         .metadata
         .read()
@@ -324,7 +327,10 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
         })
         .collect();
     rows.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
-    Json(ProcessesSnapshot { processes: rows })
+    Json(ProcessesSnapshot {
+        processes: rows,
+        naming: config.current().naming.clone(),
+    })
 }
 
 /// `GET /screen` — the stored geometry: unnamed, the layered
@@ -335,13 +341,14 @@ async fn processes(State(grimoire): State<Shared>) -> Json<ProcessesSnapshot> {
 /// client-side parsers from the summaries' per-process geometry, never
 /// from config (the wire law: the daemon owns the numbers).
 async fn screen(
+    State(config): State<ConfigShared>,
     State(grimoire): State<Shared>,
     Query(query): Query<ScreenQuery>,
 ) -> Result<Json<ScreenGeometry>, ApiError> {
     match query.process {
         None => Ok(Json(grimoire.boot_geometry.clone())),
         Some(name) => {
-            let meta = lookup(&grimoire, name.as_str())?;
+            let meta = lookup(&grimoire, &config, name.as_str())?;
             Ok(Json(meta.geometry.borrow().clone()))
         }
     }
@@ -370,11 +377,12 @@ struct OutputQuery {
 /// replay-safe stream into a client parser and a real terminal alike.
 /// An AWAITED query: the blocking render rides the blocking pool.
 async fn output(
+    State(config): State<ConfigShared>,
     State(grimoire): State<Shared>,
     Path(name): Path<String>,
     Query(query): Query<OutputQuery>,
 ) -> Result<Response, ApiError> {
-    let meta = lookup(&grimoire, &name)?;
+    let meta = lookup(&grimoire, &config, &name)?;
     let history = query.history.unwrap_or(false);
     let text = tokio::task::spawn_blocking(move || meta.screen_dump(history))
         .await
@@ -383,8 +391,16 @@ async fn output(
 }
 
 /// Shared lookup + 404 rendering for the `{name}` routes.
-pub(super) fn lookup(grimoire: &Grimoire, name: &str) -> Result<Arc<ProcessMetadata>, ApiError> {
-    let name = ProcessName::new(name);
+pub(super) fn lookup(
+    grimoire: &Grimoire,
+    config: &ConfigShared,
+    name: &str,
+) -> Result<Arc<ProcessMetadata>, ApiError> {
+    let name = config
+        .current()
+        .naming
+        .resolve(name)
+        .map_err(ApiError::new)?;
     grimoire
         .metadata(&name)
         .ok_or_else(|| ApiError::new(format!("no such process: {name}")))
@@ -406,6 +422,13 @@ impl IntoResponse for ApiError {
 /// stays undisturbed.
 #[derive(Debug)]
 pub(super) struct Failure(ApiError, StatusCode);
+
+fn resolve(config: &crate::config::ResolvedConfig, name: &str) -> Result<ProcessName, Failure> {
+    config
+        .naming
+        .resolve(name)
+        .map_err(|message| Failure(ApiError::new(message), StatusCode::BAD_REQUEST))
+}
 
 impl From<ForestError> for Failure {
     fn from(err: ForestError) -> Self {

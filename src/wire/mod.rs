@@ -14,6 +14,20 @@
 pub mod sse;
 pub mod stream;
 
+/// Encode one path segment or query value, including the workspace delimiter.
+pub(crate) fn encoded(name: &str) -> String {
+    let mut encoded = String::new();
+    for byte in name.bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                encoded.push(byte as char)
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
+
 use serde::Deserialize;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -53,6 +67,8 @@ pub struct HealthFrame {
 /// configured process, spawned or not.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProcessesSnapshot {
+    #[serde(flatten)]
+    pub naming: crate::config::workspace::Naming,
     pub processes: Vec<ProcessSummary>,
 }
 
@@ -291,6 +307,8 @@ pub struct CategorySummary {
 /// order. The describe verb filters by name client-side.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
 pub struct DescribeResponse {
+    #[serde(flatten)]
+    pub naming: crate::config::workspace::Naming,
     pub processes: Vec<ProcessDescription>,
     #[serde(default)]
     pub tasks: Vec<TaskDescription>,

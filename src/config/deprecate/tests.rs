@@ -3,8 +3,11 @@
 //! declaring no `cwd` warns, each explicit preset on itself, the
 //! taught declarations silent.
 
-use super::lint;
 use std::path::Path;
+
+fn lint(text: &str, file: &Path) -> Vec<super::Deprecation> {
+    super::lint(text, file, None)
+}
 
 #[test]
 fn a_nested_alias_names_its_process_and_hook() {

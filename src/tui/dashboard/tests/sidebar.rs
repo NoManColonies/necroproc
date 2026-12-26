@@ -295,7 +295,6 @@ fn the_filtered_catalog_is_the_selected_subset_in_order() {
         .collect();
     let idle = Search::new();
     let visible: Vec<String> = filtered_catalog(&world, Some(&members), &idle)
-        .into_iter()
         .map(|row| row.name.to_string())
         .collect();
     assert_eq!(
@@ -304,7 +303,7 @@ fn the_filtered_catalog_is_the_selected_subset_in_order() {
         "the subset in catalog order"
     );
     assert_eq!(
-        filtered_catalog(&world, None, &idle).len(),
+        filtered_catalog(&world, None, &idle).count(),
         3,
         "no filter, no loss"
     );
@@ -313,7 +312,6 @@ fn the_filtered_catalog_is_the_selected_subset_in_order() {
     let mut searching = Search::new();
     searching.set_query("so");
     let searched: Vec<String> = filtered_catalog(&world, Some(&members), &searching)
-        .into_iter()
         .map(|row| row.name.to_string())
         .collect();
     assert_eq!(

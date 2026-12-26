@@ -27,10 +27,10 @@ util · entity → error → config + schema + wire → supervisor → server �
   an opaque source carrier for `portable-pty`'s un-re-exported error type.
 - `config/` — raw YAML DTOs (serde + schemars), the composer (the
   `includes:` walk: per-file anchoring, include-once by canonical path,
-  the name→file map, the visibility edges), normalize into entity
+  workspace validation, the qualified name→file map), normalize into entity
   instructions, env resolution (`${VAR}` in values, env files, dotenvy),
   envy layering of `NECROPROC_*` over `[server]`, validation (dependency
-  targets and their visibility; cyclic dependencies are allowed and
+  targets across the composition; cyclic dependencies are allowed and
   marked on the union graph, while cycles containing any `deferred: true`
   process are refused at normalize time). `necroproc.schema.json` is
   generated from these DTOs. The schema marks two accepted list aliases
@@ -638,6 +638,9 @@ util · entity → error → config + schema + wire → supervisor → server �
   model and halves (the membership predicate, the root rule,
   the table's stats join on ratatui's own `Table` widget — the
   table's own width determines disk visibility on every render.
+  `dashboard/workspace.rs` builds the table entries after filtering.
+  The full and bare tables share this list for rows, cursor movement,
+  hover, actions and hints. Fold state belongs to the dashboard driver.
   Below 90 cells the header and rows omit disk, reducing the base
   with one cell per gap to 75. Sampling and stats frames retain both
   counters. The surplus goes to name content, preset content, the
@@ -932,10 +935,29 @@ util · entity → error → config + schema + wire → supervisor → server �
   never bares the terminal default through the pane's margin.
 - `bin/poltergeist.rs` — the test spirit.
 
+## Workspaces
+
+The composer validates workspace declarations before inserting names
+into the shared process and task map. An undeclared file inherits the
+root's workspace. All included files must agree on whether they declare
+one. A repeated declaration must match the first one's settings as
+written. The composer fills missing `cwd` fields on shorthand processes,
+explicit presets and tasks before normalization. Relative paths still
+anchor at the file defining the member. The normalized instructions
+carry the effective settings into execution, reload and sealing.
+
+`ProcessName` holds `workspace/name` for an explicit workspace and
+`name` for the implicit `default`. Pins, task runs, hooks' `NECROPROC_PROCESS`
+and the dependency graph use this identity. `config/workspace.rs`
+resolves local edges and qualified references, and supplies the request
+rules shared by daemon handlers and client filters. The two request
+settings on `ResolvedConfig` are excluded from the execution seal.
+Category declarations remain file-local and the merged registry is global.
+
 ## Short-running tasks
 
 `config/task.rs` accepts a flat command and the two bookend hooks.
-Composition checks names against both catalogs. Normalization uses
+Composition checks names against both catalogs within the workspace. Normalization uses
 the process shorthand rules with the declaring file as the path base.
 Normalization also checks parameter names, defaults and order. The exec
 handler fills the declared parameters before admission, approval and
@@ -1339,8 +1361,9 @@ conflicting with it. A pin on `b` or a surviving `c → b` still blocks
 the switch. A concurrent request's reservation or unfinished shutdown
 also blocks it.
 
-Each name must be visible in the declaring file or through its
-`includes`. A conflict neither starts a peer nor creates a dependency
+Conflict names resolve like dependencies: bare names and `current/name`
+select the local workspace, and `workspace/name` selects a named peer.
+A conflict neither starts a peer nor creates a dependency
 edge. Each possible root preset and its transitive dependency presets
 must be able to run together: a conflict anywhere within that plan
 is a configuration error, even between siblings. Alternative presets
@@ -1358,7 +1381,7 @@ coexistence for that request only and leaves peers running.
 
 ### Dependency planning
 
-Task `depends_on` edges target visible processes only. `plan_task` starts
+Task `depends_on` edges target processes by workspace. `plan_task` starts
 the forest walk at these edges, preserving live selections and choosing
 `default_dep_preset` for fresh processes. The daemon publishes selections
 before acquisition. Processes and tasks share `acquire_edges` and

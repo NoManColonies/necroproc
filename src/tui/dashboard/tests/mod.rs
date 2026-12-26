@@ -58,6 +58,7 @@ mod sidebar;
 mod tasks;
 mod threecol;
 mod tree;
+mod workspace;
 
 fn summary(name: &str, state: State) -> ProcessSummary {
     ProcessSummary {
@@ -115,7 +116,10 @@ fn stats_row(name: &str, cpu: f32, memory: u64, read: u64, written: u64) -> Proc
 /// as production measures them ([`super::column_facts`]).
 fn table_screen(summaries: &[ProcessSummary], stats: &StatsFrame, width: u16) -> Vec<String> {
     let glyphs = &crate::cli::glyphs::Glyphs::ASCII;
-    let catalog: Vec<&ProcessSummary> = summaries.iter().collect();
+    let catalog: Vec<_> = summaries
+        .iter()
+        .map(crate::tui::dashboard::Entry::Process)
+        .collect();
     let disk = super::show_disk(width);
     let rows = table_rows(&catalog, stats, glyphs, None, None, disk);
     let backend = TestBackend::new(width, rows.len() as u16 + 1);

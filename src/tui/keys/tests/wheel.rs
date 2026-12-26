@@ -27,6 +27,41 @@ fn wheel(up: bool, column: u16, row: u16) -> MouseEvent {
     }
 }
 
+#[test]
+fn workspace_wheel_and_click_count_markers_and_skip_folded_members() {
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    state.active = Tab::Dashboard;
+    dashboard.focus = Half::Table;
+    dashboard.table_area = Rect::new(0, 4, 80, 5);
+    dashboard.table_budget = 2;
+    monitor.summaries = ["a/a", "a/b", "b/a", "b/b", "c/a", "c/b"]
+        .map(|name| summary(name, State::Alive))
+        .to_vec();
+    let mut press = wheel(false, 30, 6);
+    handle_mouse(press, &mut state, &mut monitor, &mut driver, &mut dashboard);
+    assert_eq!((dashboard.table_scroll, dashboard.hover), (3, Some(3)));
+    press.kind = MouseEventKind::Down(crossterm::event::MouseButton::Left);
+    handle_mouse(press, &mut state, &mut monitor, &mut driver, &mut dashboard);
+    assert!(dashboard.folded.contains("b"));
+    assert_eq!(dashboard.table_selected, Some(3));
+    handle_key(
+        key(KeyCode::Down),
+        &mut state,
+        &mut monitor,
+        &mut driver,
+        &mut dashboard,
+    );
+    handle_key(
+        key(KeyCode::Enter),
+        &mut state,
+        &mut monitor,
+        &mut driver,
+        &mut dashboard,
+    );
+    assert!(dashboard.folded.contains("c"));
+    assert!(state.modal.is_none());
+}
+
 /// The wheel's world: a nine-row grove (the glass ceilings need rows
 /// to step over — the fixture's two would fit whole), the session
 /// and the drivers — the dispatch's stand-ins.

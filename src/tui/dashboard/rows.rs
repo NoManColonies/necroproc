@@ -9,6 +9,7 @@ use ratatui::text::Span;
 use ratatui::widgets::Cell;
 use ratatui::widgets::Row;
 
+use super::Entry;
 use crate::cli::glyphs::Glyphs;
 use crate::cli::status;
 use crate::entity::State;
@@ -155,7 +156,7 @@ pub(super) fn table_row(
     Row::new(cells.into_iter().chain(pair).chain([tail_cell]))
 }
 
-/// The whole table: one row per VISIBLE process — the seated
+/// The whole table: one row per visible process or workspace — the seated
 /// category's subset under a filter, the whole catalog at `<no
 /// filter>` (the caller's list IS the view; the seat's walk, the
 /// hit-test, and the quick verbs address this same index space) —
@@ -171,18 +172,17 @@ pub(super) fn table_row(
 /// hover wins the gutter when both land on one row (the chooser
 /// law).
 pub(in crate::tui) fn table_rows(
-    summaries: &[&ProcessSummary],
+    entries: &[Entry<'_>],
     stats: &StatsFrame,
     glyphs: &Glyphs,
     selected: Option<usize>,
     hover: Option<usize>,
     disk: bool,
 ) -> Vec<Row<'static>> {
-    summaries
+    entries
         .iter()
         .enumerate()
-        .map(|(index, summary)| {
-            let row = stats.processes.iter().find(|row| row.name == summary.name);
+        .map(|(index, entry)| {
             // THE MARKS: the hovered row wears cyan at both ends —
             // the gutter's `>` even over the selection's yellow (the
             // chooser law: the pointer's word is the fresher) — the
@@ -202,7 +202,30 @@ pub(in crate::tui) fn table_rows(
             } else {
                 theme::panel()
             };
-            table_row(summary, row, glyphs, mark, tail, disk).style(Style::new().bg(shade))
+            match entry {
+                Entry::Process(summary) => {
+                    let row = stats.processes.iter().find(|row| row.name == summary.name);
+                    table_row(summary, row, glyphs, mark, tail, disk)
+                }
+                Entry::Marker { name, folded } => {
+                    let arrow = if *folded { "▶\u{fe0e}" } else { "▼" };
+                    let style = mark.map_or_else(
+                        || Style::new().add_modifier(Modifier::DIM),
+                        |c| Style::new().fg(c),
+                    );
+                    // Empty cells must occupy one column; Default spans zero.
+                    let mut cells = vec![Cell::from(""); if disk { 12 } else { 11 }];
+                    if mark.is_some() {
+                        cells[0] = Cell::from(Span::styled(">", style));
+                    }
+                    cells[2] = Cell::from(Span::styled(format!("{arrow} {name}"), style));
+                    if tail.is_some() {
+                        *cells.last_mut().unwrap() = Cell::from(Span::styled("<", style));
+                    }
+                    Row::new(cells)
+                }
+            }
+            .style(Style::new().bg(shade))
         })
         .collect()
 }

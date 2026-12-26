@@ -222,7 +222,11 @@ pub fn render_focused(
     styles: &Styles,
 ) -> Result<String, Error> {
     let processes = &snapshot.processes;
-    let Some(chosen) = processes.iter().find(|p| p.name.as_str() == name) else {
+    let target = snapshot
+        .naming
+        .resolve(name)
+        .map_err(|message| VerdictSnafu { message }.build())?;
+    let Some(chosen) = processes.iter().find(|p| p.name == target) else {
         return Err(VerdictSnafu {
             message: format!("no such process: {name}"),
         }

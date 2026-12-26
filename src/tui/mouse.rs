@@ -31,9 +31,8 @@ use super::session::Session;
 fn visible_catalog<'a>(
     monitor: &'a Monitor,
     driver: &DashboardDriver,
-) -> Vec<&'a crate::wire::ProcessSummary> {
-    let filter = driver.filter_set();
-    super::dashboard::filtered_catalog(&monitor.summaries, filter.as_ref(), &driver.table_search)
+) -> Vec<super::dashboard::Entry<'a>> {
+    driver.entries(&monitor.summaries)
 }
 
 pub(super) fn handle_mouse(
@@ -541,7 +540,10 @@ pub(super) fn handle_mouse(
         ) {
             dashboard_driver.table_selected = Some(selected);
             dashboard_driver.focus = Half::Table;
-            if context && let Some(summary) = visible.get(selected).copied() {
+            if !context && let super::dashboard::Entry::Marker { name, .. } = visible[selected] {
+                dashboard_driver.toggle_workspace(name, &monitor.summaries);
+            }
+            if context && let super::dashboard::Entry::Process(summary) = visible[selected] {
                 state.modal = Some(Kind::menu(
                     summary,
                     super::modal::Anchor {

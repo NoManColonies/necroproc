@@ -1,8 +1,7 @@
 //! The composable config's E2Es: a split config boots and honors a
 //! cross-file dependency (the pin's closure walks through the
 //! include), an edit to an include file lands a pending (the composite
-//! watch end-to-end), and the visibility refusal surfaces through
-//! `config verify`'s no-daemon fallback, both absolute paths named.
+//! watch end-to-end), and siblings can depend on one another.
 
 use std::path::PathBuf;
 
@@ -78,11 +77,8 @@ fn a_split_config_boots_and_honors_a_cross_file_dep() {
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }
 
-/// THE VISIBILITY REFUSAL THROUGH `verify`: a hidden edge — the dep
-/// declared in a file the declaring file does not include — refuses
-/// the boot pipeline, both absolute paths named.
 #[test]
-fn the_visibility_refusal_surfaces_through_verify() {
+fn sibling_dependency_verifies_and_boots() {
     let dir = temp_e2e_dir("necroproc-e2e-include-hidden-");
     let socket = dir.join("daemon.sock");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
@@ -112,8 +108,6 @@ fn the_visibility_refusal_surfaces_through_verify() {
     )
     .expect("write the other file");
 
-    // THE NO-DAEMON FALLBACK: the boot pipeline over the file — the
-    // same strokes a boot runs. The hidden edge refuses.
     let output = run_cli(
         &dir,
         &[
@@ -123,54 +117,12 @@ fn the_visibility_refusal_surfaces_through_verify() {
             root.to_str().expect("utf-8 temp dir"),
         ],
     );
-    assert!(!output.status.success(), "the hidden edge fails the verify");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("not visible from"),
-        "the visibility verdict: {stderr}"
-    );
-    assert!(
-        stderr.contains("hermit.yaml") && stderr.contains("other.yaml"),
-        "both absolute paths named: {stderr}"
-    );
-
-    // THE ROOT IS IMMUNE: the same edge declared at the ROOT (whose
-    // closure is everything composed) passes — the law only bites
-    // non-root files.
-    std::fs::write(
-        &root,
-        format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nincludes: [hermit.yaml, other.yaml]\n\nprocesses:\n  - name: front-door\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, front-up, --stdout-every, 200]\n        depends_on: [hermit, stranger]\n",
-            socket.display()
-        ),
-    )
-    .expect("rewrite the root config");
-    std::fs::write(
-        &hermit,
-        format!(
-            "processes:\n  - name: hermit\n    presets:\n      - name: production\n        cmd: {poltergeist}\n        args: [--stdout-text, hermit-up, --stdout-every, 200]\n"
-        ),
-    )
-    .expect("the hiding edge leaves the include");
-    let output = run_cli(
-        &dir,
-        &[
-            "config",
-            "verify",
-            "--config",
-            root.to_str().expect("utf-8 temp dir"),
-        ],
-    );
-    assert!(
-        output.status.success(),
-        "the root's closure covers everything: {:?} {stderr}",
-        output.status
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("config ok — nothing pending"),
-        "the clean face: {stdout}"
-    );
-
+    assert!(output.status.success(), "{output:?}");
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&root, &[]));
+    assert!(wait_for_socket(&socket));
+    post_json(&socket, "/pin", r#"{"names":["hermit"]}"#);
+    wait_for_process(&socket, "stranger", |p| p["state"] == "alive");
+    wait_for_process(&socket, "hermit", |p| p["state"] == "alive");
+    post_json(&socket, "/shutdown", "");
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

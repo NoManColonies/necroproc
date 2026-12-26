@@ -8,7 +8,7 @@
 use crossterm::event::KeyCode;
 
 use crate::entity::State;
-use crate::wire::ProcessSummary;
+use crate::tui::dashboard::Entry;
 
 use super::Flow;
 use super::step_scroll;
@@ -87,119 +87,14 @@ pub(super) fn dashboard_key(
             }
             Flow::Continue
         }
-        // THE VERB MENU: Enter on the selected row opens the
-        // state-appropriate glass (the modal then owns the keys; Esc
-        // closes, Enter dispatches). THE TABLE HALF'S KEY: the tree
-        // half's Enter is unmapped — the menu is the row's dispatch
-        // and the tree is click-inert, so its focus owes nothing to
-        // the key (the arrows walk its scroll instead). No selection
-        // — the key is unmapped, like every gated verb.
-        KeyCode::Enter if dashboard_driver.focus == Half::Table => {
-            if let Some(selected) = dashboard_driver.table_selected
-                && let Some(summary) = visible_catalog(monitor, dashboard_driver)
-                    .get(selected)
-                    .copied()
-            {
-                // THE KEYS ANSWER THE CURSOR: the settle first — the
-                // drifted-out seat parks back into view, so the
-                // anchor's strip arithmetic reads a painted row.
-                dashboard_driver.settle_selection(visible_catalog(monitor, dashboard_driver).len());
-                // The glass SEATS at the selected row — the same
-                // strip arithmetic the hit-test reads forward (rule +
-                // header above the glass, the scroll window between
-                // them).
-                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = super::super::modal::Anchor {
-                    row: dashboard_driver.table_area.y + 2 + strip,
-                    band: dashboard_driver.table_area,
-                };
-                state.modal = Some(Kind::menu(summary, anchor));
-            }
-            Flow::Continue
-        }
-        // THE PRESETS CHOOSER: `space`, the monitor's `space presets`
-        // brought to the selection — the same glass the pane's key
-        // raises, built from the SEATED summary's own facts (the
-        // summary carries its presets and the active bit) and bound
-        // to the ROW's name (the dispatch reads the raiser, never the
-        // monitor's chosen at Enter time). The glass SEATS on the row
-        // — the menu's own anchor arithmetic. Every state welcome:
-        // even a banished row may re-summon INTO a preset (the pin
-        // API IS the preset-selection API), the daemon's own gate
-        // answering the wire. The toggle stays free — the standing
-        // `space`-closes-the-picker arm is modal chrome, answering
-        // every chooser regardless of which face raised it.
-        KeyCode::Char(' ') if dashboard_driver.focus == Half::Table => {
-            if let Some(selected) = dashboard_driver.table_selected
-                && let Some(summary) = visible_catalog(monitor, dashboard_driver)
-                    .get(selected)
-                    .copied()
-            {
-                // THE KEYS ANSWER THE CURSOR: the settle first — the
-                // drifted-out seat parks back into view, so the
-                // anchor's strip arithmetic reads a painted row.
-                dashboard_driver.settle_selection(visible_catalog(monitor, dashboard_driver).len());
-                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = super::super::modal::Anchor {
-                    row: dashboard_driver.table_area.y + 2 + strip,
-                    band: dashboard_driver.table_area,
-                };
-                if let Some(kind) = Kind::presets(
-                    &summary.presets,
-                    summary.active_preset.as_ref(),
-                    &summary.name,
-                    Some(anchor),
-                ) {
-                    state.modal = Some(kind);
-                }
-            }
-            Flow::Continue
-        }
-        // THE ROW'S QUICK VERBS: `p` and `r`, the monitor's
-        // chosen-row pair brought to the selection — scoped like
-        // Enter (the TABLE half's keys, a seated cursor the gate; the
-        // tree half's keys stay its scroll). `p` asks the pin bit's
-        // own question — every state welcome, the bit naming the
-        // toggle's direction; `r` asks only where the daemon's gate
-        // would take the call — the pane rule's restart set
-        // (`Alive`/`Degraded` bounce, `Crashed` revives, `DepsFailed`
-        // runs the cascade) — the at-rest states hiding the key. The
-        // glass rises; the dispatch walks the wire (quietly here —
-        // the table is the progress view).
-        KeyCode::Char('p') if dashboard_driver.focus == Half::Table => {
-            if let Some(summary) = dashboard_driver.table_selected.and_then(|selected| {
-                visible_catalog(monitor, dashboard_driver)
-                    .get(selected)
-                    .copied()
-            }) {
-                let name = summary.name.clone();
-                state.modal = Some(if summary.pinned {
-                    Kind::confirm(&format!("unpin \"{name}\"?"), ConfirmAction::Unpin(name))
-                } else {
-                    Kind::confirm(&format!("pin \"{name}\"?"), ConfirmAction::Pin(name))
-                });
-            }
+        KeyCode::Enter | KeyCode::Char(' ' | 'p' | 'r')
+            if dashboard_driver.focus == Half::Table =>
+        {
+            table_key(key_code, state, monitor, dashboard_driver, 2);
             Flow::Continue
         }
         KeyCode::Char('r') if dashboard_driver.focus == Half::Tree => {
             Flow::Control(monitor.refresh_tasks())
-        }
-        KeyCode::Char('r') if dashboard_driver.focus == Half::Table => {
-            if let Some(summary) = dashboard_driver.table_selected.and_then(|selected| {
-                visible_catalog(monitor, dashboard_driver)
-                    .get(selected)
-                    .copied()
-            }) && matches!(
-                summary.state,
-                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
-            ) {
-                let name = summary.name.clone();
-                state.modal = Some(Kind::confirm(
-                    &format!("restart \"{name}\"?"),
-                    ConfirmAction::Restart(name),
-                ));
-            }
-            Flow::Continue
         }
         // THE CATEGORY'S QUICK VERBS: `p` and `P` under the SIDEBAR's
         // focus — the item-50 dialog's pair brought to the seated
@@ -254,23 +149,83 @@ pub(super) fn dashboard_key(
     }
 }
 
-/// The table's VISIBLE catalog under the seated filter AND the
-/// search's query — the walk, the hit-test, the menu, and the quick
-/// verbs' shared index space
-/// ([`super::super::dashboard::filtered_catalog`]'s derivation over
-/// the driver's own filter and [`Search`]). The seat's one read;
-/// hidden rows are unaddressable. Keys-siblings share it (the
-/// search capture's arrows walk the same set).
 pub(super) fn visible_catalog<'a>(
     monitor: &'a Monitor,
     driver: &DashboardDriver,
-) -> Vec<&'a ProcessSummary> {
-    let filter = driver.filter_set();
-    super::super::dashboard::filtered_catalog(
-        &monitor.summaries,
-        filter.as_ref(),
-        &driver.table_search,
-    )
+) -> Vec<Entry<'a>> {
+    driver.entries(&monitor.summaries)
+}
+
+/// Both table layouts share row actions. The bare table has only a
+/// header above the rows; the dashboard also has a title rule.
+pub(in crate::tui) fn table_key(
+    key: KeyCode,
+    state: &mut Session,
+    monitor: &Monitor,
+    driver: &mut DashboardDriver,
+    header_rows: u16,
+) {
+    let entries = visible_catalog(monitor, driver);
+    let Some(selected) = driver.table_selected else {
+        return;
+    };
+    let Some(&entry) = entries.get(selected) else {
+        return;
+    };
+    let summary = match entry {
+        Entry::Marker { name, .. } => {
+            if key == KeyCode::Enter {
+                driver.toggle_workspace(name, &monitor.summaries);
+            }
+            return;
+        }
+        Entry::Process(summary) => summary,
+    };
+    let name = &summary.name;
+    state.modal = match key {
+        KeyCode::Enter | KeyCode::Char(' ') => {
+            driver.settle_selection(entries.len());
+            let anchor = crate::tui::modal::Anchor {
+                row: driver.table_area.y
+                    + header_rows
+                    + selected.saturating_sub(driver.table_scroll) as u16,
+                band: driver.table_area,
+            };
+            if key == KeyCode::Enter {
+                Some(Kind::menu(summary, anchor))
+            } else {
+                Kind::presets(
+                    &summary.presets,
+                    summary.active_preset.as_ref(),
+                    name,
+                    Some(anchor),
+                )
+            }
+        }
+        KeyCode::Char('p') => Some(if summary.pinned {
+            Kind::confirm(
+                &format!("unpin \"{name}\"?"),
+                ConfirmAction::Unpin(name.clone()),
+            )
+        } else {
+            Kind::confirm(
+                &format!("pin \"{name}\"?"),
+                ConfirmAction::Pin(name.clone()),
+            )
+        }),
+        KeyCode::Char('r')
+            if matches!(
+                summary.state,
+                State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
+            ) =>
+        {
+            Some(Kind::confirm(
+                &format!("restart \"{name}\"?"),
+                ConfirmAction::Restart(name.clone()),
+            ))
+        }
+        _ => None,
+    };
 }
 
 /// The focus cycle's forward step — Tab and the horizontal arrows'

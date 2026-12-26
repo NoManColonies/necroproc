@@ -44,13 +44,17 @@ categories:
   - database
   - task_A
 
+workspace:
+  name: root
+  cwd: ..
+
 processes:
   # Steady dependency: streams forever, never dies — pin `api` and watch it
   # auto-raise this through the gate.
   - name: postgres
     summary: PostgreSQL database
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args: [--stdout-text, "wal flush ok", --stdout-every, "2000"]
     # PROCESS-level (every preset of a process shares the one file —
     # the screen is the process's, birth to banishment): on shutdown the
@@ -74,7 +78,7 @@ processes:
       clear_on_start: true
       preserve_scrollback: true
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args:
       - --print-env
       - --stdout-text
@@ -90,9 +94,9 @@ processes:
       - --tcp-bind-blackout-for
       - "2000"
     env_files:
-      - path: ./examples/missing.env
+      - path: ./missing.env
         optional: true                    # missing file is skipped
-      - path: ./examples/common.env       # process-level file
+      - path: ./common.env       # process-level file
         prefix: REDIS_COMMON_
     env: { REDIS_ARGS: "--save 60 1000" } # process-level hardcoded
     env_whitelist:
@@ -146,7 +150,7 @@ processes:
         description: |
           Run API service locally via ...
         cmd: ./target/debug/poltergeist
-        cwd: ..
+        cwd: .
         args:
           - --color
           - --stdout-text
@@ -168,7 +172,7 @@ processes:
           - "--http-healthcheck-blackout-for"
           - "2000"
         env_files:
-          - ./examples/apps/api/dev.env # preset-level file
+          - ./apps/api/dev.env # preset-level file
         env:                            # preset-level hardcoded — wins over all below
           PORT: "8079"
           LOG_TEMPLATE: "GET ${CONF_HTTP_ROUTE}"
@@ -188,7 +192,7 @@ processes:
         description: |
           Port forwarded version of API service via ...
         cmd: ./target/debug/poltergeist
-        cwd: ..
+        cwd: .
         args:
           - --stdout-text
           - "Handling connection for $PORT"
@@ -196,8 +200,8 @@ processes:
           - "2000"
         env: { PORT: "8079" }           # the SAME port — the consumer can't tell
         watches:
-          - ./examples/common.env
-          - ./examples/apps
+          - ./common.env
+          - ./apps
         depends_on: [nginx]
         pre_spawn:
           - cmd: echo
@@ -232,14 +236,14 @@ processes:
     description: |
       This gateway serve as a reverse proxy for API service via ...
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args:
       - --stdout-text
       - "api2 → 127.0.0.1:8080 → 200 ok"
       - --stdout-every
       - "3000"
       - --uds-bind-socket
-      - ./examples/temp-uds.socket
+      - ./temp-uds.socket
       - --uds-bind-delay
       - "1000"
       - --uds-bind-blackout-every
@@ -250,7 +254,7 @@ processes:
     categories: [gateway]
     check:
       uds:
-        path: './examples/temp-uds.socket'
+        path: './temp-uds.socket'
         timeout: "1500ms"
         frequency: "1s"
     postmortem:
@@ -262,7 +266,7 @@ processes:
   - name: api3
     summary: Another API service
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args:
       - --stdout-text
       - "api3 → 127.0.0.1:8080 → 200 ok"
@@ -276,7 +280,7 @@ processes:
     summary: Reverse proxy
     categories: [gateway]
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args:
       - --stdout-text
       - "GET /index.html 200 579 \"http://localhost:80/index.html\""
@@ -300,7 +304,7 @@ tasks:
   - name: some-task
     categories: [task_A]
     cmd: ./target/debug/poltergeist
-    cwd: ..
+    cwd: .
     args:
       - --print-env
       - --color
@@ -311,7 +315,7 @@ tasks:
       - --exit-after
       - "10"
     env_files:
-      - path: ./examples/common.env
+      - path: ./common.env
         prefix: TASK_COMMON_
     env: { TASK_ARGS: "--insecure-execution" }
     env_whitelist:
@@ -339,7 +343,7 @@ tasks:
   - name: dynamic-arg
     categories: [task_A]
     cmd: echo
-    cwd: "~"
+    cwd: .
     parameters:
       - name: word
         spec: required

@@ -90,7 +90,7 @@ impl OutputStream {
         let body = open_body(client, name, history, framed).await?;
         Ok(Self {
             route: if framed {
-                format!("/sse/output/{name}")
+                format!("/sse/output/{}", crate::wire::encoded(name))
             } else {
                 crate::wire::stream::output_route(name)
             },
@@ -416,7 +416,7 @@ async fn open_body(
             Err(err) => return Err(err),
         }
     }
-    let sse_route = format!("/sse/output/{name}");
+    let sse_route = format!("/sse/output/{}", crate::wire::encoded(name));
     let inner = client.sse(&sse_route).await?;
     Ok(Body::Sse {
         route: sse_route,

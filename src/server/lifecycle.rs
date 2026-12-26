@@ -223,6 +223,34 @@ pub(super) fn plain_targets(names: Vec<ProcessName>) -> Vec<crate::wire::Validat
         .collect()
 }
 
+/// Resolve and validate an entire batch before changing any pin.
+/// Category members already carry catalog identities (including bare
+/// ones), so only explicit operands need workspace resolution.
+fn targets(
+    config: &crate::config::ResolvedConfig,
+    grimoire: &Grimoire,
+    verb: &'static str,
+    names: &[ProcessName],
+    categories: &[CategoryName],
+) -> Result<Vec<ProcessName>, Failure> {
+    let names = if categories.is_empty() {
+        names
+            .iter()
+            .map(|n| super::resolve(config, n.as_str()))
+            .collect::<Result<Vec<_>, _>>()?
+    } else if names.is_empty() {
+        resolve_categories(config, categories)?
+    } else {
+        return Err(MixedAimSnafu { verb }.build().into());
+    };
+    for name in &names {
+        if grimoire.metadata(name).is_none() {
+            return Err(ForestUnknownSnafu { name: name.clone() }.build().into());
+        }
+    }
+    Ok(names)
+}
+
 /// The categories' resolution: each requested category resolves
 /// against the RESPECTED world's memberships — the processes whose
 /// memberships carry it, in the catalog's name order — into the name
@@ -352,6 +380,7 @@ pub(crate) fn describe_of(config: &crate::config::ResolvedConfig) -> DescribeRes
         })
         .collect();
     DescribeResponse {
+        naming: config.naming.clone(),
         processes,
         tasks: super::tasks::descriptions(config),
     }
@@ -402,35 +431,17 @@ pub(super) async fn pin(
     headers: axum::http::HeaderMap,
     Json(request): Json<PinRequest>,
 ) -> Response {
-    // THE ONE-AIM LAW: names and categories are exclusive — both
-    // non-empty refuses (the CLI refuses the mix before the wire; the
-    // daemon refuses it regardless).
-    if !request.names.is_empty() && !request.categories.is_empty() {
-        return Failure::from(MixedAimSnafu { verb: "pin" }.build()).into_response();
-    }
-    // THE RESOLUTION: category aims resolve against the respected
-    // world's memberships into the name list; the EXISTING path
-    // (pre-validation, the arming sweep, the registry entry, the
-    // swarm, the aggregate reply) runs beneath it — the `validated`
-    // frame and the operations registry name the RESOLVED set.
     let current = config.current();
-    let names = if request.names.is_empty() && !request.categories.is_empty() {
-        match resolve_categories(&current, &request.categories) {
-            Ok(names) => names,
-            Err(err) => return Failure::from(err).into_response(),
-        }
-    } else {
-        request.names
+    let names = match targets(
+        &current,
+        &grimoire,
+        "pin",
+        &request.names,
+        &request.categories,
+    ) {
+        Ok(names) => names,
+        Err(err) => return err.into_response(),
     };
-    // Pre-validate every name before touching the first pin, so a typo
-    // fails the whole request instead of half-applying it — on both
-    // faces (nothing has streamed yet, so the plain HTTP error stands).
-    for name in &names {
-        if grimoire.metadata(name).is_none() {
-            return Failure::from(ForestUnknownSnafu { name: name.clone() }.build())
-                .into_response();
-        }
-    }
     // THE AIM LAW: the explicit preset seats only on the single-name
     // aim — a multi-name or category pin drops the flag, and the sweep
     // arms every non-pinned target its own default instead.
@@ -563,24 +574,13 @@ pub(super) async fn unpin(
     State(config): State<ConfigShared>,
     Json(request): Json<UnpinRequest>,
 ) -> Result<Json<UnpinResponse>, Failure> {
-    // THE ONE-AIM LAW, the resolution — the pin handler's shape, the
-    // latch walk beneath unchanged.
-    if !request.names.is_empty() && !request.categories.is_empty() {
-        return Err(MixedAimSnafu { verb: "unpin" }.build().into());
-    }
-    let names = if request.names.is_empty() && !request.categories.is_empty() {
-        resolve_categories(&config.current(), &request.categories)?
-    } else {
-        request.names
-    };
-    // THE VALIDATION, before anything releases: every aimed name must
-    // exist — the frozen 404, the whole batch refusing before any pin
-    // moves (the pin verb's own shape: a stranger never half-applies).
-    for name in &names {
-        if grimoire.metadata(name).is_none() {
-            return Err(ForestUnknownSnafu { name: name.clone() }.build().into());
-        }
-    }
+    let names = targets(
+        &config.current(),
+        &grimoire,
+        "unpin",
+        &request.names,
+        &request.categories,
+    )?;
     // THE TOLERANT WALK: each target's release attempts whole; a
     // not-pinned target skips; the batch succeeds when at least one
     // released — only a nothing-released batch fails, the aggregate
@@ -621,11 +621,14 @@ pub(super) async fn restart(
     headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
-    let name = ProcessName::new(name);
+    let current = api.config.current();
+    let name = match super::resolve(&current, &name) {
+        Ok(name) => name,
+        Err(err) => return err.into_response(),
+    };
     if grimoire.metadata(&name).is_none() {
         return Failure::from(ForestUnknownSnafu { name: name.clone() }.build()).into_response();
     }
-    let current = api.config.current();
     let cast = grimoire.retry_closure(&name);
     let _guard = match api
         .approve(

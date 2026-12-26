@@ -149,6 +149,7 @@ async fn spawn_server_farewell(grimoire: Arc<Grimoire>) -> (PathBuf, watch::Rece
     let ledger = std::sync::Arc::new(crate::config::reload::ConfigLedger::boot(
         std::path::PathBuf::from("/dev/null"),
         crate::config::ResolvedConfig {
+            naming: Default::default(),
             task_categories: Default::default(),
             task_parameters: Default::default(),
             task_order: Vec::new(),

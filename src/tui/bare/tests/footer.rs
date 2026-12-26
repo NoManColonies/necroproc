@@ -237,7 +237,8 @@ fn the_bare_targets_sit_on_the_cells_the_footer_paints() {
 #[test]
 fn the_tabular_footer_names_the_select_set() {
     let alive = summary("api", State::Alive);
-    let legs_over_a_cursor = tabular_legs(2, Some(&alive), 1);
+    let legs_over_a_cursor =
+        tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&alive)), 1);
     assert_eq!(
         legs_over_a_cursor,
         vec![
@@ -259,13 +260,13 @@ fn the_tabular_footer_names_the_select_set() {
     let mut pinned = summary("api", State::Alive);
     pinned.pinned = true;
     assert_eq!(
-        tabular_legs(2, Some(&pinned), 0)[4],
+        tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&pinned)), 0)[4],
         ("p", "unpin"),
         "the pinned row speaks the release"
     );
     for state in &[State::Idle, State::Banished, State::Dying] {
         let resting = summary("rest", state.clone());
-        let legs = tabular_legs(2, Some(&resting), 0);
+        let legs = tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&resting)), 0);
         assert_eq!(
             legs,
             vec![
@@ -279,7 +280,7 @@ fn the_tabular_footer_names_the_select_set() {
         );
     }
     let failed = summary("held", State::DepsFailed);
-    let legs = tabular_legs(2, Some(&failed), 0);
+    let legs = tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&failed)), 0);
     assert_eq!(legs[5], ("r", "restart"), "the held row keeps the gate");
 
     assert_eq!(
@@ -413,7 +414,7 @@ fn the_space_leg_hides_below_two_presets() {
         depends_on: Vec::new(),
         deferred: false,
     }];
-    let legs = tabular_legs(2, Some(&one), 1);
+    let legs = tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&one)), 1);
     assert_eq!(
         legs,
         vec![
@@ -441,8 +442,8 @@ fn the_bare_legs_never_speak_the_vim_keys() {
         tree_legs(0, false),
         tree_legs(1, true),
         tabular_legs(2, None, 0),
-        tabular_legs(2, Some(&alive), 1),
-        tabular_legs(0, Some(&alive), 0),
+        tabular_legs(2, Some(crate::tui::dashboard::Entry::Process(&alive)), 1),
+        tabular_legs(0, Some(crate::tui::dashboard::Entry::Process(&alive)), 0),
     ] {
         for (key, action) in legs {
             assert!(

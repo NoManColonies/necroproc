@@ -337,7 +337,12 @@ fn version_fixture_router() -> axum::Router {
         )
         .route(
             "/processes",
-            get(|| async { Json(necroproc::wire::ProcessesSnapshot { processes: vec![] }) }),
+            get(|| async {
+                Json(necroproc::wire::ProcessesSnapshot {
+                    naming: Default::default(),
+                    processes: vec![],
+                })
+            }),
         )
         .route(
             "/config/pending",

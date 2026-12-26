@@ -202,7 +202,7 @@ pub(super) const LOG_TARGET: &str = "necroproc::tui";
 /// tenant); the CLI `tail` passes `None` — no strip, no change.
 pub(crate) async fn hold_resize_seat(
     client: Client,
-    aim: watch::Receiver<Option<ProcessName>>,
+    aim: watch::Receiver<Option<crate::config::workspace::StreamTarget>>,
     chrome_rows: u16,
     seat_token: Option<SeatToken>,
     refused: Option<tokio::sync::watch::Sender<Option<ProcessName>>>,
@@ -221,14 +221,18 @@ pub(crate) async fn hold_resize_seat(
         // The lap's aim: no aimed process, no seat. Wait for one (the
         // monitor publishes every switch); the sender dying means the
         // window is ending — the ritual quiets.
-        let Some(name) = aim.borrow_and_update().clone() else {
+        let Some(target) = aim.borrow_and_update().clone() else {
             if aim.changed().await.is_err() {
                 return;
             }
             continue;
         };
+        let name = target.name;
         let Ok(mut stream) = client
-            .sse(&format!("/sse/resize-seat?process={name}"))
+            .sse(&format!(
+                "/sse/resize-seat?process={}",
+                crate::wire::encoded(target.operand.as_str())
+            ))
             .await
         else {
             // Held: the contest is a FACT — the refused lap's aim
@@ -301,7 +305,7 @@ pub(crate) async fn hold_resize_seat(
         // (rows, cols) — the TIOCGWINSZ order.
         if let Some((rows, cols)) = crate::util::term::terminal_size() {
             let request = ResizeRequest {
-                process: name.clone(),
+                process: grant.process,
                 rows: (rows.saturating_sub(chrome_rows)).max(1),
                 cols: cols.max(1),
                 token: grant.token,

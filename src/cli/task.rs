@@ -2,6 +2,7 @@ use super::*;
 use crate::error::client::RequestSnafu;
 use crate::wire::AbortTaskResponse;
 use crate::wire::ResizeSeatGrant;
+use crate::wire::encoded;
 use bytes::Buf;
 use bytes::Bytes;
 use bytes::BytesMut;
@@ -25,30 +26,24 @@ fn task_refusal(error: ClientError) -> Error {
     }
 }
 
-// Keep the same name in the resize query and every task path, even
-// when it contains delimiters such as '&', '?' or '#'.
-fn encoded(name: &str) -> String {
-    let mut encoded = String::new();
-    for byte in name.bytes() {
-        match byte {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                encoded.push(byte as char)
-            }
-            _ => encoded.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    encoded
-}
-
 pub async fn abort(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
     warn_version_mismatch(&client, config, &format!("abort {name}"));
+    // The abort reply only carries state. Resolve the identity for the
+    // already-stopped receipt and address that same task on the wire.
+    let target = super::request_target(&client, &name).await?;
     let reply: AbortTaskResponse = client
-        .post_json(&format!("/tasks/{}/abort", encoded(&name)), &())
+        .post_json(
+            &format!("/tasks/{}/abort", encoded(target.operand.as_str())),
+            &(),
+        )
         .await
         .map_err(task_refusal)?;
     if !reply.stopped {
-        emit(&mut stdout(), format!("{name} is not running\n").as_bytes())?;
+        emit(
+            &mut stdout(),
+            format!("{} is not running\n", target.name).as_bytes(),
+        )?;
     }
     Ok(())
 }

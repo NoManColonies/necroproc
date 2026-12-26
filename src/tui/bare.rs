@@ -69,11 +69,9 @@ use ratatui::widgets::Paragraph;
 use snafu::ResultExt;
 use tokio_stream::StreamExt;
 
-use crate::entity::State;
 use crate::error::client::ClientError;
 use crate::error::tui;
 use crate::rpc::sse::SseEvent;
-use crate::wire::ProcessSummary;
 
 use super::LOG_TARGET;
 use super::SeatToken;
@@ -151,27 +149,15 @@ pub(super) enum BareKind {
 /// the footer's render. Pure, unit-tested.
 fn tabular_legs(
     catalog: usize,
-    selected: Option<&ProcessSummary>,
+    selected: Option<dashboard::Entry<'_>>,
     corpses: usize,
 ) -> Vec<(&'static str, &'static str)> {
     let mut legs: Vec<(&'static str, &'static str)> = vec![("q", "quit")];
     if catalog > 0 {
         legs.push(("↑/↓", "select"));
     }
-    if selected.is_some() {
-        legs.push(("enter", "menu"));
-    }
-    if let Some(summary) = selected {
-        if summary.presets.len() >= 2 {
-            legs.push(("space", "presets"));
-        }
-        legs.push(("p", if summary.pinned { "unpin" } else { "pin" }));
-        if matches!(
-            summary.state,
-            State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
-        ) {
-            legs.push(("r", "restart"));
-        }
+    if let Some(entry) = selected {
+        entry.hints(&mut legs);
     }
     if corpses > 0 {
         legs.push(("R", "revive"));
@@ -627,7 +613,8 @@ pub(super) fn handle_key(
                         keys::step_scroll(dashboard_driver.tree_scroll, -1);
                 }
                 BareKind::Table => {
-                    dashboard_driver.move_selection(monitor.summaries.len(), -1);
+                    dashboard_driver
+                        .move_selection(dashboard_driver.entries(&monitor.summaries).len(), -1);
                 }
             }
             Flow::Continue
@@ -639,101 +626,17 @@ pub(super) fn handle_key(
                         keys::step_scroll(dashboard_driver.tree_scroll, 1);
                 }
                 BareKind::Table => {
-                    dashboard_driver.move_selection(monitor.summaries.len(), 1);
+                    dashboard_driver
+                        .move_selection(dashboard_driver.entries(&monitor.summaries).len(), 1);
                 }
             }
             Flow::Continue
         }
-        // THE VERB MENU: enter on the selected row opens the
-        // state-appropriate glass (the modal then owns the keys; Esc
-        // closes, Enter dispatches). The glass SEATS at the selected
-        // row — the bare geometry's own arithmetic: the header above
-        // the glass, no rule (the full window's `+ 2` speaks its top
-        // rule; this body has none). No selection — the key is
-        // unmapped, like every gated verb.
-        KeyCode::Enter if kind == BareKind::Table => {
-            if let Some(selected) = dashboard_driver.table_selected
-                && let Some(summary) = monitor.summaries.get(selected)
-            {
-                // THE KEYS ANSWER THE CURSOR: the settle first.
-                dashboard_driver.settle_selection(monitor.summaries.len());
-                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = crate::tui::modal::Anchor {
-                    row: dashboard_driver.table_area.y + 1 + strip,
-                    band: dashboard_driver.table_area,
-                };
-                state.modal = Some(Kind::menu(summary, anchor));
-            }
-            Flow::Continue
-        }
-        // THE PRESETS CHOOSER, bare: `space` — the same chooser the
-        // monitor's pane and the dashboard's row raise, built from the
-        // WALKED row's own facts and bound to its name, the glass
-        // SEATED on the row (the bare geometry's own arithmetic: the
-        // header above the glass, no rule). Every state welcome; the
-        // dispatch's tab split rides the Dashboard arm here — the
-        // bare window IS a Dashboard face, already quiet.
-        KeyCode::Char(' ') if kind == BareKind::Table => {
-            if let Some(selected) = dashboard_driver.table_selected
-                && let Some(summary) = monitor.summaries.get(selected)
-            {
-                // THE KEYS ANSWER THE CURSOR: the settle first.
-                dashboard_driver.settle_selection(monitor.summaries.len());
-                let strip = selected.saturating_sub(dashboard_driver.table_scroll) as u16;
-                let anchor = crate::tui::modal::Anchor {
-                    row: dashboard_driver.table_area.y + 1 + strip,
-                    band: dashboard_driver.table_area,
-                };
-                if let Some(kind) = Kind::presets(
-                    &summary.presets,
-                    summary.active_preset.as_ref(),
-                    &summary.name,
-                    Some(anchor),
-                ) {
-                    state.modal = Some(kind);
-                }
-            }
-            Flow::Continue
-        }
-        // THE ROW'S QUICK VERBS, bare: the same `p`/`r` pair the
-        // dashboard's table half speaks — the selection the gate,
-        // the pin bit naming the toggle's question (every state
-        // welcome), the restart gate (`Alive`/`Degraded`/`Crashed`/
-        // `DepsFailed`) hiding the key from the at-rest states. The
-        // dispatch's tab split rides the Dashboard arm here — the
-        // bare window IS a Dashboard face, already quiet.
-        KeyCode::Char('p') if kind == BareKind::Table => {
-            if let Some(summary) = dashboard_driver
-                .table_selected
-                .and_then(|selected| monitor.summaries.get(selected))
-            {
-                let name = summary.name.clone();
-                state.modal = Some(if summary.pinned {
-                    Kind::confirm(&format!("unpin \"{name}\"?"), ConfirmAction::Unpin(name))
-                } else {
-                    Kind::confirm(&format!("pin \"{name}\"?"), ConfirmAction::Pin(name))
-                });
-            }
+        KeyCode::Enter | KeyCode::Char(' ' | 'p' | 'r') if kind == BareKind::Table => {
+            keys::table_key(key.code, state, monitor, dashboard_driver, 1);
             Flow::Continue
         }
         KeyCode::Char('r') if kind == BareKind::Tree => Flow::Control(monitor.refresh_tasks()),
-        KeyCode::Char('r') if kind == BareKind::Table => {
-            if let Some(summary) = dashboard_driver
-                .table_selected
-                .and_then(|selected| monitor.summaries.get(selected))
-                && matches!(
-                    summary.state,
-                    State::Alive | State::Degraded(_) | State::Crashed(_) | State::DepsFailed
-                )
-            {
-                let name = summary.name.clone();
-                state.modal = Some(Kind::confirm(
-                    &format!("restart \"{name}\"?"),
-                    ConfirmAction::Restart(name),
-                ));
-            }
-            Flow::Continue
-        }
         KeyCode::Char('R') => {
             state.modal = Some(Kind::confirm(
                 "revive every crashed process?",
@@ -886,13 +789,16 @@ fn draw_bare<B: Backend>(
                             .iter()
                             .any(|t| crate::wire::TaskSummary::refreshable(&t.state)),
                     ),
-                    BareKind::Table => tabular_legs(
-                        monitor.summaries.len(),
-                        dashboard
-                            .table_selected
-                            .and_then(|selected| monitor.summaries.get(selected)),
-                        monitor.failed_count(),
-                    ),
+                    BareKind::Table => {
+                        let entries = dashboard.entries(&monitor.summaries);
+                        tabular_legs(
+                            entries.len(),
+                            dashboard
+                                .table_selected
+                                .and_then(|i| entries.get(i).copied()),
+                            monitor.failed_count(),
+                        )
+                    }
                 };
                 bare_footer(&legs, footer_area, hover, &mut sink)
             }

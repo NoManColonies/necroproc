@@ -119,7 +119,6 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::cli::glyphs::Glyphs;
 use crate::entity::ProcessName;
-use crate::entity::State;
 use crate::wire::ProcessSummary;
 use crate::wire::StatsFrame;
 
@@ -135,6 +134,8 @@ use super::theme;
 mod collapse;
 pub(crate) mod leaver;
 pub(crate) mod ripple;
+mod workspace;
+pub(in crate::tui) use workspace::Entry;
 mod rows;
 mod rules;
 mod sidebar;
@@ -749,15 +750,7 @@ pub(super) fn render(
     // render — motion holds the truth between frames, the render
     // holds it against a view that moved under it. BOTH ADDRESS THE
     // FILTERED catalog: hidden rows are unaddressable.
-    let visible = filtered_catalog(summaries, filter.as_ref(), &driver.table_search);
-    driver.table_selected = match driver.table_selected {
-        Some(selected) if !visible.is_empty() => Some(selected.min(visible.len() - 1)),
-        _ => None,
-    };
-    driver.hover = match driver.hover {
-        Some(hover) if !visible.is_empty() => Some(hover.min(visible.len() - 1)),
-        _ => None,
-    };
+    let visible = driver.render_entries(summaries);
 
     let disk = show_disk(table_area.width);
     let header = table_header(disk);
@@ -793,7 +786,6 @@ pub(super) fn render(
         rows,
         &visible,
         facts,
-        driver.table_selected.and_then(|i| visible.get(i).copied()),
         driver,
         hint,
         now,

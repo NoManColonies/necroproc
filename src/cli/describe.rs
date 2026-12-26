@@ -42,8 +42,12 @@ pub async fn describe(name: Option<String>, config: Option<&Path>) -> Result<(),
 /// Names are unique across both lists.
 fn select(mut response: DescribeResponse, name: Option<&str>) -> Result<DescribeResponse, Error> {
     if let Some(name) = name {
-        response.processes.retain(|p| p.name.as_str() == name);
-        response.tasks.retain(|t| t.name.as_str() == name);
+        let target = response
+            .naming
+            .resolve(name)
+            .map_err(|message| VerdictSnafu { message }.build())?;
+        response.processes.retain(|p| p.name == target);
+        response.tasks.retain(|t| t.name == target);
         if response.processes.is_empty() && response.tasks.is_empty() {
             return Err(VerdictSnafu {
                 message: format!("no such process or task: {name}"),
@@ -55,12 +59,25 @@ fn select(mut response: DescribeResponse, name: Option<&str>) -> Result<Describe
 }
 
 fn render(response: &DescribeResponse) -> String {
+    // A workspace can contain spaces. Keep each example's NAME one
+    // shell argument while preserving the literal catalog headings.
+    let operand = |name: &ProcessName| {
+        let name = response.naming.operand(name).to_string();
+        if name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c))
+        {
+            name
+        } else {
+            format!("'{}'", name.replace('\'', "'\\''"))
+        }
+    };
     let mut out = String::new();
     if !response.processes.is_empty() {
         out.push_str("# Processes\n");
     }
     for process in &response.processes {
-        render_process(&mut out, process);
+        render_process(&mut out, process, &operand(&process.name));
     }
     if !response.tasks.is_empty() {
         if !out.is_empty() {
@@ -69,14 +86,13 @@ fn render(response: &DescribeResponse) -> String {
         out.push_str("# Tasks\n");
     }
     for task in &response.tasks {
-        render_task(&mut out, task);
+        render_task(&mut out, task, &operand(&task.name));
     }
     out
 }
 
-fn render_task(out: &mut String, task: &TaskDescription) {
-    let name = task.name.as_str();
-    out.push_str(&format!("\n## {name}\n\n"));
+fn render_task(out: &mut String, task: &TaskDescription, name: &str) {
+    out.push_str(&format!("\n## {}\n\n", task.name));
     code_bullet(out, "Command", &task.command);
     let mut exec = format!("necroproc exec {name}");
     let mut parameters = Vec::new();
@@ -123,7 +139,7 @@ fn render_task(out: &mut String, task: &TaskDescription) {
 /// process speaks them), `Presets` when explicit presets exist, and a
 /// `### preset` section per explicit preset. The control pair keeps every block's
 /// body non-empty; the walk's separator (one blank line) never doubles.
-fn render_process(out: &mut String, process: &ProcessDescription) {
+fn render_process(out: &mut String, process: &ProcessDescription, operand: &str) {
     out.push_str("\n## ");
     out.push_str(process.name.as_str());
     out.push('\n');
@@ -153,7 +169,7 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
     if process.deferred {
         prose_bullet(&mut body, "Deferred", Some("true"));
     }
-    control_bullets(&mut body, process.name.as_str());
+    control_bullets(&mut body, operand);
     if !process.presets.is_empty() {
         names_bullet(
             &mut body,
@@ -162,7 +178,7 @@ fn render_process(out: &mut String, process: &ProcessDescription) {
         );
     }
     for preset in &process.presets {
-        render_preset(&mut body, process.name.as_str(), preset);
+        render_preset(&mut body, operand, preset);
     }
     if !body.is_empty() {
         out.push('\n');
@@ -268,6 +284,7 @@ mod tests {
 
     fn processes(processes: Vec<ProcessDescription>) -> String {
         render(&DescribeResponse {
+            naming: Default::default(),
             processes,
             tasks: vec![],
         })
@@ -484,6 +501,7 @@ mod tests {
         migration.secrets.push("prod/db".into());
         assert_eq!(
             render(&DescribeResponse {
+                naming: Default::default(),
                 processes: vec![],
                 tasks: vec![migration]
             }),
@@ -505,6 +523,7 @@ mod tests {
         web.command = Some("npm run dev".to_owned());
         let api = described("api");
         let response = DescribeResponse {
+            naming: Default::default(),
             processes: vec![api.clone(), web.clone()],
             tasks: vec![task()],
         };

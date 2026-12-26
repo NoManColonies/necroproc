@@ -9,7 +9,6 @@ use tokio::sync::watch;
 use tokio_stream::StreamExt;
 
 use crate::cli::throb::Outcome;
-use crate::entity::ProcessName;
 use crate::error::client::ClientError;
 use crate::error::client::DecodeSnafu;
 use crate::error::client::StreamEndedSnafu;
@@ -335,12 +334,13 @@ fn conclude_stream(verb: &str, receipt: &crate::wire::WalkReceipt) {
 /// lore line into the ring. A frame that lies about the wire warns and
 /// rides on — the mirror keeps the frames that did not lie.
 pub(super) async fn subscription(
-    name: ProcessName,
+    target: crate::config::workspace::StreamTarget,
     client: Client,
     pane: PaneHandle,
     tee: RingTee,
 ) {
-    let mut stream = match client.output_frames(name.as_str()).await {
+    let name = target.name;
+    let mut stream = match client.output_frames(target.operand.as_str()).await {
         Ok(stream) => stream,
         Err(err) => {
             tracing::warn!("could not subscribe to {name}: {err}");

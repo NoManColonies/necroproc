@@ -14,6 +14,44 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+#[test]
+fn workspace_tabular_keyboard_and_mouse_address_the_same_entries() {
+    let dir = temp_dir("workspace-tabular");
+    let socket = dir.join("daemon.sock");
+    let config = write_config(&dir, &socket);
+    std::fs::write(
+        &config,
+        format!(
+            "server: {{socket: {}}}\nworkspace: {{name: team}}\n\
+         processes: [{{name: api, cmd: /bin/true}}]\n",
+            socket.display()
+        ),
+    )
+    .unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tabular(&dir, &[], &[]);
+    let mut writer = master.take_writer().unwrap();
+    wait_until(&captured, &["▼ team", "team/api"]);
+    writer.write_all(b"\x1b[B").unwrap();
+    wait_footer(&captured, "enter collapse");
+    writer.write_all(b" pr\r").unwrap();
+    wait_footer(&captured, "enter expand");
+    wait_until_gone(&captured, "team/api");
+    click_at(&mut writer, 8, 2);
+    wait_until(&captured, &["▼ team", "team/api", "enter collapse"]);
+    writer.write_all(b"\x1b[B").unwrap();
+    wait_footer(&captured, "enter menu");
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+}
+
 /// THE TREE OPENS BARE: the grove's rows needled, the full window's
 /// chrome absent (no strip, no horde census), the footer speaking
 /// the rules' grammar (`─══ q quit · ↑/↓ scroll ══─`); the wheel

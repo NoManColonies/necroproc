@@ -42,11 +42,12 @@ use super::lookup;
 /// attempt's. Ends when the daemon's goodbye fires — see
 /// [`OutputSseStream::going_down`].
 pub(super) async fn sse_output(
+    State(config): State<super::ConfigShared>,
     State(grimoire): State<Shared>,
     State(going_down): State<GoingDown>,
     Path(name): Path<String>,
 ) -> Result<Sse<KeepAliveStream<OutputSseStream>>, ApiError> {
-    let meta = lookup(&grimoire, &name)?;
+    let meta = lookup(&grimoire, &config, &name)?;
     let (rx, snapshot) = subscribe_and_snapshot(&meta).await;
     Ok(Sse::new(OutputSseStream {
         inner: BroadcastStream::new(rx),

@@ -337,6 +337,7 @@ pub(super) struct DashboardDriver {
     /// persists across focus moves and tab round-trips (the driver's
     /// persistence law); only the esc ladder clears it.
     pub(in crate::tui) table_search: Search,
+    pub(in crate::tui) folded: std::collections::BTreeSet<String>,
     /// The table half's mouse-hover seat — the row the pointer rests
     /// on (the `Moved` arm's `table_hit` write; clamped at render by
     /// the same law as the cursor). Pure sight: it seats nothing,
@@ -421,6 +422,7 @@ impl DashboardDriver {
             table_selected: None,
             search_caret: None,
             table_search: Search::new(),
+            folded: Default::default(),
             hover: None,
             sidebar_hover: None,
             title_hover: None,

@@ -1,7 +1,7 @@
 //! The composer's laws, unit-pinned: the diamond composes once, a
 //! cycle breaks free silently, nested includes anchor to their own
 //! file, per-process paths anchor at the declaring file, the
-//! visibility law's arms, the `$` refusal, a missing include naming
+//! sibling references, the `$` refusal, a missing include naming
 //! both parties, the root-only sections, duplicates naming the
 //! PRIOR declaring file (process and preset, same-file and
 //! cross-file), the category registries merging in walk order with
@@ -17,6 +17,8 @@ use crate::entity::CategoryName;
 use crate::entity::PresetName;
 use crate::entity::ProcessName;
 use crate::error::config::ConfigError;
+
+mod workspace;
 
 /// A fresh temp dir, its path returned. Tagged per test — the daemons
 /// and ledgers never touch these.
@@ -40,8 +42,7 @@ fn write(path: &Path, body: &str) {
 
 /// THE DIAMOND: root includes `a.yaml` and `b.yaml`; both include
 /// `shared.yaml`. The shared file composes ONCE — its process is in
-/// the map once, the composed set names four files, and both declared
-/// edges to it stand (a dedup skip never hides a declaration).
+/// the map once and the composed set names four files.
 #[test]
 fn a_diamond_composes_once() {
     let dir = temp_dir("diamond");
@@ -73,25 +74,6 @@ fn a_diamond_composes_once() {
             .contains_key(&ProcessName::new("shared-proc")),
         "the shared process is in the map exactly once"
     );
-    let canonical_shared = paths
-        .iter()
-        .find(|path| path.ends_with("shared.yaml"))
-        .expect("shared composed");
-    let declared_of = |file: &str| {
-        let file = paths
-            .iter()
-            .find(|path| path.ends_with(file))
-            .expect("the file composed");
-        composition.declared.get(file).expect("its declared edges")
-    };
-    assert!(
-        declared_of("a.yaml").contains(canonical_shared),
-        "a's declared edge to shared stands"
-    );
-    assert!(
-        declared_of("b.yaml").contains(canonical_shared),
-        "b's declared edge to shared stands — the dedup hid nothing"
-    );
     assert_eq!(
         loaded.config.processes.len(),
         4,
@@ -102,9 +84,7 @@ fn a_diamond_composes_once() {
 }
 
 /// THE CYCLE: root → a → b → a. The walk breaks free silently — every
-/// file composes once, the composition is complete, and the visibility
-/// closures still see through the cycle (b's declared edge to a
-/// stands).
+/// file composes once.
 #[test]
 fn a_cycle_breaks_free_silently() {
     let dir = temp_dir("cycle");
@@ -210,7 +190,7 @@ fn per_process_paths_anchor_to_the_declaring_file() {
 }
 
 #[test]
-fn conflicts_follow_the_declaring_files_includes() {
+fn conflicts_across_siblings_need_no_direct_include() {
     let dir = temp_dir("conflicts");
     let root = dir.join("root.yaml");
     let front = dir.join("front.yaml");
@@ -221,32 +201,14 @@ fn conflicts_follow_the_declaring_files_includes() {
     );
     let body = "processes: [{name: app, presets: [{name: dev, cmd: x, conflict_with: [peer]}]}]\n";
     write(&front, body);
-    let err = normalize(load(&root).unwrap(), &dir)
-        .unwrap_err()
-        .to_string();
-    for word in [
-        "conflict_with",
-        "app (dev)",
-        "peer",
-        "front.yaml",
-        "peer.yaml",
-    ] {
-        assert!(err.contains(word), "{err}");
-    }
+    normalize(load(&root).unwrap(), &dir).unwrap();
     write(&front, &format!("includes: [peer.yaml]\n{body}"));
     normalize(load(&root).unwrap(), &dir).unwrap();
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// THE VISIBILITY LAW'S ARMS over one composed world:
-/// - root → anything composed: fine (the root's closure is everything).
-/// - include → include THROUGH nesting: fine.
-/// - include → a process it cannot see: refused, both absolute paths
-///   named.
-/// - a dep declared nowhere: the existing UnknownDependency verdict,
-///   unchanged.
 #[test]
-fn the_visibility_laws_arms() {
+fn sibling_dependencies_are_valid_but_unknown_names_refuse() {
     let dir = temp_dir("visible");
     let root = dir.join("root.yaml");
     write(
@@ -267,9 +229,7 @@ fn the_visibility_laws_arms() {
     let resolved = normalize(loaded, &home)
         .expect("root sees everything; front sees mid through its own nesting");
 
-    // THE HIDDEN EDGE: a NEW process in front depends on a process
-    // that only lives in a file front does NOT include (deep's
-    // sibling world) — refused, both files named.
+    // Both siblings share the implicit workspace.
     write(
         &dir.join("front.yaml"),
         "includes: [deep/mid.yaml]\nprocesses:\n  - name: mid-door\n    cmd: /bin/true\n    depends_on: [stray-door]\n",
@@ -283,29 +243,7 @@ fn the_visibility_laws_arms() {
         "includes: [front.yaml, deep/stray.yaml]\nprocesses:\n  - name: front-door\n    cmd: /bin/true\n    depends_on: [back-door, mid-door]\n",
     );
     let loaded = load(&root).expect("composes");
-    let err = normalize(loaded, &home).expect_err("the hidden edge refuses");
-    match &err {
-        ConfigError::HiddenDependency { edge, .. } => {
-            assert_eq!(edge.process.as_str(), "mid-door");
-            assert_eq!(edge.dep.as_str(), "stray-door");
-            assert!(
-                edge.file.ends_with("front.yaml"),
-                "the declaring file: {:?}",
-                edge.file
-            );
-            assert!(
-                edge.dep_file.ends_with("stray.yaml"),
-                "the dependency's file: {:?}",
-                edge.dep_file
-            );
-        }
-        other => panic!("the visibility verdict: {other:?}"),
-    }
-    let words = err.to_string();
-    assert!(
-        words.contains("not visible from"),
-        "the verdict speaks the law: {words}"
-    );
+    normalize(loaded, &home).unwrap();
     assert!(!resolved.processes.is_empty(), "the earlier world resolved");
 
     // THE UNDECLARED DEP: the existing verdict, unchanged.
@@ -323,15 +261,6 @@ fn the_visibility_laws_arms() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// THE DOT-DOT ARM: an include written through a parent step
-/// (`../shared/x.yaml`) records its edge in the canonical vocabulary —
-/// the same stroke the visit itself speaks — so the reached file's
-/// declarations are VISIBLE (a legal edge composes) and the closure
-/// walks THROUGH it (its own includes' processes visible too), while a
-/// dep in a `..`-reached file that is NOT included still refuses. (The
-/// live-config bug: the recorded edge kept its literal `..` while the
-/// files map spoke canonical — membership missed and a legal edge was
-/// refused as invisible.)
 #[test]
 fn a_dot_dot_include_sees_its_declarations() {
     let dir = temp_dir("dotdot");
@@ -352,10 +281,6 @@ fn a_dot_dot_include_sees_its_declarations() {
         "processes:\n  - name: stray-proc\n    cmd: /bin/true\n",
     );
     let root = dir.join("root.yaml");
-    // The ROOT carries stray.yaml too — the dep must EXIST in the
-    // catalog (check_dependencies bites first) while a.yaml still
-    // cannot see it; otherwise the refusal is existence's, not the
-    // visibility law's.
     write(
         &root,
         "includes: [luminous/a.yaml, shared/stray.yaml]\nprocesses:\n  - name: root-proc\n    cmd: /bin/true\n",
@@ -368,25 +293,12 @@ fn a_dot_dot_include_sees_its_declarations() {
     normalize(loaded, &home)
         .expect("a `..`-written include's declarations are visible, near and nested");
 
-    // STILL BITES: a dep in a `..`-reached file a does NOT include.
     write(
         &dir.join("luminous/a.yaml"),
         "includes: [../shared/db.yaml]\nprocesses:\n  - name: a-proc\n    cmd: /bin/true\n    depends_on: [stray-proc]\n",
     );
     let loaded = load(&root).expect("composes");
-    let err = normalize(loaded, &home).expect_err("the stray `..`-reached dep refuses");
-    match &err {
-        ConfigError::HiddenDependency { edge, .. } => {
-            assert_eq!(edge.dep.as_str(), "stray-proc");
-            assert!(
-                edge.dep_file.ends_with("stray.yaml"),
-                "the dependency's file: {:?}",
-                edge.dep_file
-            );
-        }
-        other => panic!("the visibility verdict: {other:?}"),
-    }
-
+    normalize(loaded, &home).unwrap();
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -633,8 +545,7 @@ fn a_process_joins_its_own_files_categories() {
 
 /// THE USAGE LAW'S REFUSAL: a process naming another file's category
 /// refuses — categories are each file's LOCAL vocabulary, no
-/// cross-import even through `includes` (stricter than the
-/// dependency visibility law's closure). The verdict names the
+/// cross-import even through `includes`. The verdict names the
 /// process, the category, the process's own file — and the foreign
 /// file where the category lives.
 #[test]

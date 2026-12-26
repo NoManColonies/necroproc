@@ -868,6 +868,7 @@ pub(super) fn arrive(
 mod tests;
 
 mod dash;
+pub(super) use dash::table_key;
 mod search;
 mod verbs;
 

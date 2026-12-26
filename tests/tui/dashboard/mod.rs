@@ -18,6 +18,7 @@ mod ripple;
 mod sidebar;
 mod threecol;
 mod verbs;
+mod workspace;
 
 /// The screen split into its two halves' lines: the tree region from
 /// its ` tree ` rule DOWN TO the table's rule (the rule line is the

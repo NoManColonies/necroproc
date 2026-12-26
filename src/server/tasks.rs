@@ -137,11 +137,12 @@ pub(super) async fn exec(
     // A sequence of pairs preserves repeated arg keys, including empty values.
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Response, Failure> {
+    let config = api.config.current();
+    let name = super::resolve(&config, name.as_str())?;
     let busy = || conflict(format!("{name} is already running"));
     if lookup(&api.grimoire, &name)?.is_some_and(|r| r.running()) {
         return Err(busy());
     }
-    let config = api.config.current();
     let body = config.tasks.get(&name).ok_or_else(super::approval::stale)?;
     let values = query
         .into_iter()
@@ -202,9 +203,11 @@ pub(super) async fn exec(
 }
 
 pub(super) async fn trail(
+    State(config): State<super::ConfigShared>,
     State(g): State<Shared>,
     Path(name): Path<ProcessName>,
 ) -> Result<Response, Failure> {
+    let name = super::resolve(&config.current(), name.as_str())?;
     let Some(run) = lookup(&g, &name)? else {
         return Ok(format!("{name} has never run\n").into_response());
     };
@@ -279,9 +282,11 @@ fn output(
 }
 
 pub(super) async fn abort(
+    State(config): State<super::ConfigShared>,
     State(g): State<Shared>,
     Path(name): Path<ProcessName>,
 ) -> Result<Json<AbortTaskResponse>, Failure> {
+    let name = super::resolve(&config.current(), name.as_str())?;
     let run = lookup(&g, &name)?;
     let stopped = run.as_ref().is_some_and(|r| r.running());
     if let Some(run) = &run
@@ -295,11 +300,13 @@ pub(super) async fn abort(
 }
 
 pub(super) async fn input(
+    State(config): State<super::ConfigShared>,
     State(g): State<Shared>,
     Path(name): Path<ProcessName>,
     headers: HeaderMap,
     body: Body,
 ) -> Result<StatusCode, Failure> {
+    let name = super::resolve(&config.current(), name.as_str())?;
     let run = lookup(&g, &name)?
         .filter(|r| r.running())
         .ok_or_else(|| conflict(format!("{name} is not running")))?;

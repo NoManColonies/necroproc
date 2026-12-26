@@ -881,6 +881,7 @@ fn the_whole_grimoire_normalizes_end_to_end() {
     // The example graph: postgres and redis shorthand, api with presets
     // and defaults — no env_files, so the pass stays pure.
     let config = Config {
+        workspace: None,
         server: Some(Server {
             rows: Some(24),
             ..Server::default()

@@ -29,7 +29,6 @@ use crate::error::config::ConfigError;
 use crate::error::config::DeferredCycleSnafu;
 use crate::error::config::EnvFileSnafu;
 use crate::error::config::ForeignCategorySnafu;
-use crate::error::config::HiddenDependencySnafu;
 use crate::error::config::NoSpawnInstructionSnafu;
 use crate::error::config::ShorthandConflictSnafu;
 use crate::error::config::UnknownDefaultPresetSnafu;
@@ -436,13 +435,12 @@ fn build_instruction(
         depends_on: preset
             .depends_on
             .iter()
-            .map(|dep| ProcessName::new(dep.clone()))
+            .map(|dep| crate::config::workspace::reference(&process.name, dep))
             .collect(),
         conflict_with: preset
             .conflict_with
             .iter()
-            .cloned()
-            .map(ProcessName::new)
+            .map(|peer| crate::config::workspace::reference(&process.name, peer))
             .collect(),
         deferred: preset.deferred,
         stop_timeout: preset.stop_timeout.unwrap_or(DEFAULT_STOP_TIMEOUT),
@@ -743,66 +741,10 @@ pub(super) fn check_dependencies<'a>(
     Ok(())
 }
 
-/// THE VISIBILITY LAW (the composition's): each `depends_on` edge —
-/// process-level AND preset-level, any preset can go live — must name
-/// a process declared in the edge's own file, or in a file that file
-/// includes directly or through nesting (closure over the DECLARED
-/// edges, not the resolution order). The refusal names both absolute
-/// paths. The root's closure is everything composed, so the law only
-/// bites non-root files; a process the composition does not track (a
-/// hand-built config) has no declaring file — vacuous. Existence is
-/// [`check_dependencies`]' verdict, unchanged: this pass only bites
-/// DECLARED targets the declaring file cannot see.
-pub(super) fn check_visibility<'a>(
-    bodies: impl Iterator<Item = &'a ProcessInstruction>,
-    composition: &crate::config::compose::Composition,
-) -> Result<(), ConfigError> {
-    for instruction in bodies {
-        let name = &instruction.process;
-        for dep in instruction
-            .depends_on
-            .iter()
-            .chain(&instruction.conflict_with)
-        {
-            let (Some(file), Some(dep_file)) =
-                (composition.files.get(name), composition.files.get(dep))
-            else {
-                // Untracked by the composition (hand-built): vacuous.
-                continue;
-            };
-            if file == dep_file || composition.visible_from(file).contains(dep_file) {
-                continue;
-            }
-            if instruction.conflict_with.contains(dep) {
-                return crate::error::config::ConflictSnafu {
-                    message: format!(
-                        "{name} ({}) in {} cannot see `{dep}` in {}",
-                        instruction.preset,
-                        file.display(),
-                        dep_file.display()
-                    ),
-                }
-                .fail();
-            }
-            return HiddenDependencySnafu {
-                edge: Box::new(crate::error::config::HiddenEdge {
-                    process: name.clone(),
-                    dep: dep.clone(),
-                    file: file.clone(),
-                    dep_file: dep_file.clone(),
-                }),
-            }
-            .fail();
-        }
-    }
-    Ok(())
-}
-
 /// The categories' usage law: a process's `categories:` membership
 /// names a category its OWN file's registry must declare — no
 /// cross-import, not even from a file the process's file includes
-/// (stricter than the dependency visibility law's closure: categories
-/// are each file's local vocabulary, the presets precedent). The
+/// (categories are local to each file). The
 /// refusal names the process, the category, and — where the category
 /// lives in another file — that file too. Untracked by the
 /// composition (a hand-built config): vacuous.

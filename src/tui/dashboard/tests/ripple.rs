@@ -600,7 +600,10 @@ fn the_table_washes_the_seated_strip_whole() {
 
     // The half's own face: the rule, the header, the striped rows —
     // row 1 hovered (the cyan marks), row 0 selected (the yellow).
-    let catalog: Vec<&crate::wire::ProcessSummary> = crashed.iter().collect();
+    let catalog: Vec<_> = crashed
+        .iter()
+        .map(crate::tui::dashboard::Entry::Process)
+        .collect();
     let rows: Vec<Row<'static>> = super::table_rows(
         &catalog,
         &crate::wire::StatsFrame::unsampled(),
@@ -626,7 +629,6 @@ fn the_table_washes_the_seated_strip_whole() {
         rows,
         &catalog,
         (10, 7),
-        None,
         &mut driver,
         &mut sink,
         t0 + Duration::from_millis(64),

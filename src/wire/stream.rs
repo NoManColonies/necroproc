@@ -25,7 +25,7 @@ pub const OUTPUT_MEDIA_TYPE: &str = "application/octet-stream";
 /// The client's form of the route: the template's seat filled with the
 /// process's name.
 pub fn output_route(name: &str) -> String {
-    format!("/stream/{name}/output")
+    format!("/stream/{}/output", super::encoded(name))
 }
 
 #[cfg(test)]

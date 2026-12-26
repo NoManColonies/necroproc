@@ -13,7 +13,7 @@
       }
     },
     "includes": {
-      "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server`,\n`ui` and `integration` are root-only sections — an included\nfile declaring any of them refuses. A process's `depends_on`\nmay only name processes declared in its own file or in a file\nthat file includes.",
+      "description": "Other config files composed beneath this one — each path names a\nconfig file whose `processes` join the catalog, recursively.\nRelative paths anchor against THIS file's own directory; `~`\nexpands; `$` refuses (literal paths, no env expansion). Each\nfile composes once, so cycles break free silently. `server`,\n`ui` and `integration` are root-only sections — an included\nfile declaring any of them refuses. Dependencies are scoped\nby workspace across all composed files.",
       "type": "array",
       "default": [],
       "items": {
@@ -63,6 +63,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/Ui"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "workspace": {
+      "description": "Namespace and working directory for this file. Includes without\na workspace inherit the root's. Either all includes declare one or none do.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Workspace"
         },
         {
           "type": "null"
@@ -524,12 +535,23 @@
             "$ref": "#/$defs/DescribeResponse/$defs/ProcessDescription"
           }
         },
+        "root_workspace": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "tasks": {
           "type": "array",
           "default": [],
           "items": {
             "$ref": "#/$defs/DescribeResponse/$defs/TaskDescription"
           }
+        },
+        "workspace_required": {
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [
@@ -2367,7 +2389,7 @@
           ]
         },
         "depends_on": {
-          "description": "Process names that must be alive before this process spawns. Part of the implicit\n`default` preset; presets carry their own `depends_on` — edges change with preset choice.",
+          "description": "Processes to start first. `api` and `current/api` refer to this workspace;\n`other/api` refers to another, `default/api` to the implicit workspace. Part of the implicit\n`default` preset; presets carry their own `depends_on` — edges change with preset choice.",
           "type": "array",
           "default": [],
           "items": {
@@ -2419,7 +2441,7 @@
           }
         },
         "name": {
-          "description": "Unique process identity — clients pin, tail, and dump by it.",
+          "description": "Unique across processes and tasks in this workspace. `/` is reserved.",
           "type": "string"
         },
         "on_healthy": {
@@ -3033,7 +3055,7 @@
           ]
         },
         "depends_on": {
-          "description": "Visible processes to start and gate before `before_init`. Held through cleanup.",
+          "description": "Processes to start before `before_init`. Bare names refer to this workspace.",
           "type": "array",
           "default": [],
           "items": {
@@ -3075,7 +3097,7 @@
           }
         },
         "name": {
-          "description": "Unique across tasks and processes, including included files.",
+          "description": "Unique across tasks and processes in the workspace. `/` is reserved.",
           "type": "string"
         },
         "parameters": {
@@ -3693,6 +3715,26 @@
           ]
         }
       }
+    },
+    "Workspace": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "description": "Fallback for processes, presets and tasks, relative to their declaring file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Nonempty name without `/`. `default` and `current` are reserved.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
     }
   }
 }
