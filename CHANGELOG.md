@@ -1,5 +1,71 @@
 # Changelog
 
+## 0.7.0 — 2026-12-27
+
+The sixth tagged release — the workspaces release. A grimoire can
+now gather several projects under one daemon, each with its own
+directory and names. The CLI knows which workspace you are standing
+in, the dashboard groups the horde, and the monitor lets you unfold
+the context around a search result.
+
+### Breaking changes
+
+- `/` is reserved for workspace qualification and is no longer
+  accepted in process or task names.
+- Members of a named workspace acquire `workspace/name` identities.
+  This includes pin keys, `NECROPROC_PROCESS` and names on the wire.
+- A workspace's `cwd` becomes the base for relative process and task
+  paths. Review relative paths when introducing a workspace.
+  Includes and server settings retain their file-relative base.
+
+### Workspaces
+
+- A grimoire can declare a workspace with a name and an optional
+  working directory. An unnamed root belongs to `default`.
+- Different workspaces can reuse process and task names. Dependencies
+  and conflicts can cross workspace boundaries.
+- The CLI resolves bare names against the closest enclosing workspace
+  directory. A tie prompts once for the entire command. Explicit
+  `workspace/name` arguments always select their named workspace.
+- The dashboard and bare table group processes by workspace, with
+  collapsible groups.
+- `GET /workspaces` exposes the active workspace directories.
+  The client retains compatibility with 0.6 daemons.
+
+### Tasks
+
+- `describe` now includes tasks, their commands, positional
+  parameters, dependencies, categories and secret names.
+
+### Terminal interface
+
+- Click a numbered scrollback search separator to reveal up to
+  three more rows of context. Adjacent results merge when they meet.
+  Position numbers follow the expanded boundaries.
+- Search separators are dim and highlight in bold cyan on hover.
+- Overflowing dialogs gain draggable scrollbars embedded in their
+  borders. Clicking the track pages through the content.
+- Other scrolling views gain floating, draggable scrollbars that
+  disappear after two seconds of mouse inactivity. They consume
+  no layout space and stay out of terminal captures.
+
+### CLI
+
+- Interactive prompts move from dialoguer to inquire. Type to
+  filter lists, use the arrow keys to move, Enter to confirm and
+  Escape to cancel.
+- Confirmations accept yes or no followed by Enter. Enter alone
+  declines.
+- Secret entry remains hidden and uses a dedicated buffer that
+  is wiped on drop. Piped input retains its existing behavior.
+
+### Maintenance
+
+- Refresh dependencies and improve recovery when process sampling
+  cannot initialize.
+- Isolate Ghostty's build from the repository's release tags,
+  fixing the source-build failure encountered with 0.6.
+
 ## 0.6.0 — 2026-12-26
 
 The fifth tagged release — the tasks release. A grimoire can now
