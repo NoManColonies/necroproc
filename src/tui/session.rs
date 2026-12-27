@@ -226,7 +226,7 @@ pub(super) struct Session {
     /// exists, else the resolved winners.
     pub(super) setting: crate::tui::setting::SettingPage,
     // THE GOODBYE PAGE ([`super::shutdown::Page`]): risen by the
-    // confirm row's dispatch (the version dialog's restart the twin)
+    // confirm row, version dialog's restart or daemon announcement
     // — the whole frame becomes the lockdown page, the daemon's
     // settle running under it. `None` is every ordinary moment; the
     // settle's failure lifts it (the footer speaks, the keys

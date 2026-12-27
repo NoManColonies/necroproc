@@ -67,6 +67,8 @@ pub(super) async fn sse_events(
     Sse::new(LifecycleSseStream {
         inner: BroadcastStream::new(grimoire.events.subscribe()),
         going_down: WatchStream::new(going_down),
+        settled: false,
+        announced: false,
     })
     .keep_alive(KeepAlive::default())
 }
@@ -328,6 +330,8 @@ impl Stream for OutputSseStream {
 /// like every SSE body.
 pub struct LifecycleSseStream {
     inner: BroadcastStream<LifecycleEvent>,
+    settled: bool,
+    announced: bool,
     /// See [`OutputSseStream::going_down`].
     going_down: WatchStream<bool>,
 }
@@ -339,13 +343,20 @@ impl Stream for LifecycleSseStream {
         let this = self.get_mut();
         loop {
             match Pin::new(&mut this.going_down).poll_next(cx) {
-                Poll::Ready(Some(true)) => return Poll::Ready(None),
+                Poll::Ready(Some(true)) => this.settled = true,
                 Poll::Ready(Some(false)) => {}
                 Poll::Ready(None) => return Poll::Ready(None),
                 Poll::Pending => {}
             }
+            // An idle daemon can announce and settle in one poll. Deliver
+            // an already queued announcement in order, without waiting
+            // for any further traffic or replaying a missed event.
+            if this.settled && this.announced {
+                return Poll::Ready(None);
+            }
             match Pin::new(&mut this.inner).poll_next(cx) {
                 Poll::Ready(Some(Ok(event))) => {
+                    this.announced |= matches!(event, LifecycleEvent::ShuttingDown { .. });
                     let data = serde_json::to_string(&event)
                         .expect("lifecycle event serialization cannot fail");
                     return Poll::Ready(Some(Ok(Event::default()
@@ -361,6 +372,7 @@ impl Stream for LifecycleSseStream {
                     );
                     continue;
                 }
+                _ if this.settled => return Poll::Ready(None),
                 Poll::Ready(None) => return Poll::Ready(None),
                 Poll::Pending => return Poll::Pending,
             }

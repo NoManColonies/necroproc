@@ -98,8 +98,8 @@ fn the_uptime_keeps_ticking_while_the_child_says_nothing() {
 
 /// A dark daemon mid-window (the retirement law, now under the
 /// deferred render): the lifecycle arm retires into its pending future
-/// and the window does NOT end — no spurious exit, the page names
-/// every stream's end (lifecycle and both subscriptions), and `q`
+/// and the window does NOT end — the log reports the broken lifecycle
+/// and operations streams, and `q`
 /// still closes cleanly afterwards. An idle world has no beat armed,
 /// so nothing here redraws but the wakes themselves.
 #[test]
@@ -112,14 +112,13 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     let daemon = Daemon::spawn(&mut command);
     assert!(wait_for_socket(&socket), "the daemon boots for the window");
 
-    pin_alive(&dir, &socket, "api");
     let Window {
         mut child,
         captured,
         master,
         reader_thread,
-    } = spawn_tui(&dir, &["--process", "api"], &[]);
-    wait_until(&captured, &["api * · alive", "q quit"]);
+    } = spawn_tui(&dir, &[], &[]);
+    wait_until(&captured, &["q quit"]);
 
     // The ring is the proof, and the log page is where it lives: `3`
     // opens the page BEFORE the daemon rests, so the retirement's
@@ -130,17 +129,11 @@ fn a_dark_daemon_quiets_the_window_without_ending_it() {
     // sits on one row; that is the needle law).
     let mut writer = master.take_writer().expect("take the pty writer");
     open_log_page(&mut writer, &captured);
+    // The harness's graceful drop announces shutdown. Kill this idle
+    // daemon before it can announce, with no children to strand.
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGKILL);
     drop(daemon);
-    wait_until(
-        &captured,
-        // The needle law at the page's wrap: the api line's tail
-        // carries the stream's end words whole on its continuation row
-        // (`ream to api ended — the daemon shut down` — the fixed-width
-        // compact prefix pushes the head off the row's head), the
-        // operations line splits mid-word (`…ende\nd —…`), so the
-        // shared tail fragment is the second needle.
-        &["ream to api ended", "ended — the daemon shut down"],
-    );
+    wait_until(&captured, &["/sse/events broke", "/sse/operations broke"]);
 
     // The window survived the dark daemon — the page comes down, and
     // `q` (swallowed while it was up) still closes the window.

@@ -27,17 +27,6 @@ server:
   env_files:
     - ./global.env
 
-ui:
-  glyphs: nerd-font
-  # Recent log lines the TUI's logging window keeps (default 1000;
-  # valid 1–1,000,000). `NECROPROC_RING_CAPACITY` and the tui's
-  # `--ring-capacity` flag both override this.
-  ring_capacity: 2000
-  theme:
-    light: "dracula-light"
-    dark: "dracula"
-    default: system
-
 categories:
   - gateway
   - service

@@ -424,6 +424,9 @@ pub(super) async fn bare_window(
                 match event {
                     Some(Ok(event)) => {
                         match serde_json::from_str::<crate::wire::LifecycleEvent>(&event.data) {
+                            Ok(crate::wire::LifecycleEvent::ShuttingDown { unpinned }) => {
+                                super::shutdown::heard(&mut state, monitor.glyphs, unpinned);
+                            }
                             Ok(crate::wire::LifecycleEvent::State { name, state }) => {
                                 tracing::debug!(target: LOG_TARGET, "{name} turned {}",
                                     crate::cli::status::state_text(state));
@@ -494,9 +497,13 @@ pub(super) async fn bare_window(
                     }
                     Some(Err(err)) => {
                         tracing::warn!(target: LOG_TARGET, "the lifecycle stream failed: {err}");
+                        super::shutdown::stream_failed(&mut state, None);
                         lifecycle = Box::pin(tokio_stream::pending());
                     }
                     None => {
+                        if super::shutdown::stream_ended(&state).is_some() {
+                            break 'window Ending::Goodbye(None);
+                        }
                         tracing::warn!(target: LOG_TARGET, "stream to /sse/events ended — the daemon shut down");
                         lifecycle = Box::pin(tokio_stream::pending());
                     }
@@ -600,6 +607,9 @@ pub(super) fn handle_key(
         KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL)
     ) {
         return Flow::Quit;
+    }
+    if state.shutdown.is_some() {
+        return Flow::Continue;
     }
     if state.modal.is_some() {
         return keys::handle_key(key, state, monitor, monitor_driver, dashboard_driver);

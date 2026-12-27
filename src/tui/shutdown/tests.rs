@@ -42,11 +42,88 @@ static PLAIN: Spinner = Spinner {
 /// A page born on a deterministic face at `now`.
 fn a_page(now: tokio::time::Instant) -> Page {
     Page {
+        announced: None,
         note: Note::new(String::from(SENTENCE), now),
         face: &PLAIN,
         tick: 0,
         at: None,
         scroll: 0,
+    }
+}
+
+fn session() -> Session {
+    Session::new(Arc::new(parking_lot::Mutex::new(None)), Tab::Dashboard)
+}
+
+#[test]
+fn heard_clears_the_modal_note_and_control_once() {
+    let mut state = session();
+    let glyphs = Monitor::fixture(vec![], None).glyphs;
+    state.modal = Some(crate::tui::modal::Kind::hints(Tab::Dashboard));
+    state.note = Some(Note::new("busy".into(), tokio::time::Instant::now()));
+    state.advance_at = Some(tokio::time::Instant::now());
+    let guard = Arc::new(());
+    let held = guard.clone();
+    state.control = Box::pin(async move {
+        let _held = held;
+        std::future::pending().await
+    });
+    state.control_quiet = true;
+    assert!(super::heard(&mut state, glyphs, 1));
+    assert_eq!(Arc::strong_count(&guard), 1);
+    assert!(!state.control_quiet && state.modal.is_none());
+    assert!(state.note.is_none() && state.advance_at.is_none());
+    assert!(state.carousel_wake().is_none());
+    state.rearm_page();
+    assert!(!super::heard(&mut state, glyphs, 7));
+    assert!(state.carousel_wake().is_some());
+    assert_eq!(
+        super::stream_ended(&state).as_deref(),
+        Some("1 pin released — daemon shut down\n")
+    );
+}
+
+#[test]
+fn only_a_heard_page_closes_at_stream_end() {
+    for (count, line) in [
+        (0, "daemon shut down\n"),
+        (2, "2 pins released — daemon shut down\n"),
+    ] {
+        let mut state = session();
+        assert!(super::stream_ended(&state).is_none());
+        super::heard(&mut state, Monitor::fixture(vec![], None).glyphs, count);
+        assert_eq!(super::stream_ended(&state).as_deref(), Some(line));
+    }
+}
+
+#[test]
+fn a_failed_stream_lifts_the_heard_page() {
+    let mut state = session();
+    super::heard(&mut state, Monitor::fixture(vec![], None).glyphs, 0);
+    state.rearm_page();
+    super::stream_failed(&mut state, Some("lost connection".into()));
+    assert!(state.shutdown.is_none());
+    assert_eq!(
+        state.note.unwrap().visible(80).trim_end(),
+        "lost connection"
+    );
+}
+
+#[test]
+fn local_shutdown_and_restart_wait_for_the_reply() {
+    let monitor = Monitor::fixture(vec![], None);
+    for restarting in [false, true] {
+        let mut state = session();
+        state.restarting = restarting;
+        if restarting {
+            assert!(!super::heard(&mut state, monitor.glyphs, 1));
+            assert!(state.shutdown.is_none(), "bare restart");
+        }
+        super::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+        assert!(!super::heard(&mut state, monitor.glyphs, 1));
+        assert!(super::stream_ended(&state).is_none());
+        super::stream_failed(&mut state, Some("failure".into()));
+        assert!(state.shutdown.is_some() && state.note.is_none());
     }
 }
 

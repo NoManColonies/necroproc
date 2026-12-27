@@ -15,6 +15,33 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn tree_locks_then_closes_silently_on_daemon_interrupt() {
+    let dir = temp_dir("shutdown-tree");
+    let socket = dir.join("daemon.sock");
+    let config = crate::shutdown::write_slow_config(&dir, &socket);
+    let daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    crate::shutdown::summon_postgres_and_wait_alive(&socket);
+    let mut window = spawn_tree(&dir, &[], &[]);
+    let mut writer = window.master.take_writer().unwrap();
+    wait_until(&window.captured, &["postgres", "q quit"]);
+    // Dismissing an open modal makes the unpainted lock observable.
+    writer.write_all(b"R").unwrap();
+    wait_until(&window.captured, &["revive every crashed process?"]);
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGINT);
+    wait_until_gone(&window.captured, "revive every crashed process?");
+    writer.write_all(b"q").unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(window.child.try_wait().unwrap().is_none());
+    wait_for_exit(&mut window.child, &window.captured);
+    window.reader_thread.join().unwrap();
+    let raw = window.captured.lock().unwrap();
+    let output = String::from_utf8_lossy(&raw);
+    assert!(!output.contains("daemon shut down") && !output.contains("necroproc is shutting down"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn workspace_tabular_keyboard_and_mouse_address_the_same_entries() {
     let dir = temp_dir("workspace-tabular");
     let socket = dir.join("daemon.sock");

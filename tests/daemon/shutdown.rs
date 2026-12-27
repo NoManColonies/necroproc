@@ -12,6 +12,33 @@ use std::time::Instant;
 use crate::common::*;
 use crate::helpers::*;
 
+fn assert_shutdown_tape(mut events: UnixStream) {
+    let first = read_one_sse_frame(&mut events);
+    let event: serde_json::Value = serde_json::from_str(sse_data(&first)).unwrap();
+    assert_eq!(
+        event,
+        serde_json::json!({"type":"shutting_down","unpinned":1})
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut dying = false;
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "the lifecycle stream stayed open"
+        );
+        let Some(frame) = read_frame_tolerant(&mut events) else {
+            continue;
+        };
+        if frame.is_empty() {
+            break;
+        }
+        let event: serde_json::Value = serde_json::from_str(sse_data(&frame)).unwrap();
+        assert_ne!(event["type"], "shutting_down");
+        dying |= event["type"] == "state" && event["state"] == "dying";
+    }
+    assert!(dying, "the drain follows the announcement");
+}
+
 /// Poll until the pid is no longer signalable — dead AND reaped (a
 /// zombie still answers `kill(pid, 0)`, and the point of the shutdown
 /// story is that nothing of the cascade lingers).
@@ -58,7 +85,9 @@ fn shutdown_lays_the_whole_crypt_to_rest() {
     // The goodbye. The pinned tree lays down — the marks reach the
     // running nodes (the idle strays were never alive) — and the
     // finish line is the daemon's own farewell.
+    let (events, _) = open_sse(&socket, "/sse/events");
     let output = run_cli(&dir, &["shutdown"]);
+    assert_shutdown_tape(events);
     assert!(output.status.success(), "{:?}", output.status);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     assert!(
@@ -131,7 +160,9 @@ fn ctrl_c_walks_the_shutdown_verbs_path() {
     // The daemon's own ctrl-c: the harness signals the group leader
     // exactly as a terminal interrupt would (the PTY children live in
     // their own groups — the signal lands on the daemon alone).
+    let (events, _) = open_sse(&socket, "/sse/events");
     necroproc::util::signal::signal_group(daemon.pid(), libc::SIGINT);
+    assert_shutdown_tape(events);
 
     // The cascade runs BEFORE the exit: children dead and reaped (the
     // orphan tripwire — an interrupted daemon must not orphan the

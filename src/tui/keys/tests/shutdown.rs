@@ -148,8 +148,21 @@ fn the_rise_installs_the_wire_and_builds_the_page() {
 /// reflex (the panicking operator's law under every state).
 #[test]
 fn every_key_is_dead_under_the_page_but_ctrl_c() {
+    check_lockdown(false);
+}
+
+#[test]
+fn announced_shutdown_locks_keys_except_ctrl_c() {
+    check_lockdown(true);
+}
+
+fn check_lockdown(announced: bool) {
     let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
-    crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    if announced {
+        crate::tui::shutdown::heard(&mut state, monitor.glyphs, 1);
+    } else {
+        crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    }
     for code in [
         KeyCode::Char('q'),
         KeyCode::Char('s'),
@@ -192,9 +205,22 @@ fn every_key_is_dead_under_the_page_but_ctrl_c() {
 /// of it, and stands untouched.
 #[test]
 fn the_mouse_is_inert_under_the_page() {
+    check_mouse(false);
+}
+
+#[test]
+fn announced_shutdown_locks_the_mouse() {
+    check_mouse(true);
+}
+
+fn check_mouse(announced: bool) {
     use crossterm::event::MouseButton;
     let (mut monitor, mut state, mut monitor_driver, mut dashboard_driver) = world();
-    crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    if announced {
+        crate::tui::shutdown::heard(&mut state, monitor.glyphs, 1);
+    } else {
+        crate::tui::shutdown::rise(monitor.shutdown_daemon(), &mut state, monitor.glyphs);
+    }
     for kind in [
         MouseEventKind::ScrollUp,
         MouseEventKind::ScrollDown,

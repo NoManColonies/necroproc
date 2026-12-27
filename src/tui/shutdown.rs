@@ -1,12 +1,12 @@
-//! The goodbye page: the shutdown's lockdown glass. When the confirm
-//! row (or the version dialog's restart) fires the daemon's goodbye,
+//! The goodbye page: the shutdown's lockdown glass. On a local
+//! shutdown, restart or an announcement from the daemon,
 //! the whole frame becomes ONE page — the wash, row one the title in
 //! the rules' grammar with the throbber leading the walked sentence,
 //! and below it the standalone tree's body, draining: a row throbs
 //! while its process dies and leaves as it is banished, the page
 //! ending as the title alone. Every key and every mouse event is dead
 //! while the page stands — ctrl-c alone keeps its reflex — and the
-//! reply's arrival breaks the loop through the farewell frame, the
+//! reply or clean lifecycle end breaks the loop through the farewell frame, the
 //! page the glass's last sight; a failed settle lifts the page, the
 //! footer speaks the refusal, the keys return. The page rides the
 //! dashboard driver's arms (the ghosts fly, the rows throb) whichever
@@ -64,6 +64,8 @@ pub(super) fn title_window(cols: u16) -> usize {
 /// The page itself: the third tenant's walk, the rolled face, the
 /// pulse counter, the stored wake, and the body's scroll seat.
 pub(super) struct Page {
+    /// Only an announcement delegates completion to the lifecycle stream.
+    announced: Option<usize>,
     /// THE THIRD TENANT: the walked sentence — one machine, three
     /// tenants now (the footer's refusal, the strip's warning, this
     /// goodbye). The ADVANCE GATE governs it: only a WIDE window
@@ -93,6 +95,7 @@ pub(super) struct Page {
 impl Page {
     pub(super) fn new(glyphs: &'static Glyphs, now: tokio::time::Instant) -> Self {
         Self {
+            announced: None,
             note: Note::new(String::from(SENTENCE), now),
             face: throb::roll(glyphs.spinners),
             tick: 0,
@@ -188,6 +191,45 @@ pub(super) fn rise(
     state.advance_at = None;
     state.shutdown = Some(Page::new(glyphs, tokio::time::Instant::now()));
     state.rearm_page();
+}
+
+/// Lock input on the first announcement. The full window arms the
+/// page's animation; bare windows use only its input gate.
+pub(super) fn heard(state: &mut Session, glyphs: &'static Glyphs, unpinned: usize) -> bool {
+    if state.shutdown.is_some() || state.restarting {
+        return false;
+    }
+    state.modal = None;
+    state.note = None;
+    state.advance_at = None;
+    state.control = Box::pin(std::future::pending());
+    state.control_quiet = false;
+    let mut page = Page::new(glyphs, tokio::time::Instant::now());
+    page.announced = Some(unpinned);
+    state.shutdown = Some(page);
+    true
+}
+
+pub(super) fn stream_ended(state: &Session) -> Option<String> {
+    state
+        .shutdown
+        .as_ref()?
+        .announced
+        .map(super::ending::goodbye_line)
+}
+
+/// A local shutdown or restart still has its own reply in flight.
+/// Bare windows report the failure through the log alone.
+pub(super) fn stream_failed(state: &mut Session, message: Option<String>) {
+    if state
+        .shutdown
+        .as_ref()
+        .is_some_and(|page| page.announced.is_some())
+    {
+        state.shutdown = None;
+        state.note = message.map(|text| Note::new(text, tokio::time::Instant::now()));
+        state.rearm_note();
+    }
 }
 
 /// THE PAINT: the frame is the page alone. The wash; row one the

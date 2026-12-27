@@ -5,6 +5,17 @@ use serde_json::json;
 
 use super::ScreenGeometry;
 
+#[test]
+fn shutdown_announcement_round_trips() {
+    let event = super::LifecycleEvent::ShuttingDown { unpinned: 3 };
+    let value = json!({"type":"shutting_down", "unpinned":3});
+    assert_eq!(serde_json::to_value(&event).unwrap(), value);
+    assert_eq!(
+        serde_json::from_value::<super::LifecycleEvent>(value).unwrap(),
+        event
+    );
+}
+
 /// THE WIRE'S TWO GENERATIONS, READ AT ONCE: this daemon speaks the
 /// capacity in bytes and nothing else; a daemon from before 127.2
 /// spoke `scrollback` in LINES and is read as the lines it is (126's

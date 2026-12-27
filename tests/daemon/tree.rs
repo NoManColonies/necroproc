@@ -301,11 +301,8 @@ fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
 
     let status = child.wait().expect("the verb exits");
     assert_eq!(status.exit_code(), 0, "the pin succeeds");
-    let screen = pty_text(&captured, 30, 100);
-    assert!(
-        screen.contains("pinned [") && screen.contains("1 process pinned"),
-        "the receipt: {screen:?}"
-    );
+    // Child exit can precede the PTY reader's final receipt bytes.
+    wait_pty(&captured, 30, 100, &["pinned [", "1 process pinned"]);
 
     let _ = child.kill();
     reader_thread

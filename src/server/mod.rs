@@ -19,14 +19,15 @@ mod approval;
 mod config;
 mod conflicts;
 mod lifecycle;
+mod repose;
 mod resize;
 mod secrets;
 mod sse;
 mod stream;
 mod tasks;
 
-pub use lifecycle::Repose;
 pub use operations::Operations;
+pub use repose::Repose;
 
 use resize::ResizeSeat;
 
@@ -67,8 +68,8 @@ use lifecycle::describe;
 use lifecycle::pin;
 use lifecycle::restart;
 use lifecycle::revive;
-use lifecycle::shutdown_endpoint;
 use lifecycle::unpin;
+use repose::shutdown_endpoint;
 use resize::resize;
 use resize::sse_resize_seat;
 use secrets::references;

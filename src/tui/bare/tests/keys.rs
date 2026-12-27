@@ -5,6 +5,28 @@
 
 use super::*;
 
+#[test]
+fn announced_shutdown_locks_both_bare_tables_except_ctrl_c() {
+    for kind in [BareKind::Tree, BareKind::Table] {
+        let (mut monitor, mut state, mut pane, mut dashboard) = world();
+        crate::tui::shutdown::heard(&mut state, monitor.glyphs, 1);
+        let mut press = |event| {
+            handle_key(
+                event,
+                kind,
+                &mut state,
+                &mut monitor,
+                &mut pane,
+                &mut dashboard,
+            )
+        };
+        assert!(matches!(press(key(KeyCode::Char('q'))), Flow::Continue));
+        let mut interrupt = key(KeyCode::Char('c'));
+        interrupt.modifiers = KeyModifiers::CONTROL;
+        assert!(matches!(press(interrupt), Flow::Quit));
+    }
+}
+
 /// THE WIDGET'S OWN TABLE: `q` and ctrl-c quit, the arrows scroll
 /// the tree (saturating), `D` raises the diary, `R` raises its
 /// confirm, `a`/`d` dispatch their config verbs on the press — and

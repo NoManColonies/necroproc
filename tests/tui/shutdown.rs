@@ -95,7 +95,7 @@ fn s_confirms_then_shuts_the_daemon_down_and_the_window_follows() {
 /// the kill ladder walks its three-second grace — a seconds-wide
 /// settle window the goodbye page lives inside, deterministic without
 /// sleeps (the daemon suite's rip fixture's shape).
-fn write_slow_config(dir: &Path, socket: &Path) -> PathBuf {
+pub(crate) fn write_slow_config(dir: &Path, socket: &Path) -> PathBuf {
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
     let path = dir.join("necroproc.yaml");
     std::fs::write(
@@ -112,7 +112,7 @@ fn write_slow_config(dir: &Path, socket: &Path) -> PathBuf {
 /// THE SUMMON: the boot leaves postgres idle — the default pin raises
 /// it; the poll waits for the alive pid (the tree's row needs a
 /// living process to drain, the settle needs a child to walk).
-fn summon_postgres_and_wait_alive(socket: &Path) {
+pub(crate) fn summon_postgres_and_wait_alive(socket: &Path) {
     let _ = post_json(socket, "/pin", r#"{"names":["postgres"]}"#);
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -123,6 +123,128 @@ fn summon_postgres_and_wait_alive(socket: &Path) {
         assert!(Instant::now() < deadline, "postgres never rose: {reply}");
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+fn listening_window(dir: &Path) -> Window {
+    let window = spawn_tui(dir, &[], &[]);
+    wait_until(&window.captured, &["q quit", "s shutdown", "postgres"]);
+    window
+}
+
+#[test]
+fn external_cli_shutdown_closes_both_idle_windows_without_input() {
+    let dir = temp_dir("shutdown-external-cli");
+    let socket = dir.join("daemon.sock");
+    let config = write_slow_config(&dir, &socket);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    // Nothing is pinned: the farewell can fire in the same turn as
+    // the announcement. Neither window gets a single keystroke.
+    let windows = [listening_window(&dir), listening_window(&dir)];
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_necroproc"))
+        .arg("shutdown")
+        .current_dir(&dir)
+        .env_clear()
+        .env("HOME", &dir)
+        .env("TMPDIR", &dir)
+        .env("PATH", "/usr/bin:/bin")
+        .env("NECROPROC_SOCKET", &socket)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    for mut window in windows {
+        wait_for_exit(&mut window.child, &window.captured);
+        window.reader_thread.join().unwrap();
+        let raw = window.captured.lock().unwrap();
+        assert!(String::from_utf8_lossy(&raw).contains("daemon shut down"));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn check_farewell(mut window: Window) {
+    wait_until_gone(&window.captured, "postgres");
+    wait_for_exit(&mut window.child, &window.captured);
+    window.reader_thread.join().unwrap();
+    let raw = window.captured.lock().unwrap();
+    assert!(String::from_utf8_lossy(&raw).contains("1 pin released — daemon shut down"));
+}
+
+#[test]
+fn another_windows_shutdown_closes_both_windows() {
+    let dir = temp_dir("shutdown-rival");
+    let socket = dir.join("daemon.sock");
+    let config = write_slow_config(&dir, &socket);
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    summon_postgres_and_wait_alive(&socket);
+    let mut listener = listening_window(&dir);
+    let issuer = listening_window(&dir);
+    let mut writer = issuer.master.take_writer().unwrap();
+    writer.write_all(b"s").unwrap();
+    wait_until(&issuer.captured, &["shut down the daemon?", "> cancel"]);
+    writer.write_all(b"\x1b[A\r").unwrap();
+    wait_until(&issuer.captured, &["necroproc is shutting down"]);
+    wait_until(
+        &listener.captured,
+        &["necroproc is shutting down", "postgres"],
+    );
+    listener
+        .master
+        .take_writer()
+        .unwrap()
+        .write_all(b"q")
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(listener.child.try_wait().unwrap().is_none());
+    check_farewell(listener);
+    check_farewell(issuer);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn daemon_interrupt_closes_a_listening_window() {
+    let dir = temp_dir("shutdown-interrupt");
+    let socket = dir.join("daemon.sock");
+    let config = write_slow_config(&dir, &socket);
+    let daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    summon_postgres_and_wait_alive(&socket);
+    let window = listening_window(&dir);
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGINT);
+    wait_until(
+        &window.captured,
+        &["necroproc is shutting down", "postgres"],
+    );
+    window
+        .master
+        .take_writer()
+        .unwrap()
+        .write_all(b"q")
+        .unwrap();
+    check_farewell(window);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn interrupted_shutdown_restores_the_listeners_keys() {
+    let dir = temp_dir("shutdown-broken");
+    let socket = dir.join("daemon.sock");
+    let config = write_slow_config(&dir, &socket);
+    let daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    assert!(wait_for_socket(&socket));
+    summon_postgres_and_wait_alive(&socket);
+    let mut window = listening_window(&dir);
+    let mut writer = window.master.take_writer().unwrap();
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGINT);
+    wait_until(&window.captured, &["necroproc is shutting down"]);
+    necroproc::util::signal::signal_group(daemon.pid(), libc::SIGKILL);
+    wait_until(&window.captured, &["the SSE stream for /sse/events broke"]);
+    writer.write_all(b"x").unwrap();
+    wait_until(&window.captured, &["q quit", "s shutdown"]);
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut window.child, &window.captured);
+    window.reader_thread.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// The heading, postgres and twenty short rows put the long pinned

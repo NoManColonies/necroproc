@@ -535,13 +535,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   loop through the farewell frame, the goodbye page the glass's last
   sight, the line landing on the ordinary terminal after the shell
   restores),
+  `window/lifecycle.rs` handles lifecycle frames. A clean stream end
+  closes a window that heard the shutdown announcement from elsewhere.
+  Otherwise the arm retires and the window stays open.
   `shutdown.rs` the goodbye page — the lockdown glass the shutdown
-  confirm raises (the whole frame the page alone: the title in the
+  confirm or the daemon's announcement raises (the whole frame the page alone: the title in the
   rules' grammar, the throbber leading the walked sentence — the
   carousel's third tenant — and the tree's body below draining as
   the daemon lays the world to rest; every key and mouse event dead
-  while it stands, ctrl-c alone keeping its reflex; the reply breaks
-  the loop through it, a failed goodbye lifting it),
+  while it stands, ctrl-c alone keeping its reflex; a failed goodbye
+  lifts the page),
   `bare.rs` the bare windows (`necroproc tree` and `necroproc
   tabular` — the dashboard's halves alone: no strip, no horde line,
   no rules, the body-only render over the whole glass minus one
@@ -1761,6 +1764,19 @@ stamp row sits in the flow with its own dim bytes, the viewport's
 emptiness trailing it. Both goodbye
 triggers (ctrl-c and `POST /shutdown`) walk the same once-guarded path,
 so exactly one dump happens either way.
+
+`server/repose.rs` counts the pins once at the start of that path and
+broadcasts `shutting_down` before stopping tasks or marking processes
+`dying`. Concurrent shutdown requests share the same count and settle.
+The daemon never waits for a window to acknowledge the event.
+
+Every full window that hears the announcement opens the goodbye page.
+The bare `tree` and `tabular` windows lock input and keep their normal
+display. A clean lifecycle stream end after the snapshot dump closes
+these windows. Full windows print the CLI's finish line using the
+announced count; bare windows close silently. A stream failure restores
+input and reports the error in the full window's footer or the bare
+window's log. A missed announcement leaves the window open.
 
 The window's own goodbye rides the same settle: the shutdown confirm
 raises the goodbye page — the lockdown glass whose title walks its

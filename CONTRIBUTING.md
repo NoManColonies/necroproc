@@ -1169,6 +1169,13 @@ ordinary terminal — `daemon shut down`, or the released-pin count
 when the goodbye cost. A failed POST lifts the page: the footer
 speaks the refusal and the keys return.
 
+When another window, the CLI or the daemon's own Ctrl-C starts shutdown,
+the same page opens in every full window that receives the announcement.
+Those windows print the finish line when the lifecycle stream ends
+cleanly. If the stream fails, the page lifts and the footer reports
+the error. A window that requested shutdown or restart still waits for
+its own reply.
+
 When a chooser, keybind catalog, operations summary or walk dialog
 overflows, a scrollbar appears in its right border. The thumb shows
 how much of the content is visible and meets the corner at either end.
@@ -1344,7 +1351,10 @@ leaves backspaces away exactly as the dashboard's tree speaks it
 (the same body, the same 5ms cell, the switch silent everywhere). The raise is
 reduced: the snapshot and the lifecycle stream only — no pane
 subscriptions, no stats, no aim — so a bare client coexists with a
-running full TUI like every CLI verb. The keys are the widget's own
+running full TUI like every CLI verb. On a shutdown announcement both
+`tree` and `tabular` keep their display, ignore keys and mouse except
+for Ctrl-C, and close silently when the stream ends cleanly.
+The keys are the widget's own
 table: `↑/↓` and the wheel scroll, `q`/`Ctrl-c` quit, `r` clears finished
 task rows, `R` the revive
 and `a`/`d` the config verbs (dispatching on the
@@ -1410,7 +1420,7 @@ else is swallowed.
 | `d` | config discard — throw the pending config change away (global; dispatches on the keypress — no confirm glass; the file on disk is untouched) |
 | `3` / `H` / `L` | the pages: `3` lands the log page (the client's own ring — the world's third stop), `H`/`L` cycle all three wrapping both ends |
 | `o` | the operation summary — every in-flight operation from the registry, one section each: the verb and its targets heading the section's own throbber (turning while the walk runs, wearing the verdict's terminal glyph once it lands), the affected set as the ownership tree (the dep closure nested, shared deps shallow under each holder), a rule-fill separator between sections. A section that concludes while the dialog is open keeps its terminal and stays until the glass closes — the close is the flush, the next open seeding the in-flight set alone; the empty registry refuses with a footer note (global) |
-| `s` | the daemon's goodbye — opens the confirm glass (`confirm` / `cancel`, the cursor born on cancel); the confirm row raises the goodbye page — the whole frame the lockdown glass (every key and mouse event dead, ctrl-c alone keeping its reflex), the throbber leading the walked sentence in the title, the tree's body draining as the daemon lays the world to rest; the reply's arrival breaks the window through the farewell frame and the finish line prints on the ordinary terminal (`daemon shut down` — or the released count), the daemon process dead beneath; a failed goodbye lifts the page, the footer speaking the refusal |
+| `s` | Confirm daemon shutdown (`confirm` / `cancel`, initially cancel). The goodbye page opens here and in every full window that hears the announcement. The tree drains while input is locked except for Ctrl-C. This window prints the finish line on reply; the others print it on clean stream end. A failed request restores input and reports the error in the footer. |
 | `↑/↓` on the log page | Scroll one row, `PgUp`/`PgDn` one page, `G`/`End` to the live tail. New lines leave a detached view in place. The wheel and floating scrollbar also scroll the log. |
 | `↑/↓` on the dashboard | Move the table cursor through workspace markers and visible processes, wrapping at either end, or scroll the focused tree. The selected row has a yellow `>`. Hover shows cyan `>` and `<` without moving the cursor. The table hints show `enter collapse` or `enter expand` on a marker. A process shows `enter menu`, `p pin` or `p unpin`, plus `space presets` and `r restart` when available. A modal hides the table hints. |
 | `Enter` on the dashboard table or bare tabular | Collapse or expand the selected workspace. On a process, open the verb menu: view output, pin, presets or restart as available. |

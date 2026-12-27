@@ -16,6 +16,7 @@ use crate::server::sse::failure_node;
 #[tokio::test]
 async fn the_shutdown_endpoint_fires_the_farewell() {
     let (grimoire, _meta) = shared();
+    let mut events = grimoire.events.subscribe();
     let (path, mut going_down) = spawn_server_farewell(grimoire).await;
 
     let (head, body) = post(&path, "/shutdown", "").await;
@@ -30,6 +31,17 @@ async fn the_shutdown_endpoint_fires_the_farewell() {
         .await
         .expect("the farewell fired before the reply");
     assert!(*going_down.borrow(), "the verdict is: going down");
+    let (head, again) = post(&path, "/shutdown", "").await;
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    assert_eq!(again, body);
+    assert_eq!(
+        events.try_recv().unwrap(),
+        LifecycleEvent::ShuttingDown { unpinned: 0 }
+    );
+    assert!(matches!(
+        events.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    ));
 }
 
 /// THE SETTLE'S ARMS (the unit law on the universal settle): alive is

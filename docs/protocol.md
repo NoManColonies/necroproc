@@ -170,7 +170,7 @@ string. For example: `{"name":"schema","kind":"optional","default":"public"}`.
 | `POST /config/seal` | — | `SealConfigResponse { digest }` — macOS only; 403 if the owner declines, 409 for a pending change or stale approval |
 | `POST /config/unseal` | — | `UnsealConfigResponse {}` — macOS only; idempotent, no dialog |
 | `POST /config/rescan` | — | `PendingConfigResponse` — the watcher's scan re-run on demand (the watcher's own body, minus the debounce; the `ConfigChanged` announcement fires like any settled edit): the POST-scan pending state — the rescue when the last pending change was discarded by accident (the same composition re-derives the same digest; what the daemon respects stays silent `none`) |
-| `POST /shutdown` | — | `ShutdownResponse` — release every pin, let children exit, exit |
+| `POST /shutdown` | — | `ShutdownResponse` — announce `shutting_down`, release every pin, let children exit, then reply with the announced count and exit |
 
 The client verbs over these endpoints (`necroproc config verify/apply/
 discard/rescan/seal/unseal`, `necroproc shutdown`) share the daemon-bound law: one
@@ -606,6 +606,7 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `task_state` | `name`, `state` | a task changed state, or refresh dismissed its outcome (`idle`). Re-read `/tasks` for the current list. |
 | `pinned` | `name`, `preset` | pin established (or preset-swapped onto a live root) — spoken at the declaration stroke, the walk's population beat, not the landing |
 | `unpinned` | `name` | pin released |
+| `shutting_down` | `unpinned` | The daemon announces shutdown once, before marking processes `dying` or releasing pins. `unpinned` counts pins at that instant. Both `POST /shutdown` and the daemon's SIGINT use this path. |
 | `pruned` | `name` | an auto-raised dependency reaped by the prune cascade |
 | `selection` | `name`, `preset?` | preset chosen / cleared / swapped |
 | `resized` | `rows`, `cols` | the seat holder resized the world — every window mirrors its panes |
@@ -614,6 +615,11 @@ One event name, `lifecycle`; the `data:` is a `LifecycleEvent` JSON:
 | `config_seal_changed` | `sealed` boolean | Emitted on seal, unseal, apply with a seal record, and break. A broken record stays false across applies until explicit sealing. |
 | `config_applied` | `diff` `{released, restarted, added}` | a pending change was APPLIED — the diff ran and the catalog moved. The SAME DTO the apply verb's response carried: every client re-targets from it (the TUI drops released subscriptions, warms added panes, re-syncs summaries; a `tail` on a released name meets its stream's end) — and every window's config gate lifts, the receipt speaking in the pending note's place |
 | `config_discarded` | `digest` | a pending change was THROWN AWAY (the `d` key, `POST /config/discard` — ours or a rival's): the daemon keeps respecting the old config, the file on disk untouched. Every window lifts the config gate and retires the pending note — nothing is left to choose |
+
+The announcement has no replay. A listening window locks on receipt
+and closes when the lifecycle stream ends cleanly. A window that misses
+the event or follows an older daemon stays open on stream end.
+An initiating window waits for its own shutdown reply.
 
 States serialize snake_case (`"idle"`, `"summoning"`, `"rising"`,
 `"alive"`, `"done"`, `"deps-failed"`, `"retrying-deps"`,

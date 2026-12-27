@@ -185,6 +185,13 @@ async fn an_sse_body_ends_itself_when_the_goodbye_fires() {
         .await
         .expect("the SSE body ended when the goodbye fired (no graceful-shutdown hang)")
         .expect("read the body's end");
+    let tail = String::from_utf8_lossy(&remainder);
+    assert_eq!(
+        tail.matches(r#"{"type":"shutting_down","unpinned":0}"#)
+            .count(),
+        1,
+        "{tail}"
+    );
 }
 
 /// THE QUIET WINDOW ON THE OLD ROUTE (124): the SSE face arms the same

@@ -753,6 +753,8 @@ impl<'de> Deserialize<'de> for ScreenGeometry {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LifecycleEvent {
+    /// Pins present before either shutdown trigger starts the cascade.
+    ShuttingDown { unpinned: usize },
     /// A task changed state, or its outcome was dismissed (`idle`).
     TaskState { name: ProcessName, state: State },
     /// A process left its previous state. Every transition lands here —
