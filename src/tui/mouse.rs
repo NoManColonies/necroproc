@@ -47,6 +47,9 @@ pub(super) fn handle_mouse(
     if state.shutdown.is_some() {
         return Flow::Continue;
     }
+    if state.float_mouse(mouse, dashboard_driver, monitor) {
+        return Flow::Continue;
+    }
     if matches!(
         mouse.kind,
         MouseEventKind::Down(_) | MouseEventKind::Up(_) | MouseEventKind::Drag(_)

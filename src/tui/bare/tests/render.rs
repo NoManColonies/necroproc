@@ -4,6 +4,58 @@
 
 use super::*;
 
+#[test]
+fn floating_thumbs_use_the_bare_rows_and_leave_header_and_footer_alone() {
+    use crossterm::event::MouseButton::Left;
+    use crossterm::event::MouseEvent;
+    use crossterm::event::MouseEventKind::Down;
+    use crossterm::event::MouseEventKind::Drag;
+    use crossterm::event::MouseEventKind::Moved;
+
+    for kind in [BareKind::Tree, BareKind::Table] {
+        let (mut monitor, mut state, mut driver, mut dashboard) = world();
+        monitor.summaries = (0..32)
+            .map(|i| summary(&format!("p{i}"), State::Alive))
+            .collect();
+        dashboard.table_bare = kind == BareKind::Table;
+        let mut terminal = Terminal::new(TestBackend::new(80, 10)).unwrap();
+        let first = u16::from(dashboard.table_bare);
+        let mut event = |action, row| {
+            crate::tui::mouse::handle_mouse(
+                MouseEvent {
+                    kind: action,
+                    column: 79,
+                    row,
+                    modifiers: KeyModifiers::NONE,
+                },
+                &mut state,
+                &mut monitor,
+                &mut driver,
+                &mut dashboard,
+            );
+            draw_bare(
+                &mut terminal,
+                &mut monitor,
+                &mut dashboard,
+                &mut state,
+                kind,
+            )
+            .unwrap();
+            terminal.backend().buffer().clone()
+        };
+        event(Moved, 9);
+        let start = event(Moved, first);
+        assert_eq!(start[(79, first)].symbol(), "┃");
+        if first == 1 {
+            assert_ne!(start[(79, 0)].symbol(), "┃");
+        }
+        event(Down(Left), first);
+        let end = event(Drag(Left), 9);
+        assert_eq!(end[(79, 8)].symbol(), "┃");
+        assert_ne!(end[(79, 9)].symbol(), "┃");
+    }
+}
+
 /// THE BODY RENDER IS RULE-FREE OVER A FULL RECT: the split render
 /// draws the centered block alone — no title rule, no needle, no
 /// focus face — the centering law over whatever area it gets, and

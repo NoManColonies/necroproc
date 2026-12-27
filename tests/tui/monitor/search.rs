@@ -103,6 +103,14 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
     writer.write_all(b"\x7f").unwrap();
     wait_until(&captured, &["30 matches", "verse 39"]);
     assert!(!screen_text(&captured).contains("verse 10"));
+    move_at(&mut writer, 40, 10);
+    wait_until(&captured, &["┃"]);
+    writer.write_all(b"\x1b[<0;80;22M").unwrap();
+    drag_to(&mut writer, 80, 4);
+    wait_until(&captured, &["30 matches ↑", "verse 10"]);
+    drag_to(&mut writer, 80, 22);
+    writer.write_all(b"\x1b[<0;80;22m").unwrap();
+    wait_until(&captured, &["verse 39", "┃"]);
     wheel(&mut writer, 1, true);
     wait_until(&captured, &["30 matches ↑ 3"]);
     writer.write_all(b"\r").unwrap();
@@ -116,6 +124,7 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
         ],
     );
     assert!(!screen_text(&captured).contains("q quit"));
+    assert!(!screen_text(&captured).contains('┃'));
     // The hardcopy hands the terminal back in cooked mode.
     writer.write_all(b"\n").unwrap();
     wait_until(&captured, &["30 matches ↑ 3", "z freeze"]);

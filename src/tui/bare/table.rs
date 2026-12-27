@@ -63,6 +63,8 @@ pub(super) fn bare_table_body(
     // THE RENDER CLAMPS ONLY; the DATA BUDGET feeds the keys' settle.
     settle_table_view(&mut dashboard.table_scroll, area.height, rows.len(), None);
     dashboard.table_budget = (area.height as usize).saturating_sub(1);
+    dashboard.tracks.table =
+        crate::tui::float::Track::below_header(area, rows.len(), dashboard.table_scroll);
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak (the below-last-row
     // glass shows the floor, as the half's does).

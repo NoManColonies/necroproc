@@ -44,7 +44,7 @@ pub(crate) const DIALOG_BORDER_STYLE: Style = Style::new().add_modifier(Modifier
 
 /// The track includes both corners. Keep one free cell even when a
 /// single hidden row would round the thumb up to the full height.
-pub(super) struct Scrollbar {
+pub(in crate::tui) struct Scrollbar {
     pub head: u16,
     pub len: u16,
     travel: u16,
@@ -57,15 +57,23 @@ fn scale(value: usize, range: usize, span: usize) -> usize {
 
 impl Scrollbar {
     pub fn new(glass: Rect, total: usize, offset: usize) -> Option<Self> {
-        let track = glass.height;
-        let view = track.saturating_sub(2) as usize;
-        if glass.width == 0 || view == 0 || total <= view {
+        Self::with_view(
+            glass,
+            glass.height.saturating_sub(2) as usize,
+            total,
+            offset,
+        )
+    }
+
+    pub fn with_view(area: Rect, view: usize, total: usize, offset: usize) -> Option<Self> {
+        let track = area.height;
+        if area.width == 0 || track < 2 || view == 0 || total <= view {
             return None;
         }
         let limit = total - view;
         let len = (scale(view, total, track as usize) as u16).clamp(1, track - 1);
         let travel = track - len;
-        let head = glass.y + scale(offset.min(limit), limit, travel as usize) as u16;
+        let head = area.y + scale(offset.min(limit), limit, travel as usize) as u16;
         Some(Self {
             head,
             len,

@@ -64,6 +64,7 @@ pub(super) fn hand_over_to_freeze(page: &str, state: &mut Session) -> Result<(),
     std::io::Write::flush(&mut std::io::stdout()).context(tui::IoSnafu {
         action: "print the freeze page",
     })?;
+    state.floating.clear();
     state.frozen = true;
     Ok(())
 }

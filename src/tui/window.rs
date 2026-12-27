@@ -275,6 +275,7 @@ pub(super) async fn window(
             }
         };
         tokio::select! {
+            _ = super::float::wait(state.floating.deadline()) => state.floating.clear(),
             // The stream never ends — a None here would mean the event
             // thread died; treat it as the quiet quit rather than spin.
             maybe_event = events.next() => {

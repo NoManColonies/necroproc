@@ -50,6 +50,7 @@ pub(super) fn render_table_half(
     // body's first row).
     settle_table_view(scroll, body.height, rows.len(), None);
     driver.table_budget = (body.height as usize).saturating_sub(1);
+    driver.tracks.table = crate::tui::float::Track::below_header(body, rows.len(), *scroll);
     // THE FLOOR, under everything: the panel's own shade — paint
     // patches only the bg the rows don't speak — the stripes land
     // over one floor.

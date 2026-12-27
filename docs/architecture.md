@@ -738,7 +738,16 @@ util · entity → error → config + schema + wire → supervisor → server �
   `keys.rs` the keybinding table (the keys' dispatch — the verbs,
   the modal remaps, the confirm glasses, the quiet laws; the mouse
   dispatch lives beside it in
-  `mouse.rs`: a left press on a dialog scrollbar takes precedence over
+  `mouse.rs`: `float.rs` checks the visible floating thumb before page
+  clicks, including search expansion. It uses the last frame's body
+  rectangles and scroll positions. A left drag writes an absolute
+  offset and preserves selection. The terminal owner applies a live
+  pane seek in queue order alongside incoming output. Release, another
+  press, a page change or a modal ends the grab. Mouse activity inside
+  an overflowing body sets one absolute two-second deadline. The full
+  and bare loops wait on it once; a held thumb suspends that wake.
+  Keyboard input and redraws leave the deadline alone.
+  A left press on a dialog scrollbar takes precedence over
   row clicks and dismissal. A track press pages one viewport toward the
   pointer. A thumb press records the row within the thumb on the dialog
   itself. Dragging maps that row back to a clamped scroll offset, even
@@ -878,7 +887,15 @@ util · entity → error → config + schema + wire → supervisor → server �
   offset to the remaining track, rounding to the nearest cell. The
   thumb uses the theme's brand foreground on the panel background.
   It joins the top or bottom rail at either end and stays bright when
-  the rest of the border dims. The hybrid border has doubled sides
+  the rest of the border dims. Floating scrollbars share this geometry
+  with the viewport height equal to the track height. The tree, table,
+  sidebar, bare views, log and monitor record their data rows after
+  clamping. The log, live pane and search results count from the tail,
+  so their offsets reverse for both painting and dragging. The final
+  pass overlays only the thumb in the last column, leaving widths,
+  wrapping and row budgets intact. The monitor saves the swap image
+  first; the terminal grid, search capture and hardcopies stay clean.
+  The hybrid border has doubled sides
   `║` over single rails `─`, the corners `╓ ╖ ╙ ╜` no `BorderType`
   preset speaks, speaking DIM: a post-render walk over the glass's
   perimeter dims the face's own glyphs alone, the speech riding the

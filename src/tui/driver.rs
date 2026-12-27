@@ -369,6 +369,7 @@ pub(super) struct DashboardDriver {
     /// wheel's under-cursor routing reads it. Zero until the first
     /// dashboard frame (the wheel routed nowhere before that).
     pub(super) tree_area: Rect,
+    pub(super) tracks: super::float::Tracks,
     pub(super) table_area: Rect,
     /// The sidebar column's screen geometry — the wheel's and the
     /// click's routing read it. Zero until a rendering frame (and
@@ -428,6 +429,7 @@ impl DashboardDriver {
             title_hover: None,
             focus: Half::Table,
             tree_area: Rect::default(),
+            tracks: Default::default(),
             table_area: Rect::default(),
             sidebar_area: Rect::default(),
             table_bare: false,

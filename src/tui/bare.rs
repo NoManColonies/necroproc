@@ -250,6 +250,7 @@ pub(super) async fn bare_window(
 
     let outcome = 'window: loop {
         tokio::select! {
+            _ = super::float::wait(state.floating.deadline()) => state.floating.clear(),
             maybe_event = events.next() => {
                 let event = maybe_event
                     .transpose()
@@ -691,6 +692,7 @@ fn draw_bare<B: Backend>(
             .set_style(area, Style::new().bg(theme::page()));
 
         let [body_area, footer_area] = bare_layout(area);
+        dashboard.tracks = Default::default();
         match kind {
             // THE TREE, bare: the body render over the whole frame
             // minus the footer row — the centering law over whatever
@@ -711,7 +713,7 @@ fn draw_bare<B: Backend>(
                 )
                 .into_iter()
                 .unzip();
-                dashboard::render_tree_body(
+                dashboard.tracks.tree = dashboard::render_tree_body(
                     frame.buffer_mut(),
                     body_area,
                     &tree,
@@ -735,6 +737,7 @@ fn draw_bare<B: Backend>(
                 table::bare_table_body(frame, body_area, monitor, dashboard, now);
             }
         }
+        state.paint_float(frame.buffer_mut(), dashboard, monitor);
         // THE RIPPLE'S BEAT, derived at the draw's tail: the earliest
         // boundary among the flying, `None` once none fly — the beat
         // spins only while ripples fly. THE LEAVER'S BEAT beside it:

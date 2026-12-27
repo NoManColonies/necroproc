@@ -7,7 +7,7 @@
 //!
 //! THE MESSAGES: `Born` (`Terminal::new`, then the cap — the wire's
 //! BYTES, never a line count), `Feed`, `Reset`, `Resize`, `Scroll`,
-//! `Tail`, `Window` and `Free`. `Capture` clones a terminal in place
+//! `Window` and `Free`. `Capture` clones a terminal in place
 //! in that queue; `Find` returns the frozen screen's match coordinates.
 //! THE RESET IS THE ENGINE'S OWN, ON THE
 //! LIVING TERMINAL (129.7, struck): `reset()` clears the modes, the
@@ -68,6 +68,11 @@ pub type Id = u64;
 mod capture;
 pub(crate) use capture::Hit;
 
+pub(crate) enum Position {
+    Relative(isize),
+    Absolute(usize),
+}
+
 /// Everything the owning thread is asked, in the order it is asked.
 pub(crate) enum Message {
     Capture {
@@ -98,14 +103,9 @@ pub(crate) enum Message {
         rows: u16,
         cols: u16,
     },
-    /// Toward older output when positive, toward the live tail when
-    /// negative.
     Scroll {
         id: Id,
-        delta: isize,
-    },
-    Tail {
-        id: Id,
+        position: Position,
     },
     /// The frame's ask: the last buffer handed back for the re-use,
     /// the answer by value.
@@ -172,7 +172,7 @@ impl Seat {
         }
     }
 
-    fn scroll(&mut self, delta: isize) {
+    fn scroll(&mut self, position: Position) {
         // THE WHEEL'S ARITHMETIC, the owner's: the offset from the
         // live tail moves by `delta` rows, never below zero — and the
         // seat is absolute, so the walk rests on the oldest row when
@@ -184,7 +184,10 @@ impl Seat {
         let history = bar.total.saturating_sub(bar.len);
         let current =
             usize::try_from(history.saturating_sub(bar.offset)).expect("a row count fits usize");
-        let target = scrolled(current, delta);
+        let target = match position {
+            Position::Relative(delta) => scrolled(current, delta),
+            Position::Absolute(offset) => offset,
+        };
         let seat = if target == 0 {
             ScrollViewport::Bottom
         } else {
@@ -308,12 +311,22 @@ impl Terminals {
     /// Walk the view: positive toward older output, negative toward
     /// the live tail.
     pub fn scroll(&self, id: Id, delta: isize) -> bool {
-        self.send(Message::Scroll { id, delta })
+        self.send(Message::Scroll {
+            id,
+            position: Position::Relative(delta),
+        })
     }
 
     /// Snap the view to the live tail.
     pub fn tail(&self, id: Id) -> bool {
-        self.send(Message::Tail { id })
+        self.seek(id, 0)
+    }
+
+    pub(crate) fn seek(&self, id: Id, offset: usize) -> bool {
+        self.send(Message::Scroll {
+            id,
+            position: Position::Absolute(offset),
+        })
     }
 
     /// Drop the terminal — a released name's pane is gone.
@@ -481,16 +494,9 @@ fn serve(rx: Receiver<Message>) {
                     seat.re_ask_cap();
                 }
             }
-            Message::Scroll { id, delta } => {
+            Message::Scroll { id, position } => {
                 if let Some(seat) = seats.get_mut(&id) {
-                    seat.scroll(delta);
-                }
-            }
-            Message::Tail { id } => {
-                if let Some(seat) = seats.get_mut(&id) {
-                    seat.terminal
-                        .scroll_viewport(ScrollViewport::Bottom)
-                        .expect("a viewport seat inside the screen cannot fail");
+                    seat.scroll(position);
                 }
             }
             Message::Capture { source, id, reply } => {

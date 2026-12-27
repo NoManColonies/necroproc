@@ -223,8 +223,10 @@ pub(super) fn render(
             &mut driver.sidebar_scroll,
             &mut sidebar_sink,
         );
+        driver.tracks.sidebar =
+            crate::tui::float::Track::sidebar(sidebar_rect, rows.len(), driver.sidebar_scroll);
     }
-    render_tree_half(
+    driver.tracks.tree = render_tree_half(
         buf,
         tree_rect,
         driver.focus == Half::Tree,

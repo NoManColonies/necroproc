@@ -883,6 +883,7 @@ mod choosers;
 mod confirm;
 mod dash;
 mod filter;
+mod float;
 mod hints;
 mod hover;
 mod menu;

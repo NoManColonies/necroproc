@@ -13,6 +13,49 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn floating_thumb_tracks_the_log_window_then_hides_on_idle() {
+    let dir = temp_dir("float-log");
+    let (_daemon, _config) = raise_daemon(&dir);
+    let Window {
+        mut child,
+        captured,
+        master,
+        reader_thread,
+    } = spawn_tui_at(&dir, 10, 80, &[], &[("RUST_LOG", "debug")]);
+    let mut writer = master.take_writer().unwrap();
+    let wait = |text| wait_screen_at(&captured, 10, 80, text);
+    wait("q quit");
+    writer.write_all(b"3").unwrap();
+    wait("logging (capacity");
+    wait("live tail");
+    writer.write_all(b"\x1b[A").unwrap();
+    wait("history ↑ 1");
+    assert!(!screen_text_at(&captured, 10, 80).contains('┃'));
+    writer.write_all(b"G").unwrap();
+    wait("live tail");
+    move_at(&mut writer, 40, 6);
+    wait("┃");
+    let start = Instant::now();
+    assert_eq!(
+        fg_at(&captured, 10, 80, 7, 79),
+        decode::Paint::Rgb(0xbd, 0x93, 0xf9)
+    );
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(screen_text_at(&captured, 10, 80).contains('┃'));
+    wait_screen_gone_at(&captured, 10, 80, "┃");
+    assert!(start.elapsed() < Duration::from_secs(3));
+    move_at(&mut writer, 40, 6);
+    wait("┃");
+    writer.write_all(b"\x1b[<0;80;8M").unwrap();
+    drag_to(&mut writer, 80, 5);
+    writer.write_all(b"\x1b[<0;80;5m").unwrap();
+    wait("history ↑");
+    writer.write_all(b"q").unwrap();
+    wait_for_exit(&mut child, &captured);
+    reader_thread.join().unwrap();
+}
+
+#[test]
 fn the_log_page_lands_on_three_and_the_cycle_walks_three_stops() {
     let dir = temp_dir("q");
     let (_daemon, _config) = raise_daemon(&dir);

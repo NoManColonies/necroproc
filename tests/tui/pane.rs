@@ -554,6 +554,15 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
 
     let mut writer = master.take_writer().expect("take the pty writer");
 
+    move_at(&mut writer, 40, 10);
+    wait_until(&captured, &["┃"]);
+    writer.write_all(b"\x1b[<0;80;22M").unwrap();
+    drag_to(&mut writer, 80, 4);
+    wait_until(&captured, &["history ↑"]);
+    drag_to(&mut writer, 80, 22);
+    writer.write_all(b"\x1b[<0;80;22m").unwrap();
+    wait_until(&captured, &["live tail", "┃"]);
+
     // The live dump: the seat is the tail, and the tail is what lands
     // on the real screen.
     writer.write_all(b"z").expect("type z into the window");
@@ -562,6 +571,7 @@ fn the_freeze_hardcopies_the_scrolled_seat() {
     // OFFSET (the law under test) and the reader checks the shape.
     wait_until(&captured, &["scrollback 0/"]);
     let live_page = screen_text(&captured);
+    assert!(!live_page.contains('┃'));
     let (offset, rows) = seat_of(&live_page);
     assert_eq!(offset, 0, "the live dump seats at the tail: {live_page:?}");
     assert!(

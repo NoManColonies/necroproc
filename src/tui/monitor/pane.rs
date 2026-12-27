@@ -92,7 +92,7 @@ pub(crate) struct Pane {
 }
 
 impl Pane {
-    pub(super) fn id(&self) -> Id {
+    pub(in crate::tui) fn id(&self) -> Id {
         self.handle.inner.id
     }
 
@@ -163,6 +163,14 @@ impl Pane {
     pub(crate) fn tail(&self) -> bool {
         self.handle.bump();
         self.handle.inner.terminals.tail(self.handle.inner.id)
+    }
+
+    pub(in crate::tui) fn seek(&self, offset: usize) -> bool {
+        self.handle.bump();
+        self.handle
+            .inner
+            .terminals
+            .seek(self.handle.inner.id, offset)
     }
 
     /// The daemon's geometry moved — the pane mirrors it.

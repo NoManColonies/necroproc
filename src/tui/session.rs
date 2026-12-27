@@ -62,6 +62,7 @@ pub(super) struct Session {
     // stray quit from inside a list being browsed is how windows lose
     // work.
     pub(super) modal: Option<Kind>,
+    pub(super) floating: super::float::Floating,
     // The last refused verb's footer note (the themed error in
     // the footer). Set when a control call settles wrong; cleared by
     // the NEXT keypress — acknowledgement, not a timer (the
@@ -446,6 +447,7 @@ impl Session {
             operations: Vec::new(),
             frozen: false,
             modal: None,
+            floating: Default::default(),
             note: None,
             advance_at: None,
             strip_hits: Vec::new(),

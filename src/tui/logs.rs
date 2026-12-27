@@ -91,6 +91,7 @@ pub(super) struct LogPage {
     offset: usize,
     seen: usize,
     view: usize,
+    pub(super) track: super::float::Track,
     /// The severity filter: which boxes stand checked (the flags in
     /// the [`DEBUG_BOX`] order) and which box the cursor walks —
     /// page-scoped state, born all-checked each boot (no config
@@ -114,6 +115,7 @@ impl LogPage {
             offset: 0,
             seen: 0,
             view: 0,
+            track: Default::default(),
             boxes: [true; BOX_COUNT],
             cursor: 0,
         }
@@ -169,7 +171,9 @@ impl LogPage {
     /// the window never climbs into the void, and a ring smaller
     /// than the body has no scrollback at all. Returns the VISIBLE
     /// lines for the render to wrap.
-    fn settle(&mut self, width: u16, view: usize) -> Vec<LogLine> {
+    fn settle(&mut self, body: Rect) -> Vec<LogLine> {
+        let width = body.width;
+        let view = usize::from(body.height);
         let lines = self.tee.lines();
         let start = self.seen.min(lines.len());
         let landed: usize = lines[start..]
@@ -191,7 +195,12 @@ impl LogPage {
             .map(|line| crate::tui::text::wrap_chunks(&line.text, width).len())
             .sum();
         self.offset = self.offset.min(total.saturating_sub(view));
+        self.track = super::float::Track::new(body, total, self.offset);
         visible
+    }
+
+    pub(super) fn seek(&mut self, offset: usize) {
+        self.offset = offset.min(self.track.limit());
     }
 
     /// Climb toward the older lines — `offset += rows` (the render's
@@ -398,7 +407,7 @@ impl LogPage {
         // page — the monitor's own distinction.
         buf.set_style(body, ratatui::style::Style::new().bg(theme::panel()));
         let view = body.height as usize;
-        let lines = self.settle(body.width, view);
+        let lines = self.settle(body);
         let rows = if self.offset == 0 {
             tail_rows(&lines, view, body.width)
         } else {

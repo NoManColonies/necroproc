@@ -280,6 +280,7 @@ pub(super) fn draw<B: Backend>(
         // no chrome, no footer, no modal, no hint targets, no
         // cursor claim.
         if state.shutdown.is_some() {
+            state.floating.clear();
             state.hint_hits.clear();
             state.filter_hits.clear();
             state.filter_hover = None;
@@ -438,6 +439,7 @@ pub(super) fn draw<B: Backend>(
         // rewrites the truth). The settled glass renders the active
         // page whole — the hidden screen's state lives in its driver.
         let now = tokio::time::Instant::now();
+        dashboard.tracks = Default::default();
         match state.pager {
             Some(flight) if !flight.done(now) => {
                 let (from_x, to_x) = flight.offsets(flight.progress(now), content_area.width);
@@ -707,6 +709,13 @@ pub(super) fn draw<B: Backend>(
         if let Some((x, y)) = caret {
             frame.set_cursor_position(ratatui::layout::Position::new(x, y));
         }
+        // Keep transient pointer ink out of the next pane swap's seed.
+        if state.active == Tab::Monitor {
+            monitor
+                .swap
+                .stash(frame.buffer_mut(), panel_body(content_area));
+        }
+        state.paint_float(frame.buffer_mut(), dashboard, monitor);
     })?;
 
     // THE SCRATCH INSTRUMENT (removed with the verdict): every
@@ -723,17 +732,6 @@ pub(super) fn draw<B: Backend>(
         crate::tui::trace::summarize(completed.buffer),
     ));
 
-    // THE SWAP'S STASH: the body's cells as this paint left them —
-    // the next arm's canvas seed (mid-flight paints skip inside the
-    // gate — the canvas is the continuity). Only the monitor paints
-    // a panel; the dashboard's halves are no one's seed. The goodbye
-    // page paints no panel either: its frame is no one's seed.
-    if state.active == Tab::Monitor && state.shutdown.is_none() {
-        let [_, _, content_area, _] = page_layout(completed.area);
-        monitor
-            .swap
-            .stash(completed.buffer, panel_body(content_area));
-    }
     Ok(())
 }
 
@@ -819,6 +817,7 @@ fn render_page(
             let (hint_legs, word) = if let Some(page) = &mut monitor.search {
                 let (_, _, word) = paint(page.window(body.height, body.width));
                 page.paint_hover(body, buf, modal_up);
+                dashboard.tracks.pane = page.track(body);
                 let legs = (!modal_up).then(|| super::monitor::search_hints(page.limit()).to_vec());
                 (legs, page.word().unwrap_or(word))
             } else {
@@ -826,6 +825,7 @@ fn render_page(
                     || (0, 0, super::monitor::scroll_word(0)),
                     |pane| paint(&pane.window()),
                 );
+                dashboard.tracks.pane = super::float::Track::pane(body, depth, offset);
                 (
                     process_hints(monitor.chosen_summary(), modal_up, depth, offset),
                     word,

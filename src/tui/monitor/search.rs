@@ -265,7 +265,15 @@ impl Page {
     }
 
     pub(super) fn scroll(&mut self, lines: isize) {
-        let next = self.offset.saturating_add_signed(lines).min(self.limit());
+        self.seek(self.offset.saturating_add_signed(lines));
+    }
+
+    pub(in crate::tui) fn track(&self, body: Rect) -> crate::tui::float::Track {
+        crate::tui::float::Track::pane(body, self.limit(), self.offset)
+    }
+
+    pub(in crate::tui) fn seek(&mut self, offset: usize) {
+        let next = offset.min(self.limit());
         if next != self.offset {
             self.offset = next;
             self.grid = None;

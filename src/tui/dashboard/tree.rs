@@ -556,10 +556,10 @@ pub(in crate::tui) fn render_tree_half(
     leavers: &mut super::leaver::Leavers,
     ripples: &super::ripple::Ripples,
     now: std::time::Instant,
-) {
+) -> crate::tui::float::Track {
     if area.height < 2 || area.width == 0 {
         *scroll = 0;
-        return;
+        return Default::default();
     }
     // THE BODY, first — the clamp inside settles the scroll the
     // needle below reads (the settled scroll is the only truth the
@@ -571,7 +571,7 @@ pub(in crate::tui) fn render_tree_half(
         height: area.height - if footer { 2 } else { 1 },
         ..area
     };
-    render_tree_body(
+    let track = render_tree_body(
         buf, body, rows, owners, scroll, filter, leavers, ripples, now,
     );
     // THE NEEDLE'S SLOT: `↑ N` hugging the right cap once the view
@@ -605,6 +605,7 @@ pub(in crate::tui) fn render_tree_half(
         None, needle, focused, hovered, area.width,
     ))
     .render(Rect { height: 1, ..area }, buf);
+    track
 }
 
 /// The tree half's footer legs: `↑/↓ scroll`
@@ -674,10 +675,10 @@ pub(in crate::tui) fn render_tree_body(
     leavers: &mut super::leaver::Leavers,
     ripples: &super::ripple::Ripples,
     now: std::time::Instant,
-) {
+) -> crate::tui::float::Track {
     if area.height == 0 || area.width == 0 {
         *scroll = 0;
-        return;
+        return Default::default();
     }
     // THE LEAVER'S SIGHT: the paint's own diff at the body's head —
     // the spent pruned, the leaving lines ghosted (the scroll's
@@ -751,6 +752,7 @@ pub(in crate::tui) fn render_tree_body(
     // feeds — the backspace eating the real time since its last
     // paint, the erased tail falling away from the right.
     leavers.feed(buf, area, pad, air as u16, *scroll, now);
+    crate::tui::float::Track::new(area, rows.len(), *scroll)
 }
 
 /// A row's leading blank spans' width — the nesting indent, the one

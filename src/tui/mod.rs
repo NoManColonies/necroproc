@@ -42,7 +42,8 @@
 //! The GLOBAL triggers: an input event — key, resize, wheel tick, or
 //! strip click (crossterm's [`EventStream`]) —, a lifecycle
 //! transition (the daemon's `/sse/events`), the note carousel's
-//! stored-deadline advance, and a control verb's settle. The screens'
+//! stored-deadline advance, the floating scrollbar's one-shot hide
+//! deadline, and a control verb's settle. The screens'
 //! OWN triggers live in their drivers ([`driver`]): the monitor's
 //! ring redraw wake, uptime beat and dialog throb; the dashboard's
 //! stats stream (`/sse/stats`, latest-value) and its own uptime beat
@@ -83,6 +84,7 @@ mod capacity;
 mod dashboard;
 mod driver;
 mod ending;
+mod float;
 mod freeze;
 mod herdr;
 mod herdr_app;

@@ -702,7 +702,9 @@ pub(super) fn render(
                 &mut driver.sidebar_scroll,
                 &mut sidebar_sink,
             );
-            render_tree_half(
+            driver.tracks.sidebar =
+                super::float::Track::sidebar(rect, rows.len(), driver.sidebar_scroll);
+            driver.tracks.tree = render_tree_half(
                 buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,
@@ -723,7 +725,7 @@ pub(super) fn render(
             );
         }
         None => {
-            render_tree_half(
+            driver.tracks.tree = render_tree_half(
                 buf,
                 driver.tree_area,
                 driver.focus == Half::Tree,

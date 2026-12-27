@@ -35,7 +35,7 @@
 //! deferred-render law paints it around the overlay).
 
 mod catalog;
-mod glass;
+pub(super) mod glass;
 mod render;
 mod rows;
 mod state;
