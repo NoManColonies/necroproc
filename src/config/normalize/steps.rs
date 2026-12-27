@@ -684,7 +684,7 @@ pub(crate) fn resolve_path(path: &Path, config_dir: &Path, home: &Path) -> PathB
 /// normal components pop on `..`, `..` at `/` stays at `/` (POSIX),
 /// leading `..` on a relative path is preserved, and a non-empty path
 /// that collapses to empty returns `.`.
-fn normalize_lexical(path: &Path) -> PathBuf {
+pub(crate) fn normalize_lexical(path: &Path) -> PathBuf {
     use std::path::Component;
 
     let mut out: Vec<Component<'_>> = Vec::new();

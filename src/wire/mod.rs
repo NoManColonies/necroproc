@@ -285,6 +285,20 @@ pub struct UnpinResponse {
     pub unpinned: Vec<ProcessName>,
 }
 
+/// `GET /workspaces` — distinct directories in name, then path order.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+pub struct WorkspacesResponse {
+    pub workspaces: Vec<WorkspaceSummary>,
+}
+
+#[derive(
+    Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, schemars::JsonSchema,
+)]
+pub struct WorkspaceSummary {
+    pub name: String,
+    pub cwd: std::path::PathBuf,
+}
+
 /// `GET /categories` — the respected config's MERGED registry in its
 /// resolved order (walk order, first declaration keeping its seat),
 /// one summary per category. The dialog's snapshot material: fetched

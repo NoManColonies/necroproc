@@ -47,6 +47,7 @@ pub mod status;
 pub mod style;
 pub mod task;
 pub mod throb;
+pub(crate) mod workspace;
 
 pub use attach::attach;
 
@@ -178,11 +179,12 @@ fn version_warning_prose(
 /// whether the codes ship (a TTY keeps them, a pipe strips them — the
 /// goldens and greps all see plain bytes).
 pub async fn status(
-    name: Option<String>,
+    mut name: Option<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
     let client = connect(config).await?;
+    workspace::resolve(&client, name.as_mut_slice()).await?;
     warn_version_mismatch(&client, config, "status");
     let snapshot: ProcessesSnapshot = client.get_json("/processes").await?;
     let tree = match name.as_deref() {
@@ -235,7 +237,7 @@ fn parse_categories(
 }
 
 pub async fn pin(
-    names: Vec<String>,
+    mut names: Vec<String>,
     categories: Option<String>,
     preset: Option<String>,
     glyphs: &'static Glyphs,
@@ -268,6 +270,7 @@ pub async fn pin(
     // identity under the default).
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
+    workspace::resolve(&client, &mut names).await?;
     let mut command = format!("pin {}", names.join(" "));
     if !categories.is_empty() {
         command.push_str(&format!(" --categories {}", categories.join(",")));
@@ -312,7 +315,7 @@ pub async fn pin(
 /// when nothing else holds it, so a name may live on unpinned). The
 /// lines ride the styled stream (names bold); the tally stays plain.
 pub async fn unpin(
-    names: Vec<String>,
+    mut names: Vec<String>,
     categories: Option<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
@@ -320,6 +323,7 @@ pub async fn unpin(
     // THE ONE-AIM LAW: the pin handler's shape, the latch walk beneath.
     let categories = parse_categories("unpin", &names, categories)?;
     let client = connect(config).await?;
+    workspace::resolve(&client, &mut names).await?;
     let mut command = format!("unpin {}", names.join(" "));
     if !categories.is_empty() {
         command.push_str(&format!(" --categories {}", categories.join(",")));
@@ -350,13 +354,14 @@ pub async fn unpin(
 /// them, then the attempt line (names bold, the attempt parenthetical
 /// dim as a fact annotation).
 pub async fn restart(
-    names: Vec<String>,
+    mut names: Vec<String>,
     glyphs: &'static Glyphs,
     config: Option<&Path>,
 ) -> Result<(), Error> {
     // One roll per invocation: every walk of the batch breathes alike.
     let face = throb::roll(glyphs.spinners);
     let client = connect_streaming(config, face).await?;
+    workspace::resolve(&client, &mut names).await?;
     warn_version_mismatch(&client, config, &format!("restart {}", names.join(" ")));
     let styles = Styles::STYLED;
     let mut out = anstream::stdout();
@@ -741,6 +746,7 @@ async fn request_target(
 /// vanish harmlessly — nothing can corrupt the followed stream.
 pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let name = workspace::one(&client, name).await?;
     let history_flag = if history { " --history" } else { "" };
     warn_version_mismatch(&client, config, &format!("tail {name}{history_flag}"));
     // The seat conversation names its process: tail follows exactly
@@ -807,6 +813,7 @@ pub async fn tail(name: String, history: bool, config: Option<&Path>) -> Result<
 /// the render, not an error.
 pub async fn dump(name: String, history: bool, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let name = workspace::one(&client, name).await?;
     warn_version_mismatch(&client, config, &format!("dump {name}"));
     let mut route = format!("/processes/{}/output", crate::wire::encoded(&name));
     if history {

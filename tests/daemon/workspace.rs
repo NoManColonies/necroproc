@@ -213,11 +213,24 @@ fn workspace_root_alias_and_apply_follow_the_respected_config() {
     std::fs::write(app, format!("workspace: {{name: green}}\n{body}")).unwrap();
     wait_for_pending(&socket);
     assert_eq!(processes(&socket)["workspace_required"], false);
+    let directories =
+        || serde_json::from_str::<serde_json::Value>(&get(&socket, "/workspaces").1).unwrap();
+    let cwd = dir.canonicalize().unwrap();
+    assert_eq!(
+        directories()["workspaces"],
+        serde_json::json!([{"name":"ops","cwd":cwd}])
+    );
     let (_, reply) = post_json(&socket, "/config/apply", "");
     let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
     assert_eq!(reply["diff"]["released"], serde_json::json!(["ops/api"]));
     assert_eq!(reply["diff"]["added"], serde_json::json!(["green/api"]));
     assert_eq!(processes(&socket)["workspace_required"], true);
+    assert_eq!(
+        directories()["workspaces"],
+        serde_json::json!([
+            {"name":"green","cwd":cwd}, {"name":"ops","cwd":cwd}
+        ])
+    );
 }
 
 #[test]

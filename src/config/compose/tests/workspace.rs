@@ -2,6 +2,31 @@ use super::*;
 use crate::config::parse_loaded;
 
 #[test]
+fn workspace_directories_follow_declarations_even_without_members() {
+    let dir = temp_dir("workspace-directories");
+    let root = dir.join("root.yaml");
+    write(&root, "includes: [z/app.yaml, a/app.yaml, a/db.yaml]\n");
+    for file in ["z/app.yaml", "a/app.yaml", "a/db.yaml"] {
+        write(&dir.join(file), "workspace: {name: blue}\n");
+    }
+    let config = normalize(load(&root).unwrap(), &dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let rows: Vec<_> = config
+        .workspaces
+        .iter()
+        .map(|row| (row.name.as_str(), row.cwd.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("blue", dir.join("a")),
+            ("blue", dir.join("z")),
+            ("default", dir)
+        ]
+    );
+}
+
+#[test]
 fn root_workspace_supplies_names_and_per_file_fallbacks() {
     let dir = temp_dir("inherited");
     let root = dir.join("root.yaml");

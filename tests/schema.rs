@@ -26,6 +26,14 @@ fn workspace_is_optional_closed_and_requires_only_a_name() {
     let description = &schema["$defs"]["DescribeResponse"]["properties"];
     assert!(description["root_workspace"].is_object());
     assert_eq!(description["workspace_required"]["default"], false);
+    assert_eq!(
+        schema["$defs"]["WorkspaceSummary"]["required"],
+        serde_json::json!(["name", "cwd"])
+    );
+    assert_eq!(
+        schema["$defs"]["WorkspacesResponse"]["properties"]["workspaces"]["type"],
+        "array"
+    );
 }
 
 #[test]

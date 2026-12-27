@@ -958,8 +958,12 @@ carry the effective settings into execution, reload and sealing.
 `name` for the implicit `default`. Pins, task runs, hooks' `NECROPROC_PROCESS`
 and the dependency graph use this identity. `config/workspace.rs`
 resolves local edges and qualified references, and supplies the request
-rules shared by daemon handlers and client filters. The two request
-settings on `ResolvedConfig` are excluded from the execution seal.
+rules shared by daemon handlers and client filters. `cli/workspace.rs`
+qualifies bare arguments from `GET /workspaces` before those rules run.
+The composer records distinct directories from declarations and the
+implicit root, including empty workspaces. Apply replaces this list
+alongside the catalog. The directory list and request settings on
+`ResolvedConfig` are excluded from the execution seal.
 Category declarations remain file-local and the merged registry is global.
 
 ## Short-running tasks

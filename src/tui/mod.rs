@@ -397,7 +397,7 @@ pub async fn run(
     intro: bool,
     explicit_config: Option<&Path>,
     explicit_setting: Option<&Path>,
-    process: Option<String>,
+    mut process: Option<String>,
     glyphs: &'static Glyphs,
 ) -> Result<(), tui::Error> {
     let tee = logging::init_tui(capacity);
@@ -414,8 +414,22 @@ pub async fn run(
     // settled edits re-resolve the whole read; a yaml config apply
     // mid-session re-themes nothing).
     theme::install_boot(explicit_config, explicit_setting);
-    // The screen comes up before anything waits on the daemon: raw
-    // mode, the alternate screen, the mouse — the splash's canvas.
+    // A bare --process can prompt. Resolve it on the ordinary terminal,
+    // then reuse the connection for boot and the choice across restarts.
+    let connected = if process.as_ref().is_some_and(|name| !name.contains('/')) {
+        let client = cli::connect(explicit_config).await?;
+        cli::workspace::resolve(&client, process.as_mut_slice())
+            .await
+            .map_err(|error| {
+                tui::WorkspaceSnafu {
+                    message: error.to_string(),
+                }
+                .build()
+            })?;
+        Some(client)
+    } else {
+        None
+    };
     enable_raw_mode().context(tui::IoSnafu {
         action: "enter raw mode",
     })?;
@@ -443,6 +457,7 @@ pub async fn run(
     // here, painted by the splash, handed to the main loop — one
     // diff memory for the whole glass.
     let mut boot = Some(Box::pin(raise_world(
+        connected,
         explicit_config,
         process.as_deref(),
         &tee,
@@ -543,6 +558,7 @@ pub async fn run(
             Ok(Ending::Restart(glass)) => {
                 terminal = glass;
                 let mut boot = Some(Box::pin(raise_world(
+                    None,
                     explicit_config,
                     process.as_deref(),
                     &tee,
@@ -584,12 +600,16 @@ pub async fn run(
 /// future: its landing IS the splash's truth, its failure the
 /// splash's dismissal.
 async fn raise_world(
+    connected: Option<Client>,
     explicit_config: Option<&Path>,
     process: Option<&str>,
     tee: &logging::RingTee,
     glyphs: &'static Glyphs,
 ) -> Result<(Client, Monitor), tui::Error> {
-    let client = cli::connect(explicit_config).await?;
+    let client = match connected {
+        Some(client) => client,
+        None => cli::connect(explicit_config).await?,
+    };
     tracing::info!("the daemon answers on {}", client.socket().display());
     tracing::info!("the logging window opens");
     let monitor = Monitor::raise(&client, process, tee, glyphs).await?;

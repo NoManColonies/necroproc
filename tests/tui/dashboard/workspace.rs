@@ -23,11 +23,19 @@ fn workspace_markers_share_the_cursor_and_keep_folds_across_tabs() {
     let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
     assert!(wait_for_socket(&socket));
     let mut refused = spawn_tui(&dir, &["--process", "root"], &[]);
+    wait_until(&refused.captured, &["Workspace for", "cool", "default"]);
+    refused
+        .master
+        .take_writer()
+        .unwrap()
+        .write_all(b"q")
+        .unwrap();
     wait_for_failure(&mut refused.child);
     refused.reader_thread.join().unwrap();
-    assert!(
-        String::from_utf8_lossy(&refused.captured.lock().unwrap()).contains("<workspace>/<name>")
-    );
+    let output = refused.captured.lock().unwrap();
+    let output = String::from_utf8_lossy(&output);
+    assert!(output.contains("<workspace>/<name>"));
+    assert!(!output.contains("\x1b[?1049h"));
     let Window {
         mut child,
         captured,
@@ -95,6 +103,7 @@ fn workspace_markers_share_the_cursor_and_keep_folds_across_tabs() {
 #[test]
 fn workspace_streams_share_the_implicit_process_and_resize_seat() {
     let dir = temp_dir("workspace-streams");
+    std::fs::create_dir(dir.join("elsewhere")).unwrap();
     let socket = dir.join("daemon.sock");
     let config = write_config(&dir, &socket);
     std::fs::write(
@@ -115,7 +124,7 @@ processes:
     std::fs::write(
         dir.join("app.yaml"),
         r#"
-workspace: {name: 'ops & dev'}
+workspace: {name: 'ops & dev', cwd: elsewhere}
 processes:
   - name: api
     cmd: /bin/sh
@@ -145,7 +154,7 @@ processes:
     let tail = spawn_tail(&dir, &["default/api", "--history"], &[]);
     wait_until(&tail.captured, &["root-output"]);
     wait_process(&socket, "api", |row| row["geometry"]["rows"] == 24);
-    let mut monitor = spawn_tui_at(&dir, 42, 115, &["--process", "default/api"], &[]);
+    let mut monitor = spawn_tui_at(&dir, 42, 115, &["--process", "api"], &[]);
     wait_screen_at(
         &monitor.captured,
         42,

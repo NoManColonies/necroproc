@@ -189,6 +189,7 @@ fn described(
         .collect::<std::collections::BTreeMap<_, _>>();
     describe_of(&ResolvedConfig {
         naming: Default::default(),
+        workspaces: vec![],
         task_categories: Default::default(),
         task_parameters: Default::default(),
         task_order: Vec::new(),

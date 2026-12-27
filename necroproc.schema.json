@@ -3735,6 +3735,55 @@
       "required": [
         "name"
       ]
+    },
+    "WorkspaceSummary": {
+      "title": "WorkspaceSummary",
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "cwd"
+      ]
+    },
+    "WorkspacesResponse": {
+      "title": "WorkspacesResponse",
+      "description": "`GET /workspaces` — distinct directories in name, then path order.",
+      "type": "object",
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkspacesResponse/$defs/WorkspaceSummary"
+          }
+        }
+      },
+      "required": [
+        "workspaces"
+      ],
+      "$defs": {
+        "WorkspaceSummary": {
+          "type": "object",
+          "properties": {
+            "cwd": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "cwd"
+          ]
+        }
+      }
     }
   }
 }

@@ -234,11 +234,14 @@ plus the split key:
   Dependencies can cross sibling files. Unknown targets fail validation.
 
   Use `necroproc pin ops/api` or `necroproc exec ops/job` on the
-  command line. When any include declares a workspace, every process or task name
-  argument (including `--process`) needs a prefix. Use `default/api`
-  for an unnamed root's `api`, which still appears as `api` in the
-  catalog. Otherwise bare names select the root workspace, named or
-  implicit. `current/` is only valid in config references.
+  command line. From a workspace directory or its descendants, `pin api`,
+  `exec job` and `--process api` select the closest enclosing workspace.
+  The unnamed root counts as `default` at the root file's directory.
+  A tie prompts once for all bare names. In scripts, qualify names to
+  avoid ambiguity. Outside every workspace, bare names select the root
+  unless an include declares a workspace, in which case a prefix is
+  required. Use `default/api` for an unnamed root's `api`, which still
+  appears as `api` in the catalog. `current/` is only valid in config references.
 - `tasks` — short commands started by `necroproc exec NAME`. Each task
   requires `name` and `cmd`. Optional fields: `args`, `parameters`, `cwd`, `env`,
   `env_files` (`env_file`), `env_whitelist` (`env_filters`),

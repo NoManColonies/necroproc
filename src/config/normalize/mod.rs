@@ -18,6 +18,7 @@ pub(crate) use steps::cyclic_marks;
 #[cfg(test)]
 use steps::cyclic_marks_from_edges;
 pub(crate) use steps::expand_tilde;
+pub(crate) use steps::normalize_lexical;
 pub(crate) use steps::resolve_path;
 
 use steps::check_categories;
@@ -50,6 +51,9 @@ pub struct ResolvedConfig {
     /// Request spelling is independent of the sealed execution instructions.
     #[serde(skip)]
     pub naming: super::workspace::Naming,
+    /// Client discovery metadata, independent of execution seals.
+    #[serde(skip)]
+    pub workspaces: Vec<crate::wire::WorkspaceSummary>,
     /// Flat daemon settings, passed through — envy env-var layering and the
     /// socket's tilde expansion happen at boot.
     pub server: Option<Server>,
@@ -169,6 +173,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     conflicts::validate(&processes)?;
 
     Ok(ResolvedConfig {
+        workspaces: composition.directories.into_iter().collect(),
         naming: super::workspace::Naming {
             root_workspace: Some(
                 config

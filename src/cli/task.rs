@@ -28,6 +28,7 @@ fn task_refusal(error: ClientError) -> Error {
 
 pub async fn abort(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let name = workspace::one(&client, name).await?;
     warn_version_mismatch(&client, config, &format!("abort {name}"));
     // The abort reply only carries state. Resolve the identity for the
     // already-stopped receipt and address that same task on the wire.
@@ -50,6 +51,7 @@ pub async fn abort(name: String, config: Option<&Path>) -> Result<(), Error> {
 
 pub async fn inspect(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let name = workspace::one(&client, name).await?;
     warn_version_mismatch(&client, config, &format!("inspect {name}"));
     let route = format!("/tasks/{}/trail", encoded(&name));
     let mut reply = client.task_stream(&route).await.map_err(task_refusal)?;
@@ -160,6 +162,7 @@ pub async fn exec(
     config: Option<&Path>,
 ) -> Result<ExitCode, Error> {
     let client = connect(config).await?;
+    let name = workspace::one(&client, name).await?;
     warn_version_mismatch(&client, config, &format!("exec {name}"));
     let name = encoded(&name);
     let mut winch = signal(SignalKind::window_change()).context(IoSnafu)?;

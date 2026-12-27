@@ -50,6 +50,7 @@ use crate::wire::ScreenGeometry;
 /// resize just redraws.
 pub async fn attach(name: String, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    let name = super::workspace::one(&client, name).await?;
     warn_version_mismatch(&client, config, &format!("attach {name}"));
     // Subscribe BEFORE entering the alternate screen: a 404 for an
     // unknown name must fail on the ordinary terminal, with the ordinary

@@ -43,6 +43,7 @@ pub use normalize::ResolvedConfig;
 pub use normalize::ResolvedProcess;
 pub(crate) use normalize::cyclic_marks;
 pub use normalize::normalize;
+pub(crate) use normalize::normalize_lexical;
 pub(crate) use normalize::resolve_path as anchor_path;
 pub use schema::schema_json;
 pub use schema::write_schema;

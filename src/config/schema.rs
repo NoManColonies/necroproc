@@ -91,6 +91,16 @@ pub fn schema_json() -> String {
                     .expect("schema serialization cannot fail"),
             ),
             (
+                "WorkspacesResponse",
+                serde_json::to_value(schema_for!(crate::wire::WorkspacesResponse))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
+                "WorkspaceSummary",
+                serde_json::to_value(schema_for!(crate::wire::WorkspaceSummary))
+                    .expect("schema serialization cannot fail"),
+            ),
+            (
                 "CategoriesResponse",
                 serde_json::to_value(schema_for!(CategoriesResponse))
                     .expect("schema serialization cannot fail"),

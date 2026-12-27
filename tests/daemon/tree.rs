@@ -399,6 +399,10 @@ fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
     necroproc::util::signal::signal_group(daemon.pid(), libc::SIGKILL);
 
     let status = child.wait().expect("the verb exits");
+    // Clean up the orphaned groups before checking the terminal output.
+    for pid in [web_pid, postgres_pid] {
+        necroproc::util::signal::signal_group(pid, libc::SIGKILL);
+    }
     assert_ne!(status.exit_code(), 0, "the dark ends the verb");
     let screen = pty_text(&captured, 30, 100);
     // The bar stays, the failure terminal riding first — the walk's
@@ -419,15 +423,9 @@ fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
     // clean EOF — so the follower speaks the transport's own death
     // (the broke stream, the route named), exit non-zero.
     assert!(
-        screen.contains("broke") && screen.contains("/processes/web/restart"),
+        screen.contains("broke") && screen.contains("/processes/default%2Fweb/restart"),
         "the dark story: {screen:?}"
     );
-
-    // The orphaned cast: the daemon died without its goodbye, so the
-    // test takes the children's groups itself.
-    for pid in [web_pid, postgres_pid] {
-        necroproc::util::signal::signal_group(pid, libc::SIGKILL);
-    }
 
     reader_thread
         .join()

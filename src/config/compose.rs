@@ -78,6 +78,7 @@ pub struct Composition {
     /// file resolves, lexical otherwise).
     pub(crate) files: BTreeMap<ProcessName, PathBuf>,
     pub(crate) workspace_required: bool,
+    pub(crate) directories: BTreeSet<crate::wire::WorkspaceSummary>,
     /// File → the anchor of its processes' and tasks' relative paths:
     /// the effective `workspace.cwd` where one is set, else the file's
     /// own directory. `includes` and the root-only sections never read it.
@@ -167,6 +168,7 @@ struct Walker {
     visited: BTreeSet<PathBuf>,
     files: BTreeMap<ProcessName, PathBuf>,
     workspaces: super::workspace::Declarations,
+    directories: BTreeSet<crate::wire::WorkspaceSummary>,
     anchors: BTreeMap<PathBuf, PathBuf>,
     categories: BTreeMap<PathBuf, Vec<CategoryName>>,
     composed: Vec<(PathBuf, String)>,
@@ -275,6 +277,7 @@ impl Walker {
                 include, &canonical, home,
             )?));
         }
+        let declares = config.workspace.is_some();
         let workspace =
             self.workspaces
                 .register(&canonical, includer.is_none(), config.workspace)?;
@@ -295,6 +298,17 @@ impl Walker {
             Some(cwd) => super::anchor_path(cwd, &file_dir, home),
             None => file_dir,
         };
+        // Only declarations contribute directories. An undeclared include
+        // inherits execution settings without introducing a new CLI scope.
+        if declares || includer.is_none() {
+            self.directories.insert(crate::wire::WorkspaceSummary {
+                name: workspace
+                    .as_ref()
+                    .map_or("default", |ws| &ws.name)
+                    .to_owned(),
+                cwd: canonical_or_absolute(&anchor),
+            });
+        }
         self.anchors.insert(canonical.clone(), anchor);
         let member = |name| super::workspace::member(&canonical, workspace.as_ref(), name);
         // A member with no `cwd` of its own runs at the base. Under a
@@ -385,6 +399,7 @@ impl Walker {
         Composition {
             files: self.files,
             workspace_required: self.workspaces.required(),
+            directories: self.directories,
             anchors: self.anchors,
             categories: self.categories,
             category_registry,

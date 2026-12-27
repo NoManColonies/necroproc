@@ -220,6 +220,7 @@ pub fn router(state: ApiState) -> Router {
         .route("/tasks/{name}/abort", post(tasks::abort))
         .route("/tasks/{name}/trail", get(tasks::trail))
         .route("/categories", get(categories))
+        .route("/workspaces", get(workspaces))
         .route("/describe", get(describe))
         .route("/processes", get(processes))
         .route("/screen", get(screen))
@@ -252,6 +253,12 @@ async fn health(State(config): State<ConfigShared>) -> Json<HealthFrame> {
     Json(HealthFrame {
         sealed: config.seal_state().1,
         version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+    })
+}
+
+async fn workspaces(State(config): State<ConfigShared>) -> Json<crate::wire::WorkspacesResponse> {
+    Json(crate::wire::WorkspacesResponse {
+        workspaces: config.current().workspaces.clone(),
     })
 }
 

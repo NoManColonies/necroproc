@@ -71,3 +71,4 @@ mod walks;
 mod watches;
 mod wires;
 mod workspace;
+mod workspace_cli;

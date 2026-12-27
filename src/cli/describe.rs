@@ -29,9 +29,9 @@ use crate::wire::TaskDescription;
 
 /// `describe [NAME]` — fetch the catalog's self-description, filter to
 /// one process or task when named, render the markdown face, print it.
-/// The whole verb is one read; the daemon it wakes stays standing.
-pub async fn describe(name: Option<String>, config: Option<&Path>) -> Result<(), Error> {
+pub async fn describe(mut name: Option<String>, config: Option<&Path>) -> Result<(), Error> {
     let client = connect(config).await?;
+    super::workspace::resolve(&client, name.as_mut_slice()).await?;
     warn_version_mismatch(&client, config, "describe");
     let response: DescribeResponse = client.get_json("/describe").await?;
     let rendered = render(&select(response, name.as_deref())?);
