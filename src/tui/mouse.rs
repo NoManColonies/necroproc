@@ -47,6 +47,14 @@ pub(super) fn handle_mouse(
     if state.shutdown.is_some() {
         return Flow::Continue;
     }
+    if matches!(
+        mouse.kind,
+        MouseEventKind::Down(_) | MouseEventKind::Up(_) | MouseEventKind::Drag(_)
+    ) && let Some(kind) = state.modal.as_mut()
+        && kind.scrollbar_mouse(mouse, &monitor.summaries)
+    {
+        return Flow::Continue;
+    }
     if let Some(page) = &mut monitor.search {
         let active = state.active == Tab::Monitor && state.modal.is_none();
         let pos = ratatui::layout::Position::new(mouse.column, mouse.row);

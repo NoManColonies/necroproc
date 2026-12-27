@@ -324,7 +324,8 @@ pub(super) struct Summary {
     /// The painted body — rebuilt from the synced summaries every
     /// frame (the live law), the separators sized to the glass's
     /// inner width.
-    rows: Vec<Line<'static>>,
+    pub(super) rows: Vec<Line<'static>>,
+    pub(super) grab: Option<u16>,
     /// The scroll seat — body rows above the capped glass's window;
     /// clamped at the render, the one site that always runs.
     pub(super) scroll: usize,
@@ -347,6 +348,7 @@ impl Summary {
                 .collect(),
             rows: Vec::new(),
             scroll: 0,
+            grab: None,
             glass: None,
         }
     }
@@ -488,6 +490,7 @@ impl Summary {
         // The frame's recede: the glass's own post-render dim — the
         // border glyphs quiet, the headings' prose and the corner
         // hint's faces untouched.
+        super::modal::paint_scrollbar(frame.buffer_mut(), glass, self.rows.len(), self.scroll);
         dim_border(frame.buffer_mut(), glass);
         hint.row(
             &legs,

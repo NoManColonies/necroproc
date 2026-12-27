@@ -42,6 +42,73 @@ pub(crate) const DIALOG_BORDER: border::Set<'static> = border::Set {
 /// not a dialog.
 pub(crate) const DIALOG_BORDER_STYLE: Style = Style::new().add_modifier(Modifier::DIM);
 
+/// The track includes both corners. Keep one free cell even when a
+/// single hidden row would round the thumb up to the full height.
+pub(super) struct Scrollbar {
+    pub head: u16,
+    pub len: u16,
+    travel: u16,
+    limit: usize,
+}
+
+fn scale(value: usize, range: usize, span: usize) -> usize {
+    ((value as u128 * span as u128 + range as u128 / 2) / range as u128) as usize
+}
+
+impl Scrollbar {
+    pub fn new(glass: Rect, total: usize, offset: usize) -> Option<Self> {
+        let track = glass.height;
+        let view = track.saturating_sub(2) as usize;
+        if glass.width == 0 || view == 0 || total <= view {
+            return None;
+        }
+        let limit = total - view;
+        let len = (scale(view, total, track as usize) as u16).clamp(1, track - 1);
+        let travel = track - len;
+        let head = glass.y + scale(offset.min(limit), limit, travel as usize) as u16;
+        Some(Self {
+            head,
+            len,
+            travel,
+            limit,
+        })
+    }
+
+    pub fn offset(&self, top: u16, row: u16, grab: u16) -> usize {
+        let pos = row
+            .saturating_sub(top)
+            .saturating_sub(grab)
+            .min(self.travel);
+        scale(pos as usize, self.travel as usize, self.limit)
+    }
+}
+
+pub(crate) fn paint_scrollbar(
+    buf: &mut ratatui::buffer::Buffer,
+    glass: Rect,
+    total: usize,
+    offset: usize,
+) {
+    let Some(bar) = Scrollbar::new(glass, total, offset) else {
+        return;
+    };
+    let style = Style::new()
+        .fg(super::theme::brand())
+        .remove_modifier(Modifier::DIM);
+    for y in bar.head..bar.head + bar.len {
+        let glyph = if y == glass.top() {
+            "\u{2512}"
+        } else if y == glass.bottom() - 1 {
+            "\u{251a}"
+        } else {
+            "\u{2503}"
+        };
+        buf[(glass.right() - 1, y)]
+            .set_symbol(glyph)
+            .set_style(style);
+    }
+}
+
 /// The glass's frame dimmed, the speech riding it untouched: a walk
 /// over the glass's PERIMETER laying [`DIALOG_BORDER_STYLE`] on the
 /// cells whose glyph is one of the hybrid set's own ([`DIALOG_BORDER`])

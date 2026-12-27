@@ -7,6 +7,48 @@ use super::*;
 
 use crate::entity::PresetName;
 
+#[test]
+fn picker_track_pages_and_drag_moves_only_the_window() {
+    use MouseEventKind::Down;
+    use MouseEventKind::Drag;
+    use crossterm::event::MouseButton::Left;
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    let presets: Vec<_> = (0..16)
+        .map(|i| crate::wire::PresetSummary {
+            name: PresetName::new(format!("p{i}")),
+            depends_on: vec![],
+            deferred: false,
+        })
+        .collect();
+    state.modal = Kind::presets(&presets, None, &ProcessName::new("api"), None);
+    *state.modal.as_mut().unwrap().modal_glass_slot().unwrap() =
+        Some(ratatui::layout::Rect::new(10, 5, 20, 6));
+    let mut send = |kind, column, row| {
+        handle_mouse(
+            MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            },
+            &mut state,
+            &mut monitor,
+            &mut driver,
+            &mut dashboard,
+        );
+        let Some(Kind::Presets { window, cursor, .. }) = &state.modal else {
+            panic!("picker closed")
+        };
+        assert_eq!(*cursor, 0);
+        window.unwrap()
+    };
+    assert_eq!(send(Down(Left), 29, 9), 4);
+    assert_eq!(send(Down(Left), 29, 5), 0);
+    assert_eq!(send(Down(Left), 29, 6), 0);
+    assert_eq!(send(Drag(Left), 1, 8), 6);
+    assert_eq!(send(Drag(Left), 1, 30), 12);
+}
+
 /// THE DASHBOARD'S SELECTION + MENU: Down/Up walk the table half's
 /// cursor (WRAPPING — the ends hand to each other), Enter opens the
 /// row's verb menu (the title is the row's name), Esc closes, and
@@ -605,6 +647,7 @@ fn the_outside_click_dismisses_every_modal() {
         rows: Vec::new(),
         cursor: 0,
         window: None,
+        grab: None,
         hover: None,
         anchor: None,
         glass: Some(ratatui::layout::Rect {

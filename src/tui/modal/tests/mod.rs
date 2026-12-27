@@ -18,6 +18,7 @@ mod catalog;
 mod field;
 mod render;
 mod rows;
+mod scrollbar;
 mod search;
 mod seat;
 
@@ -432,11 +433,11 @@ fn the_chooser_rows_column_gates_the_glasss_x_extent() {
         height: 4,
     });
 
-    // THE GLASS: an on-glass column hits its row — the edges
-    // inclusive (the glass's own cells are the surface).
+    // The right border belongs to the scrollbar, inert when the rows fit.
     assert_eq!(kind.chooser_row(20, 6, &[]), Some(0));
     assert_eq!(kind.chooser_row(30, 6, &[]), Some(0));
-    assert_eq!(kind.chooser_row(59, 7, &[]), Some(1));
+    assert_eq!(kind.chooser_row(58, 7, &[]), Some(1));
+    assert_eq!(kind.chooser_row(59, 7, &[]), None);
 
     // THE X GATE: rows aligned with the glass, columns beside it —
     // the old world lit these; the law blanks them.

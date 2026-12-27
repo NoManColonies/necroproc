@@ -611,6 +611,13 @@ fn the_operations_summary_caps_at_twenty_and_scrolls_when_overflowing() {
     // 10 sections * 2 lines (heading + row) + 9 separators = 29 rows.
     let mut summary = Summary::seed(&entries, &Glyphs::ASCII);
     let (screen_0, hits) = paint_at(&mut summary, &world, 0, 80, 40);
+    let glass = summary.glass.unwrap();
+    assert_eq!(
+        screen_0[glass.y as usize]
+            .chars()
+            .nth(glass.right() as usize - 1),
+        Some('\u{2512}')
+    );
     assert_eq!(
         summary.glass.expect("glass recorded").height,
         crate::tui::modal::DIALOG_MAX_HEIGHT,

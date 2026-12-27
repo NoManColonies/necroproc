@@ -47,6 +47,49 @@ fn motion(column: u16, row: u16) -> MouseEvent {
     }
 }
 
+#[test]
+fn catalog_drag_keeps_the_grab_row_until_release_or_replacement() {
+    use MouseEventKind::Down;
+    use MouseEventKind::Drag;
+    use MouseEventKind::Up;
+    use crossterm::event::MouseButton::Left;
+    use crossterm::event::MouseButton::Right;
+
+    let (mut monitor, mut state, mut driver, mut dashboard) = world();
+    let catalog = || {
+        let mut kind = Kind::hints(Tab::Dashboard);
+        *kind.modal_glass_slot().unwrap() = Some(Rect::new(10, 5, 20, 20));
+        kind
+    };
+    state.modal = Some(catalog());
+    let mut send = |state: &mut Session, kind, row| {
+        let event = MouseEvent {
+            kind,
+            ..click(29, row)
+        };
+        handle_mouse(event, state, &mut monitor, &mut driver, &mut dashboard);
+        let Some(Kind::Hints { scroll, .. }) = &state.modal else {
+            panic!("catalog closed")
+        };
+        *scroll
+    };
+    assert_eq!(send(&mut state, Drag(Left), 40), 0);
+    assert_eq!(send(&mut state, Down(Left), 9), 0);
+    assert_eq!(send(&mut state, Drag(Left), 12), 4);
+    assert_eq!(send(&mut state, Drag(Left), 40), 7);
+    assert_eq!(send(&mut state, Up(Left), 40), 7);
+    assert_eq!(send(&mut state, Drag(Left), 0), 7);
+    assert_eq!(send(&mut state, Down(Left), 24), 7);
+    assert_eq!(send(&mut state, Drag(Left), 0), 0);
+    send(&mut state, Down(Right), 24);
+    assert_eq!(send(&mut state, Drag(Left), 40), 0);
+    assert_eq!(send(&mut state, Down(Left), 24), 7);
+    assert_eq!(send(&mut state, Down(Left), 5), 0);
+    send(&mut state, Down(Left), 5);
+    state.modal = Some(catalog());
+    assert_eq!(send(&mut state, Drag(Left), 40), 0);
+}
+
 /// Seeds one hint target: the footer leg `q quit` at row 23, cells
 /// 1..7 (the padded row's own arithmetic).
 fn seed_footer_quit(state: &mut Session) {

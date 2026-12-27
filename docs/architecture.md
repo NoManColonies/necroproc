@@ -738,7 +738,12 @@ util · entity → error → config + schema + wire → supervisor → server �
   `keys.rs` the keybinding table (the keys' dispatch — the verbs,
   the modal remaps, the confirm glasses, the quiet laws; the mouse
   dispatch lives beside it in
-  `mouse.rs`: the row clicks
+  `mouse.rs`: a left press on a dialog scrollbar takes precedence over
+  row clicks and dismissal. A track press pages one viewport toward the
+  pointer. A thumb press records the row within the thumb on the dialog
+  itself. Dragging maps that row back to a clamped scroll offset, even
+  outside the dialog, and leaves the chooser cursor in place. Release,
+  another press or replacing the dialog ends the grab. The row clicks
   seat the cursor, the right button opens the verb menu, a press on
   a chooser's row fires that row's choice, a motion on a chooser's
   row — inside the glass's band, both axes gating (the glass rides
@@ -867,7 +872,13 @@ util · entity → error → config + schema + wire → supervisor → server �
   and the height's, the live catalog's own count a standing query
   never shrinks: the mode opens and the query narrows inside the
   standing shape)
-  and the dialog glass's face — the hybrid border, doubled sides
+  and the dialog glass's face. When rows overflow, the right border
+  doubles as a scrollbar, including both corners. `glass::Scrollbar`
+  scales the thumb by visible rows over total rows and maps the scroll
+  offset to the remaining track, rounding to the nearest cell. The
+  thumb uses the theme's brand foreground on the panel background.
+  It joins the top or bottom rail at either end and stays bright when
+  the rest of the border dims. The hybrid border has doubled sides
   `║` over single rails `─`, the corners `╓ ╖ ╙ ╜` no `BorderType`
   preset speaks, speaking DIM: a post-render walk over the glass's
   perimeter dims the face's own glyphs alone, the speech riding the

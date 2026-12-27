@@ -97,7 +97,8 @@ pub(super) struct Dialog {
     verb: String,
     roots: Vec<ProcessName>,
     concluded: watch::Receiver<Option<Outcome>>,
-    rows: Vec<Line<'static>>,
+    pub(super) rows: Vec<Line<'static>>,
+    pub(super) grab: Option<u16>,
     /// The dialog's face — rolled once at the rise from the resolved
     /// palette's spinner set (a themed column rolls among its arcs,
     /// each in its own color; ASCII's single template makes the roll
@@ -128,6 +129,7 @@ impl Dialog {
             face: throb::roll(glyphs.spinners),
             tick: 0,
             scroll: 0,
+            grab: None,
             glass: None,
         }
     }
@@ -245,6 +247,7 @@ impl Dialog {
         // The frame's recede: the glass's own post-render dim — the
         // border glyphs quiet, the title's prose and the corner hint's
         // faces untouched.
+        crate::tui::modal::paint_scrollbar(frame.buffer_mut(), glass, self.rows.len(), self.scroll);
         dim_border(frame.buffer_mut(), glass);
         hint.row(
             &legs,

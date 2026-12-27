@@ -92,7 +92,47 @@ fn the_keybind_catalog_opens_speaks_and_toggles_closed() {
         ],
     );
 
-    // THE CAPPED GLASS SCROLLS ON DOWN/UP: Dashboard's 23-row catalog
+    let initial = tall_screen(&captured);
+    let (top, title) = initial
+        .lines()
+        .enumerate()
+        .find(|(_, line)| line.contains("keybinds"))
+        .unwrap();
+    let x = title.chars().position(|c| c == '\u{2512}').unwrap() as u16;
+    assert_eq!(
+        fg_at(&captured, 42, 80, top as u16, x),
+        decode::Paint::Rgb(0xbd, 0x93, 0xf9)
+    );
+    let col = x + 1;
+    let first = top as u16 + 1;
+    let last = first + 19;
+    click_at(&mut writer, col, last);
+    wait_tall(
+        &captured,
+        &[
+            "esc close \u{251a}",
+            "Open preset selector for the selected process",
+        ],
+    );
+    write!(writer, "\x1b[<0;{col};{last}M").unwrap();
+    drag_to(&mut writer, col, last - 3);
+    wait_tall(&captured, &["esc close \u{255c}"]);
+    let mid = tall_screen(&captured);
+    let edge = |y| mid.lines().nth(y).unwrap().chars().nth(x as usize).unwrap();
+    assert_eq!(edge(top), '\u{2556}');
+    assert_eq!(edge(top + 3), '\u{2503}');
+    drag_to(&mut writer, col, last - 6);
+    write!(writer, "\x1b[<0;{col};{}m", last - 6).unwrap();
+    writer.flush().unwrap();
+    wait_tall(
+        &captured,
+        &[
+            "\u{2512}",
+            "Quit application (leave daemon continue running)",
+        ],
+    );
+
+    // THE CAPPED GLASS SCROLLS ON DOWN/UP: Dashboard's 25-row catalog
     // caps at 20 cells (18 inner rows), so the bottom rows sit below
     // the fold until Down scrolls them into view, and Up brings the
     // top back.

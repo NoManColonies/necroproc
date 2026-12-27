@@ -624,6 +624,12 @@ pub(crate) fn move_at(writer: &mut impl std::io::Write, col: u16, row: u16) {
     writer.flush().expect("flush the move");
 }
 
+/// SGR motion with the left button held.
+pub(crate) fn drag_to(writer: &mut impl std::io::Write, col: u16, row: u16) {
+    write!(writer, "\x1b[<32;{col};{row}M").unwrap();
+    writer.flush().unwrap();
+}
+
 /// A raw POST over the socket — the config verbs' acknowledge in the
 /// integration tests.
 pub(crate) fn http_post(socket: &Path, route: &str) {

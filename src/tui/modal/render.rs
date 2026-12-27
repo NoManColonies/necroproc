@@ -31,7 +31,7 @@ impl Kind {
         title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
-        window: &mut Option<usize>,
+        window: Option<&mut Option<usize>>,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
@@ -94,7 +94,15 @@ impl Kind {
             height,
         };
         Self::paint_list(
-            frame, seated, title, rows, cursor, window, hover, hint, legs,
+            frame,
+            seated,
+            title,
+            rows,
+            cursor,
+            Some(window),
+            hover,
+            hint,
+            legs,
         );
         seated
     }
@@ -118,7 +126,7 @@ impl Kind {
         title: Line<'static>,
         rows: &[Line<'static>],
         cursor: usize,
-        window: &mut Option<usize>,
+        window: Option<&mut Option<usize>>,
         hover: Option<usize>,
         hint: &mut crate::tui::hint::HintSink,
         legs: &[(&'static str, &'static str)],
@@ -158,20 +166,19 @@ impl Kind {
         // hit-test speaking one truth (a scrolled glass maps a click
         // to the PAINTED index).
         let budget = (glass.height as usize).saturating_sub(2);
-        let offset = match *window {
-            Some(seeded) => {
-                let mut clamped = seeded;
-                settle_view(&mut clamped, budget, rows.len(), None);
-                *window = Some(clamped);
-                clamped
-            }
-            None => {
-                let mut parked = 0usize;
-                settle_view(&mut parked, budget, rows.len(), Some(cursor));
-                *window = Some(parked);
-                parked
-            }
-        };
+        // A confirm has no stored window or scrollbar, even on a tiny screen.
+        let scrollable = window.is_some();
+        let seeded = window.as_deref().copied().flatten();
+        let mut offset = seeded.unwrap_or(0);
+        settle_view(
+            &mut offset,
+            budget,
+            rows.len(),
+            seeded.is_none().then_some(cursor),
+        );
+        if let Some(window) = window {
+            *window = Some(offset);
+        }
         let mut state = ListState::default();
         // THE CURSOR'S MARK ONLY WHEN IN VIEW — THE GUTTER ALWAYS:
         // ratatui's own list render drags the offset to make a
@@ -220,6 +227,9 @@ impl Kind {
                 Span::raw(" "),
             ]));
         frame.render_stateful_widget(list, glass, &mut state);
+        if scrollable {
+            glass::paint_scrollbar(frame.buffer_mut(), glass, rows.len(), offset);
+        }
         // THE FRAME'S RECEDE: the border glyphs dim after the render
         // — the patch walks the perimeter and dims the face's own
         // glyphs alone, the speech riding the glass (the title, the
@@ -357,6 +367,7 @@ impl Kind {
                 .title_bottom(corner),
         );
         frame.render_widget(pane, glass);
+        glass::paint_scrollbar(frame.buffer_mut(), glass, body.len(), *scroll);
         // The frame's recede: the same post-render dim the choosers
         // ride — the glyphs quiet, the title and the hint's white
         // keys untouched.

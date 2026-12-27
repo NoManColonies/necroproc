@@ -558,6 +558,90 @@ impl Kind {
         }
     }
 
+    /// The grab belongs to this particular dialog, so even replacement
+    /// by another dialog of the same kind ends a drag.
+    pub(in crate::tui) fn scrollbar_mouse(
+        &mut self,
+        mouse: crossterm::event::MouseEvent,
+        summaries: &[ProcessSummary],
+    ) -> bool {
+        use crossterm::event::MouseButton::Left;
+        use crossterm::event::MouseEventKind::Down;
+        use crossterm::event::MouseEventKind::Drag;
+        use crossterm::event::MouseEventKind::Up;
+
+        let Some(glass) = self.modal_glass().copied() else {
+            return false;
+        };
+        let (offset, total, grab) = match self {
+            Self::Processes {
+                search,
+                window,
+                grab,
+                ..
+            } => (
+                window.get_or_insert(0),
+                summaries
+                    .iter()
+                    .filter(|s| search.matches(s.name.as_str()))
+                    .count(),
+                grab,
+            ),
+            Self::Presets {
+                rows, window, grab, ..
+            }
+            | Self::Menu {
+                rows, window, grab, ..
+            }
+            | Self::Categories {
+                rows, window, grab, ..
+            } => (window.get_or_insert(0), rows.len(), grab),
+            Self::Hints {
+                sections,
+                scroll,
+                grab,
+                ..
+            } => (
+                scroll,
+                sections.iter().map(|s| 1 + s.rows.len()).sum(),
+                grab,
+            ),
+            Self::Progress(d) => (&mut d.scroll, d.rows.len(), &mut d.grab),
+            Self::Operations(d) => (&mut d.scroll, d.rows.len(), &mut d.grab),
+            Self::Confirm { .. } => return false,
+        };
+        if matches!(mouse.kind, Down(_) | Up(_)) {
+            *grab = None;
+        }
+        let Some(bar) = super::glass::Scrollbar::new(glass, total, *offset) else {
+            *grab = None;
+            return false;
+        };
+        match mouse.kind {
+            Down(Left)
+                if mouse.column == glass.right() - 1
+                    && (glass.y..glass.bottom()).contains(&mouse.row) =>
+            {
+                let view = glass.height as usize - 2;
+                let limit = total - view;
+                *offset = (*offset).min(limit);
+                if mouse.row < bar.head {
+                    *offset = offset.saturating_sub(view);
+                } else if mouse.row >= bar.head + bar.len {
+                    *offset = offset.saturating_add(view).min(limit);
+                } else {
+                    *grab = Some(mouse.row - bar.head);
+                }
+                true
+            }
+            Drag(Left) if let Some(inside) = *grab => {
+                *offset = bar.offset(glass.y, mouse.row, inside);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The painted glass of ANY modal — the outside-click dismiss's
     /// judge (the global law: a press off a modal's glass is Esc's
     /// mouse twin, the click consumed). The chooser row-click's
@@ -624,7 +708,7 @@ impl Kind {
         if row < first || row >= floor {
             return None;
         }
-        if column < glass.x || column >= glass.x.saturating_add(glass.width) {
+        if column < glass.x || column >= glass.right().saturating_sub(1) {
             return None;
         }
         let (len, cursor, window) = match self {

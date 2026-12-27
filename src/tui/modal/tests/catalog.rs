@@ -262,24 +262,24 @@ fn the_catalog_opens_on_the_active_pages_listing() {
     );
 }
 
-/// THE CAPPED HEIGHT LAW ON HINTS: Dashboard's 23-row catalog caps at
+/// THE CAPPED HEIGHT LAW ON HINTS: Dashboard's 25-row catalog caps at
 /// 20 cells (18 inner rows) on a 40-row screen, advertises `↑/↓
 /// scroll · esc close`, and scrolling down reveals the bottom rows;
-/// Monitor's 18-row catalog fits exact (20 cells, no overflow) on 40
-/// rows and clamps + scrolls on a shorter 12-row screen.
+/// Monitor's catalog also scrolls at the cap and on a 12-row screen.
 #[test]
 fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
     let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("tall terminal");
 
-    // Dashboard catalog: 23 body rows → capped at 20 (18 inner rows),
+    // Dashboard catalog: 25 body rows → capped at 20 (18 inner rows),
     // overflowing → `↑/↓ scroll · esc close`.
     let mut dash = Kind::hints(Tab::Dashboard);
     let buf0 = field_frame(&mut dash, &mut terminal);
     let glass = *dash.modal_glass().expect("glass recorded");
+    assert_eq!(buf0[(glass.right() - 1, glass.y)].symbol(), "\u{2512}");
     assert_eq!(
         glass.height,
         crate::tui::modal::DIALOG_MAX_HEIGHT,
-        "23-row dashboard catalog caps at 20"
+        "25-row dashboard catalog caps at 20"
     );
     let bottom_0: String = (0..buf0.area.width)
         .map(|x| buf0[(x, glass.y + glass.height - 1)].symbol())
@@ -301,9 +301,13 @@ fn the_catalog_caps_at_twenty_and_scrolls_when_overflowing() {
         "bottom row hidden at scroll 0"
     );
 
-    // Scroll down to tail: bottom row becomes visible, over-scroll clamps to 23 - 20 = 3.
+    // Scroll down to tail: bottom row becomes visible, over-scroll clamps to 25 - 18 = 7.
     dash.scroll_down(999);
     let buf_tail = field_frame(&mut dash, &mut terminal);
+    assert_eq!(
+        buf_tail[(glass.right() - 1, glass.bottom() - 1)].symbol(),
+        "\u{251a}"
+    );
     let Kind::Hints { scroll, .. } = &dash else {
         panic!("hints");
     };

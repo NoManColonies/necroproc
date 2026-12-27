@@ -691,6 +691,10 @@ fn the_progress_dialog_caps_at_twenty_and_scrolls_when_overflowing() {
         "25 rows cap at 20 cells on a 40-row screen"
     );
     let rows_0 = screen(&terminal);
+    assert_eq!(
+        terminal.backend().buffer()[(glass.right() - 1, glass.y)].symbol(),
+        "\u{2512}"
+    );
     let body_0 = &rows_0[(glass.y as usize + 1)..(glass.y + glass.height - 1) as usize];
     assert_eq!(body_0.len(), 18, "20-cell glass holds 18 inner rows");
     assert!(

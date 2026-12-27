@@ -45,6 +45,7 @@ pub(crate) use glass::DIALOG_BORDER;
 pub(crate) use glass::DIALOG_MAX_HEIGHT;
 pub(crate) use glass::dialog_height;
 pub(crate) use glass::dim_border;
+pub(crate) use glass::paint_scrollbar;
 pub(crate) use glass::scroll_legs;
 
 use ratatui::Frame;
@@ -230,6 +231,7 @@ pub(super) enum Kind {
         /// stores it; afterwards the paint runs the clamp only, the
         /// keys drag it (the settle law), the wheel steps it.
         window: Option<usize>,
+        grab: Option<u16>,
         /// The mouse's hover seat — the `Moved` pick's row ([`Self::set_hover`]),
         /// sight only: it never seats the cursor, never dispatches.
         hover: Option<usize>,
@@ -256,6 +258,7 @@ pub(super) enum Kind {
         /// The STORED WINDOW — the wheel's and the keys' truth (the
         /// dropdown's field owns the law's words).
         window: Option<usize>,
+        grab: Option<u16>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -279,6 +282,7 @@ pub(super) enum Kind {
         /// The STORED WINDOW — the wheel's and the keys' truth (the
         /// dropdown's field owns the law's words).
         window: Option<usize>,
+        grab: Option<u16>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -306,6 +310,7 @@ pub(super) enum Kind {
         /// The STORED WINDOW — the wheel's and the keys' truth (the
         /// dropdown's field owns the law's words).
         window: Option<usize>,
+        grab: Option<u16>,
         /// The mouse's hover seat — sight only, the cursor's own law
         /// untouched ([`Self::set_hover`]).
         hover: Option<usize>,
@@ -342,6 +347,7 @@ pub(super) enum Kind {
         /// The scroll seat — body rows above the window; clamped at
         /// the render, the one site that always runs.
         scroll: usize,
+        grab: Option<u16>,
         glass: Option<Rect>,
     },
 }
@@ -378,6 +384,7 @@ impl Kind {
             search: crate::tui::search::Search::new(),
             tick: 0,
             window: None,
+            grab: None,
             hover: None,
             glass: None,
         })
@@ -419,6 +426,7 @@ impl Kind {
             rows: preset_rows(presets, active),
             cursor,
             window: None,
+            grab: None,
             hover: None,
             anchor,
             glass: None,
@@ -443,6 +451,7 @@ impl Kind {
             rows: categories_rows(categories),
             cursor: 0,
             window: None,
+            grab: None,
             hover: None,
             glass: None,
         })
@@ -465,6 +474,7 @@ impl Kind {
             rows: menu_rows(&items),
             cursor: 0,
             window: None,
+            grab: None,
             hover: None,
             anchor,
             glass: None,
@@ -524,6 +534,7 @@ impl Kind {
             title: String::from(" keybinds "),
             sections: catalog::for_page(tab),
             scroll: 0,
+            grab: None,
             glass: None,
         }
     }
@@ -645,7 +656,16 @@ impl Kind {
                     hits,
                 );
                 *glass = Some(Self::render_list(
-                    frame, area, composed, &rows, index, window, *hover, &mut hint, &legs, floor,
+                    frame,
+                    area,
+                    composed,
+                    &rows,
+                    index,
+                    Some(window),
+                    *hover,
+                    &mut hint,
+                    &legs,
+                    floor,
                     floor_rows,
                 ));
             }
@@ -687,7 +707,7 @@ impl Kind {
                         Line::from(title.clone()),
                         rows,
                         *cursor,
-                        window,
+                        Some(window),
                         *hover,
                         &mut hint,
                         &glass::chooser_legs(),
@@ -719,7 +739,7 @@ impl Kind {
                     Line::from(" categories "),
                     rows,
                     *cursor,
-                    window,
+                    Some(window),
                     *hover,
                     &mut hint,
                     &glass::categories_legs(),
@@ -795,7 +815,7 @@ impl Kind {
                     Line::from(title.clone()),
                     &rows,
                     *cursor,
-                    &mut None,
+                    None,
                     *hover,
                     &mut hint,
                     &glass::chooser_legs(),
@@ -839,6 +859,7 @@ impl Kind {
                 sections,
                 scroll,
                 glass,
+                ..
             } => {
                 let mut hint = crate::tui::hint::HintSink::new(
                     crate::tui::hint::HintSurface::HintsHint,
