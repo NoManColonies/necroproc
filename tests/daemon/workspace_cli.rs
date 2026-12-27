@@ -160,7 +160,8 @@ fn workspace_cli_tie_refuses_a_pipe_and_prompts_once_for_a_mixed_batch() {
     let mut run = spawn_cli_pty(&dir, &args, 35, 130);
     let mut writer = run.master.take_writer().unwrap();
     wait_pty_raw(&run.captured, &["Workspace for", "A", "Z"]);
-    writer.write_all(b"j\r").unwrap();
+    // The first row (A) starts highlighted. Visit Z and return to A.
+    writer.write_all(b"\x1b[B\x1b[A\r").unwrap();
     wait_pty_raw(&run.captured, &["A/api", "A/db", "Z/other"]);
     assert!(run.child.wait().unwrap().success());
     run.reader_thread.join().unwrap();

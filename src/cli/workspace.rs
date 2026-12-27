@@ -69,12 +69,14 @@ fn closest<'a>(rows: &'a [WorkspaceSummary], cwd: &Path) -> Option<(PathBuf, Vec
 fn pick<'a>(name: &str, dir: &Path, candidates: &[&'a str]) -> Result<&'a str, Error> {
     if std::io::stdin().is_terminal()
         && std::io::stderr().is_terminal()
-        && let Ok(Some(index)) = dialoguer::Select::new()
-            .with_prompt(format!("Workspace for {}", dir.display()))
-            .items(candidates)
-            .interact_opt()
+        && let Ok(Some(choice)) = inquire::Select::new(
+            &format!("Workspace for {}", dir.display()),
+            candidates.to_vec(),
+        )
+        .with_sorter(&super::prompt::original_order)
+        .prompt_skippable()
     {
-        return Ok(candidates[index]);
+        return Ok(choice);
     }
     Err(VerdictSnafu {
         message: format!(

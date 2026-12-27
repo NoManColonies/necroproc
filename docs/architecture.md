@@ -329,14 +329,20 @@ util · entity → error → config + schema + wire → supervisor → server �
   A missing name, access denial, invalid data or unknown version never
   triggers fallback. On a legacy installation, interactive `secret create`
   in `default` offers migration before asking for a value or confirmation.
-  Declining stops creation. Piped input requires explicit migration
+  For migration, overwrite and restart, type `y` or `n` (or `yes` or
+  `no`) and press Enter. Enter alone means no. Declining migration
+  stops creation. Piped input requires explicit migration
   first, even with `--force`. Fresh installations create a vault directly.
 
   **Transferring secrets.** `necroproc secret export` asks for a namespace
   when more than one exists. `-n NAME` (`--namespace NAME`) skips that
   question. Discovery uses account metadata. The picker reads only the
-  selected namespace and shows its sorted names
-  on stderr, all unchecked. Space toggles a name and Enter confirms.
+  selected namespace and shows its sorted names on stderr, all unchecked.
+  Both lists show seven rows per page. Type to filter by case-insensitive
+  substring and use Up and Down to move. In the secrets list, Space
+  toggles a name, Right selects exactly the matching names and Left
+  clears the selection.
+  Enter confirms.
   Escape, an empty selection or an empty store produces no JSON.
   The command reads the selected values again after confirmation.
 

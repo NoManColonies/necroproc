@@ -136,12 +136,23 @@ fn export_picker_binds_displayed_names_and_reads_fresh_values() {
     import(
         r#"{"version":2,"namespace":"default","secrets":{"zulu":"private","beta":"old","delta":"private"}}"#,
     );
-    for keys in [b"\r".as_slice(), b" q"] {
+    for keys in [b"\r".as_slice(), b" \x1b"] {
         let pty = start();
         wait_pty_raw(&pty.captured, &["beta", "delta", "zulu"]);
         pty.master.take_writer().unwrap().write_all(keys).unwrap();
         assert!(finish(pty, true).is_empty());
     }
+    let pty = start();
+    wait_pty_raw(&pty.captured, &["beta", "delta", "zulu"]);
+    pty.master
+        .take_writer()
+        .unwrap()
+        .write_all(b"UL \r")
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&finish(pty, true)).unwrap(),
+        serde_json::json!({"version":2,"namespace":"default","secrets":{"zulu":"private"}})
+    );
     let pty = start();
     wait_pty_raw(&pty.captured, &["beta", "delta", "zulu"]);
     import(r#"{"version":2,"namespace":"default","secrets":{"alpha":"private","beta":"fresh"}}"#);
@@ -159,6 +170,73 @@ fn export_picker_binds_displayed_names_and_reads_fresh_values() {
     );
     pty.master.take_writer().unwrap().write_all(b" \r").unwrap();
     assert!(finish(pty, false).is_empty());
+}
+
+#[test]
+fn cancelling_hidden_input_restores_the_terminal_and_stores_nothing() {
+    let ring = keyring::raise("vault-cancel");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let dir = temp_e2e_dir("vault-cancel-");
+    for cancel in *b"\x1b\x03" {
+        let mut pty = spawn_program_pty(
+            "/bin/sh",
+            &dir,
+            &[
+                "-c",
+                r#"before=$(stty -g) && ! timeout --foreground 15 "$1" secret create token && test "$before" = "$(stty -g)""#,
+                "sh",
+                env!("CARGO_BIN_EXE_necroproc"),
+            ],
+            (24, 160),
+            &env,
+        );
+        let mut input = pty.master.take_writer().unwrap();
+        wait_pty_raw(&pty.captured, &["a value for secret token"]);
+        input.write_all(b"private").unwrap();
+        input.write_all(&[cancel]).unwrap();
+        assert!(pty.child.wait().unwrap().success());
+        pty.reader_thread.join().unwrap();
+        let captured = pty.captured.lock().unwrap();
+        let text = String::from_utf8_lossy(&captured);
+        assert!(text.contains("could not read the secret") && text.contains("\x1b[?25h"));
+        assert!(!text.contains("private"));
+    }
+    assert!(stdout_of(&run_secret(&env, &["secret", "list"], None)).is_empty());
+}
+
+#[test]
+fn interactive_replace_waits_for_consent_and_never_echoes_the_value() {
+    let ring = keyring::raise("vault-replace");
+    let env = [("DBUS_SESSION_BUS_ADDRESS", ring.address.as_str())];
+    let dir = temp_e2e_dir("vault-replace-");
+    let args = ["secret", "create", "token"];
+    assert!(run_secret(&env, &args, Some("old")).status.success());
+    for answer in ["n", "", "y"] {
+        let mut pty = spawn_cli_pty_env(&dir, &args, 24, 160, &env);
+        let mut input = pty.master.take_writer().unwrap();
+        wait_pty_raw(&pty.captured, &["overwrite it?", "(y/N)"]);
+        write!(input, "{answer}\r").unwrap();
+        let expected = if answer == "y" {
+            wait_pty_raw(&pty.captured, &["a value for secret token"]);
+            input.write_all(b"\r").unwrap();
+            wait_pty_raw(&pty.captured, &["empty value, try again"]);
+            input.write_all(b"privateX\x7f42\r").unwrap();
+            "private42"
+        } else {
+            "old"
+        };
+        assert!(pty.child.wait().unwrap().success());
+        pty.reader_thread.join().unwrap();
+        let captured = pty.captured.lock().unwrap();
+        let text = String::from_utf8_lossy(&captured);
+        assert!(!text.contains("private"));
+        assert_eq!(text.contains("a value for secret"), answer == "y");
+        let output = run_secret(&env, &["secret", "export", "--export", "token"], None);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["secrets"]["token"],
+            expected
+        );
+    }
 }
 
 #[test]
@@ -187,9 +265,9 @@ fn declining_a_late_file_conflict_keeps_all_original_values() {
     );
     let mut input = pty.master.take_writer().unwrap();
     wait_pty_raw(&pty.captured, &["named b already exists"]);
-    input.write_all(b"y").unwrap();
+    input.write_all(b"YES\r").unwrap();
     wait_pty_raw(&pty.captured, &["named c already exists"]);
-    input.write_all(b"n").unwrap();
+    input.write_all(b"n\r").unwrap();
     wait_pty_raw(&pty.captured, &["no secrets imported"]);
     assert!(pty.child.wait().unwrap().success());
     pty.reader_thread.join().unwrap();
@@ -315,10 +393,12 @@ fn interactive_migration_precedes_value_and_overwrite_consent() {
         let mut pty = spawn_cli_pty_env(&dir, &["secret", "create", "legacy"], 24, 160, &env);
         let mut input = pty.master.take_writer().unwrap();
         wait_pty_raw(&pty.captured, &["Migrate now"]);
-        input.write_all(if accept { b"y" } else { b"n" }).unwrap();
+        input
+            .write_all(if accept { b"y\r" } else { b"n\r" })
+            .unwrap();
         if accept {
             wait_pty_raw(&pty.captured, &["overwrite it"]);
-            input.write_all(b"n").unwrap();
+            input.write_all(b"n\r").unwrap();
             wait_pty_raw(&pty.captured, &["left unchanged"]);
         } else {
             wait_pty_raw(&pty.captured, &["migration declined"]);

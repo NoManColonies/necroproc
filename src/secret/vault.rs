@@ -15,7 +15,7 @@ use super::failure;
 
 // A common application budget, measured after escaping. Write into a
 // fixed slice: neither growth nor an error can leave an old allocation.
-pub(super) const LIMIT: usize = 64 * 1024;
+pub(crate) const LIMIT: usize = 64 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

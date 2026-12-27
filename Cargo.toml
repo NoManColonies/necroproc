@@ -31,11 +31,10 @@ futures-core = "0.3"
 # (it replaces any hand-rolled civil-from-days formatter).
 # Use the stable 1.x timestamp and zoned datetime API.
 jiff = "1.1"
-# The `secret` verbs' prompt face (131): the value typed once on a
-# terminal — `password` is the feature; the overwrite's `Confirm`
-# rides the base crate. default-features off drops the `editor`
-# machinery we never touch.
-dialoguer = { version = "0.12", default-features = false, features = ["password"] }
+# The workspace and vault asks share the window's `crossterm`.
+# Defaults off: the lists use substring filtering, with no fuzzy
+# scorer, dates or macros. The value reads into its own wiping buffer.
+inquire = { version = "0.9", default-features = false, features = ["crossterm"] }
 # THE KEYCHAIN API (131) — the API alone, no store: `Entry`,
 # `search`, the error voice. The platform store rides the target
 # tables below and installs as the default at startup

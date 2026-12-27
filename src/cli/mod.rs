@@ -41,6 +41,7 @@ pub mod attach;
 pub mod describe;
 pub mod glyphs;
 pub mod progress;
+pub mod prompt;
 pub mod seal;
 pub mod secret;
 pub mod status;

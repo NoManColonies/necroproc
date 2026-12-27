@@ -328,6 +328,7 @@ fn main() -> ExitCode {
         skip_intro,
         command,
     } = Cli::parse();
+    cli::prompt::install();
     let config = config.as_deref();
     let setting = setting.as_deref();
     match command {

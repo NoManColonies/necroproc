@@ -8,6 +8,7 @@ pub(crate) use transfer::export;
 #[cfg(test)]
 mod tests;
 mod vault;
+pub(crate) use vault::LIMIT as VAULT_LIMIT;
 
 pub use migration::migrate;
 

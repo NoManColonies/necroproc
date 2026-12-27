@@ -104,7 +104,9 @@ closest matching directory (self or ancestor) supplies the prefix for
 all bare names. A missing member never triggers a second choice.
 
 If multiple workspace names share that directory, the client asks once
-in name order, before opening a TUI or starting any action. Both stdin
+in name order, before opening a TUI or starting any action. Typing
+filters by case-insensitive substring and preserves name order. Up and
+Down move the highlight, Enter chooses and Escape cancels. Both stdin
 and stderr must be terminals. Cancellation or a noninteractive tie
 fails with the directory, choices and `<workspace>/<name>` syntax.
 A directory miss or a 404 from a daemon without this route leaves

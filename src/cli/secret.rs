@@ -1,10 +1,10 @@
 //! The `secret` verbs. Transfer uses versioned JSON; create reads one value.
 //! The store installs at the verb's head
 //! and the value never touches the wire. The value's two doors: stdin
-//! a terminal types it once (dialoguer's `Password`, the empty
-//! refused by the prompt itself); stdin a pipe IS the value (read to
-//! EOF, one trailing newline trimmed, the empty refused). dialoguer
-//! refuses a non-terminal itself (`NotConnected`) — the path is
+//! a terminal types it once (our hidden crossterm reader asks again
+//! on empty); stdin a pipe IS the value (read to EOF, one trailing
+//! newline trimmed, the empty refused). The lists and confirmations
+//! use inquire (`NotTTY` on a non-terminal). The value's path is
 //! chosen on stdin's own TTY-ness, never assumed. THE VALUE'S ONE
 //! BUFFER: both doors hand back a [`Zeroizing`] String — read in
 //! place, trimmed in place, never copied — and its drop wipes the
@@ -21,9 +21,9 @@ use std::io::Read;
 use std::io::stdin;
 use std::path::Path;
 
-use dialoguer::Confirm;
-use dialoguer::MultiSelect;
-use dialoguer::Password;
+use inquire::Confirm;
+use inquire::MultiSelect;
+use inquire::Select;
 use snafu::prelude::*;
 use zeroize::Zeroizing;
 
@@ -32,6 +32,8 @@ use super::no_daemon;
 use super::plural;
 use super::probe;
 use super::progress::pump_progress;
+use super::prompt;
+use super::prompt::Shown;
 use super::throb;
 use super::wrong_receipt;
 use crate::cli::glyphs::Glyphs;
@@ -102,21 +104,22 @@ pub async fn export(namespace: Option<String>, mut names: Vec<String>) -> Result
                     [] => return Ok(()),
                     [only] => only.clone(),
                     _ => {
-                        let Some(i) = dialoguer::Select::new()
-                            .with_prompt("Namespace to export")
-                            .items(spaces.iter().map(|s| s.escape_debug()))
-                            .default(0)
-                            .interact_opt()
-                            .map_err(|error| {
-                                VerdictSnafu {
-                                    message: format!("could not select namespace: {error}"),
-                                }
-                                .build()
-                            })?
+                        let Some(Shown(namespace)) = Select::new(
+                            "Namespace to export",
+                            spaces.into_iter().map(Shown).collect(),
+                        )
+                        .with_sorter(&prompt::original_order)
+                        .prompt_skippable()
+                        .map_err(|error| {
+                            VerdictSnafu {
+                                message: format!("could not select namespace: {error}"),
+                            }
+                            .build()
+                        })?
                         else {
                             return Ok(());
                         };
-                        spaces[i].clone()
+                        namespace
                     }
                 }
             };
@@ -130,22 +133,23 @@ pub async fn export(namespace: Option<String>, mut names: Vec<String>) -> Result
                 }
                 .build());
             }
-            let selected = MultiSelect::new()
-                .with_prompt("Secrets to export (Space to toggle, Enter to confirm)")
-                // Legacy names can contain terminal controls.
-                .items(displayed.iter().map(|name| name.escape_debug()))
-                .interact_opt()
-                .map_err(|error| {
-                    VerdictSnafu {
-                        message: format!("could not select secrets: {error}"),
-                    }
-                    .build()
-                })?
-                .unwrap_or_default();
+            let selected = MultiSelect::new(
+                "Secrets to export (Space to toggle, Enter to confirm)",
+                displayed.into_iter().map(Shown).collect(),
+            )
+            .with_scorer(&prompt::ordered_match)
+            .prompt_skippable()
+            .map_err(|error| {
+                VerdictSnafu {
+                    message: format!("could not select secrets: {error}"),
+                }
+                .build()
+            })?
+            .unwrap_or_default();
             if selected.is_empty() {
                 return Ok(());
             }
-            names = selected.into_iter().map(|i| displayed[i].clone()).collect();
+            names = selected.into_iter().map(|Shown(name)| name).collect();
             namespace
         }
     };
@@ -249,10 +253,9 @@ pub async fn create(
                 }
                 .build());
             }
-            let accepted = Confirm::new()
-                .with_prompt(format!("{CUTOVER} Migrate now?"))
-                .default(false)
-                .interact()
+            let accepted = Confirm::new(&format!("{CUTOVER} Migrate now?"))
+                .with_default(false)
+                .prompt()
                 .map_err(|_| {
                     VerdictSnafu {
                         message: "migration cancelled".to_owned(),
@@ -306,18 +309,17 @@ pub async fn create(
 fn confirm_replace(name: &str, force: bool) -> Result<bool, Error> {
     if !force {
         if stdin().is_terminal() {
-            let overwrite = Confirm::new()
-                .with_prompt(format!(
-                    "a secret named {name} already exists — overwrite it?"
-                ))
-                .default(false)
-                .interact()
-                .map_err(|error| {
-                    VerdictSnafu {
-                        message: format!("could not ask to overwrite: {error}"),
-                    }
-                    .build()
-                })?;
+            let overwrite = Confirm::new(&format!(
+                "a secret named {name} already exists — overwrite it?"
+            ))
+            .with_default(false)
+            .prompt()
+            .map_err(|error| {
+                VerdictSnafu {
+                    message: format!("could not ask to overwrite: {error}"),
+                }
+                .build()
+            })?;
             return Ok(overwrite);
         } else {
             return Err(VerdictSnafu {
@@ -488,20 +490,19 @@ async fn offer_batch_restart(
         Choice::Skip => return Ok(None),
         Choice::Ask => {
             let count = walkers.len();
-            let go = Confirm::new()
-                .with_prompt(format!(
-                    "restart {} process{} with the new value?",
-                    count,
-                    plural(count)
-                ))
-                .default(false)
-                .interact()
-                .map_err(|error| {
-                    VerdictSnafu {
-                        message: format!("could not ask to restart: {error}"),
-                    }
-                    .build()
-                })?;
+            let go = Confirm::new(&format!(
+                "restart {} process{} with the new value?",
+                count,
+                plural(count)
+            ))
+            .with_default(false)
+            .prompt()
+            .map_err(|error| {
+                VerdictSnafu {
+                    message: format!("could not ask to restart: {error}"),
+                }
+                .build()
+            })?;
             if !go {
                 return Ok(None);
             }
@@ -664,16 +665,12 @@ fn check_name(name: &str) -> Result<(), Error> {
 /// refused by the prompt itself. The buffer comes back wrapped: the
 /// wipe is its drop.
 fn prompt_value(name: &str) -> Result<Zeroizing<String>, Error> {
-    Password::new()
-        .with_prompt(format!("a value for secret {name}"))
-        .interact()
-        .map(Zeroizing::new)
-        .map_err(|error| {
-            VerdictSnafu {
-                message: format!("could not read the secret: {error}"),
-            }
-            .build()
-        })
+    prompt::value(name).map_err(|error| {
+        VerdictSnafu {
+            message: format!("could not read the secret: {error}"),
+        }
+        .build()
+    })
 }
 
 /// The pipe door: stdin to EOF, one trailing newline trimmed — IN
