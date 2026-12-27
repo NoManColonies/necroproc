@@ -1,5 +1,7 @@
 use super::*;
 use crate::common::decode::Paint;
+use crate::screen::bold_at;
+use crate::screen::dim_at;
 use portable_pty::PtySize;
 
 #[test]
@@ -49,10 +51,48 @@ fn slash_freezes_before_the_first_key_and_hardcopies_the_committed_page() {
     assert_eq!(screen.matches("@@@ 13 ").count(), 1);
     assert!(screen.contains("@@@ end"));
     assert!(!screen.contains("p unpin") && !screen.contains("z freeze"));
-    assert_eq!(fg_at(&captured, 24, 80, 3, 0), Paint::Idx(6));
     assert!(!screen.contains("verse 26"));
-    click_at(&mut writer, 70, line_row_of(&captured, "@@@ end"));
     let opening = line_row_of(&captured, "@@@ 13 ");
+    let end = line_row_of(&captured, "@@@ end");
+    let check_rules = |hovered: bool| {
+        let start = std::time::Instant::now();
+        loop {
+            let frame = decode::screen(&captured.lock().unwrap(), 24, 80);
+            let style = |row: u16, col| {
+                let y = row - 1;
+                (
+                    frame.cell(y, col).unwrap().fg(),
+                    bold_at(&frame, y, col),
+                    dim_at(&frame, y, col),
+                )
+            };
+            let dim = (Paint::Default, false, true);
+            let expected = if hovered {
+                (Paint::Idx(6), true, false)
+            } else {
+                dim
+            };
+            if [0, 69, 79]
+                .into_iter()
+                .all(|col| style(opening, col) == expected && style(end, col) == dim)
+            {
+                return;
+            }
+            assert!(
+                start.elapsed() < WAIT_BUDGET,
+                "hovered={hovered}, opening={:?}, end={:?}",
+                style(opening, 0),
+                style(end, 0)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    check_rules(false);
+    move_at(&mut writer, 70, opening);
+    check_rules(true);
+    move_at(&mut writer, 70, end);
+    check_rules(false);
+    click_at(&mut writer, 70, end);
     move_at(&mut writer, 70, opening);
     click_at(&mut writer, 70, opening);
     wait_until(&captured, &["@@@ 16 ", "verse 24", "10 matches ↑ 1"]);

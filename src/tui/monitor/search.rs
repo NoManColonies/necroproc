@@ -6,7 +6,6 @@ use crossterm::event::KeyCode;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Position;
 use ratatui::layout::Rect;
-use ratatui::style::Color;
 use ratatui::style::Modifier;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -181,7 +180,10 @@ impl Page {
         {
             buf.set_style(
                 Rect::new(body.x, pos.y, body.width, 1),
-                Style::new().add_modifier(Modifier::BOLD),
+                Style::new()
+                    .fg(theme::working())
+                    .remove_modifier(Modifier::DIM)
+                    .add_modifier(Modifier::BOLD),
             );
         }
     }
@@ -385,12 +387,6 @@ impl Page {
 }
 
 fn separator(grid: &mut Window, y: u16, position: Option<usize>) {
-    let ink = match theme::working() {
-        Color::Cyan => Paint::Idx(6),
-        Color::Indexed(i) => Paint::Idx(i),
-        Color::Rgb(r, g, b) => Paint::Rgb(r, g, b),
-        _ => Paint::Default,
-    };
     let head = position.map_or_else(|| "@@@ end ".to_owned(), |n| format!("@@@ {n} "));
     let mut chars = head.chars();
     for x in 0..grid.cols() {
@@ -398,7 +394,12 @@ fn separator(grid: &mut Window, y: u16, position: Option<usize>) {
         grid.put(
             y,
             x,
-            Cell::new(glyph.encode_utf8(&mut [0; 4]), ink, Paint::Default, 0),
+            Cell::new(
+                glyph.encode_utf8(&mut [0; 4]),
+                Paint::Default,
+                Paint::Default,
+                Cell::DIM,
+            ),
         );
     }
 }

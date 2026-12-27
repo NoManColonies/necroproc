@@ -21,7 +21,7 @@ fn motion(column: u16, row: u16) -> MouseEvent {
 }
 
 #[test]
-fn search_rule_hover_only_changes_bold_and_only_left_press_expands() {
+fn search_rule_hover_turns_dim_to_bold_cyan_and_only_left_press_expands() {
     use crossterm::event::MouseButton;
     use ratatui::buffer::Buffer;
     use ratatui::style::Modifier;
@@ -33,7 +33,9 @@ fn search_rule_hover_only_changes_bold_and_only_left_press_expands() {
         monitor.search_key(KeyCode::Char(c)).unwrap();
     }
     let body = Rect::new(2, 3, 20, 14);
-    let plain = Buffer::empty(Rect::new(0, 0, 24, 20));
+    let mut plain = Buffer::empty(Rect::new(0, 0, 24, 20));
+    let rule = Rect::new(2, 3, 20, 1);
+    plain.set_style(rule, Style::new().add_modifier(Modifier::DIM));
     let paint = |monitor: &mut Monitor| {
         let mut buf = plain.clone();
         let page = monitor.search.as_mut().unwrap();
@@ -50,8 +52,11 @@ fn search_rule_hover_only_changes_bold_and_only_left_press_expands() {
     send(pos, &mut monitor, &mut state);
     let mut bold = plain.clone();
     bold.set_style(
-        Rect::new(2, 3, 20, 1),
-        Style::new().add_modifier(Modifier::BOLD),
+        rule,
+        Style::new()
+            .fg(crate::tui::theme::working())
+            .add_modifier(Modifier::BOLD)
+            .remove_modifier(Modifier::DIM),
     );
     assert_eq!(paint(&mut monitor), bold);
     assert_eq!(monitor.freeze_page(14, 20), copy);

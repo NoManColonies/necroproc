@@ -164,7 +164,6 @@ fn context_from_history_with_full_width_rules_marks_and_hardcopy() {
     let grid = page.window(20, 12);
     for (y, position) in [(0, 47), (8, 41)] {
         assert_eq!(row(grid, y), format!("@@@ {position} ─────"));
-        assert!((0..12).all(|x| grid.cell(y, x).unwrap().fg() == Paint::Idx(6)));
     }
     assert_eq!(row(grid, 1), "row 2");
     assert_eq!(row(grid, 7), "row 8");
@@ -181,6 +180,25 @@ fn context_from_history_with_full_width_rules_marks_and_hardcopy() {
     assert!(copy.contains("\x1b[34;41mHit\x1b[31;44mHIT"));
     assert!(copy.contains("\x1b[7mhit"));
     assert_eq!(row(page.window(10, 2), 0), "@@");
+}
+
+#[test]
+fn numbered_and_end_rules_stay_dim_across_the_grid_and_hardcopy() {
+    let mut m = capture(&[49]);
+    let page = m.search.as_mut().unwrap();
+    let grid = page.window(10, 12);
+    for (y, text) in [(0, "@@@ 3 ──────"), (5, "@@@ end ────")] {
+        assert_eq!(row(grid, y), text);
+        for x in 0..grid.cols() {
+            let cell = grid.cell(y, x).unwrap();
+            assert_eq!((cell.fg(), cell.bg()), (Paint::Default, Paint::Default));
+            assert!(cell.dim() && !cell.bold());
+        }
+    }
+    let copy = page.hardcopy(10, 12);
+    assert!(copy.contains("\x1b[2m@@@ 3 ──────"), "{copy:?}");
+    assert!(copy.contains("\x1b[2m@@@ end ────"), "{copy:?}");
+    assert!(!copy.contains("\x1b[36m"));
 }
 
 #[test]

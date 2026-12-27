@@ -1656,7 +1656,9 @@ daemon's boot geometry and leaves dependency processes unchanged.
   Its results merge touching three-row context ranges in chronological
   order. The viewport starts at the tail and counts rows up from there.
   Only visible rows become cells; the renderer and `z` read the same grid
-  of colored context, inverted hits and cyan position rules.
+  of colored context, inverted hits and dim position rules. Hovering over
+  a numbered rule paints the full row in bold cyan. The frozen grid and
+  hardcopy keep the dim style, as does `@@@ end`.
 - **The Herdr integration** — an opt-in masquerade: when the TUI runs
   inside a Herdr pane (the pane environment Herdr hands every
   process) and `integration.herdr.enabled` stands in the config, the
