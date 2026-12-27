@@ -37,14 +37,15 @@ fn workspace_tabular_keyboard_and_mouse_address_the_same_entries() {
         reader_thread,
     } = spawn_tabular(&dir, &[], &[]);
     let mut writer = master.take_writer().unwrap();
-    wait_until(&captured, &["▼ team", "team/api"]);
+    wait_until(&captured, &["▼ team", " api "]);
+    assert!(!screen_text(&captured).contains("team/api"));
     writer.write_all(b"\x1b[B").unwrap();
     wait_footer(&captured, "enter collapse");
     writer.write_all(b" pr\r").unwrap();
     wait_footer(&captured, "enter expand");
-    wait_until_gone(&captured, "team/api");
+    wait_until_gone(&captured, " api ");
     click_at(&mut writer, 8, 2);
-    wait_until(&captured, &["▼ team", "team/api", "enter collapse"]);
+    wait_until(&captured, &["▼ team", " api ", "enter collapse"]);
     writer.write_all(b"\x1b[B").unwrap();
     wait_footer(&captured, "enter menu");
     writer.write_all(b"q").unwrap();

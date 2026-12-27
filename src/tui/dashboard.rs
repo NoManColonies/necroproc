@@ -320,7 +320,8 @@ pub(super) fn column_facts(summaries: &[ProcessSummary]) -> (u16, u16) {
     let mut widest_name = 0;
     let mut widest_preset = 1; // the `—` speaks even over a presetless horde
     for summary in summaries {
-        widest_name = widest_name.max(summary.name.to_string().width() as u16);
+        let (group, local) = workspace::labels(summary);
+        widest_name = widest_name.max(group.unwrap_or_default().width().max(local.width()) as u16);
         let preset = summary
             .active_preset
             .as_ref()

@@ -44,6 +44,14 @@ fn workspace_entries_filter_fold_clamp_and_retire() {
 
 #[test]
 fn workspace_marker_styles_hints_and_widths() {
+    let mut process = summary("cool space/api", State::Idle);
+    process.pinned = true;
+    let (widest, preset) = super::super::column_facts(std::slice::from_ref(&process));
+    assert_eq!(widest, 10);
+    assert_eq!(
+        super::super::column_facts(&[summary("a/worker", State::Idle)]).0,
+        6
+    );
     for (folded, arrow, verb) in [(false, "▼", "collapse"), (true, "▶\u{fe0e}", "expand")] {
         assert_eq!(arrow.width(), 1);
         let entry = Entry::Marker {
@@ -59,15 +67,15 @@ fn workspace_marker_styles_hints_and_widths() {
         ] {
             for width in [80, 120] {
                 let rows = table_rows(
-                    &[entry],
+                    &[entry, Entry::Process(&process)],
                     &StatsFrame::unsampled(),
                     &crate::cli::glyphs::Glyphs::ASCII,
                     selected,
                     hover,
                     show_disk(width),
                 );
-                let (air, widths) = columns(width, 14, 7);
-                let mut terminal = Terminal::new(TestBackend::new(width, 2)).unwrap();
+                let (air, widths) = columns(width, widest, preset);
+                let mut terminal = Terminal::new(TestBackend::new(width, 3)).unwrap();
                 terminal
                     .draw(|f| {
                         f.render_widget(
@@ -79,7 +87,13 @@ fn workspace_marker_styles_hints_and_widths() {
                     })
                     .unwrap();
                 let buf = terminal.backend().buffer();
-                let text = screen(&terminal).pop().unwrap();
+                let lines = screen(&terminal);
+                let text = &lines[1];
+                let pin = lines[2].find('*').unwrap() as u16;
+                let name = lines[0].find("name").unwrap() as u16;
+                assert_eq!(buf[(pin, 1)].symbol(), arrow);
+                assert_eq!(buf[(name, 1)].symbol(), "c");
+                assert!(lines[2][usize::from(name)..].starts_with("api "));
                 assert_eq!(
                     text.split_whitespace().collect::<String>(),
                     format!(

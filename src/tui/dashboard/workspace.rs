@@ -32,8 +32,18 @@ impl Entry<'_> {
     }
 }
 
+/// Labels for the two table rows. Keep the full name on the summary for
+/// search, telemetry and actions.
+pub(super) fn labels(summary: &ProcessSummary) -> (Option<&str>, &str) {
+    let name = summary.name.as_str();
+    match name.split_once('/') {
+        Some((group, local)) => (Some(group), local),
+        None => (None, name),
+    }
+}
+
 fn workspace(summary: &ProcessSummary) -> Option<&str> {
-    summary.name.as_str().split_once('/').map(|(name, _)| name)
+    labels(summary).0
 }
 
 impl DashboardDriver {

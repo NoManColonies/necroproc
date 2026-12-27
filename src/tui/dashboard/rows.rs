@@ -115,7 +115,7 @@ pub(super) fn table_row(
     let cells = [
         mark_cell,
         pin_cell,
-        Cell::from(Span::raw(summary.name.to_string())),
+        Cell::from(super::workspace::labels(summary).1.to_owned()),
         dim_cell(
             summary
                 .active_preset
@@ -218,7 +218,8 @@ pub(in crate::tui) fn table_rows(
                     if mark.is_some() {
                         cells[0] = Cell::from(Span::styled(">", style));
                     }
-                    cells[2] = Cell::from(Span::styled(format!("{arrow} {name}"), style));
+                    cells[1] = Cell::from(Span::styled(arrow, style));
+                    cells[2] = Cell::from(Span::styled((*name).to_owned(), style));
                     if tail.is_some() {
                         *cells.last_mut().unwrap() = Cell::from(Span::styled("<", style));
                     }

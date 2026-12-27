@@ -1050,7 +1050,9 @@ invisible filter is a trap), and an applied config re-fetches the
 registry — a refresh that removes the seated category resets with it.
 
 The dashboard table and `necroproc tabular` group qualified names
-under `▼ workspace` markers in name order. Bare processes appear in
+under `▼ workspace` markers in name order. The arrow occupies the pin
+column. Workspace and process names align in the name column, with the
+workspace prefix omitted from process rows. Bare processes appear in
 that order without a marker. Click a marker or press `Enter` on it to
 collapse (`▶︎`) or expand (`▼`) the group. Right-click selects the
 marker. A marker is dim at rest, yellow when selected and cyan under

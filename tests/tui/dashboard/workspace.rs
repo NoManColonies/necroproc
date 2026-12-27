@@ -35,7 +35,7 @@ fn workspace_markers_share_the_cursor_and_keep_folds_across_tabs() {
         reader_thread,
     } = spawn_tui(&dir, &[], &[]);
     let mut writer = master.take_writer().unwrap();
-    wait_until(&captured, &["▼ cool", "cool/api", "root"]);
+    wait_until(&captured, &["▼ cool", " api ", "root"]);
     let row = line_row_of(&captured, "▼ cool");
     let wait_color = |color: u8, hovered: bool| {
         let start = Instant::now();
@@ -73,7 +73,7 @@ fn workspace_markers_share_the_cursor_and_keep_folds_across_tabs() {
         !screen_text(&captured)
             .lines()
             .skip(usize::from(row))
-            .any(|line| line.contains("cool/api"))
+            .any(|line| line.contains(" api "))
     );
     writer.write_all(b" pr2").unwrap();
     wait_slide_landed();
