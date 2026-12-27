@@ -118,12 +118,14 @@ fn walk(
     if let Some(dir) = declared.as_deref() {
         agg.insert(String::from("PWD"), dir.to_string_lossy().into_owned());
     }
-    if !resolve_file_layer(
-        &instruction.env.process_env_files,
-        &mut agg,
-        &instruction.config_dir,
-        &mut env_files,
-    ) {
+    if instruction.implicit_default
+        && !resolve_file_layer(
+            &instruction.env.process_env_files,
+            &mut agg,
+            &instruction.config_dir,
+            &mut env_files,
+        )
+    {
         return (env_files, Vec::new(), None);
     }
     // The process map joins where the law seats it — after the cwd

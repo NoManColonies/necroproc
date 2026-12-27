@@ -283,10 +283,23 @@ fn build_instruction(
     // path (or an undeclared cwd) rides unchecked, re-expanded + re-read
     // fresh at every walk. Either way the RAW form rides the
     // instruction — the spawn path owns the expansion.
+    let hook_anchor = |local: Option<&Path>| {
+        // A relative hook `cwd` anchors at the preset's effective
+        // directory, as the spawn's hook build resolves it.
+        let cwd = match local {
+            Some(path) => preset
+                .cwd
+                .as_deref()
+                .map(|cwd| cwd.join(path))
+                .unwrap_or_else(|| path.to_path_buf()),
+            None => preset.cwd.clone()?,
+        };
+        cwd_anchor(Some(&cwd))
+    };
     for hook in preset.pre_spawn.iter().chain(&preset.postmortem) {
         resolve_env_files(
             &hook.env_files,
-            cwd_anchor(hook.cwd.as_deref().or(preset.cwd.as_deref())).as_deref(),
+            hook_anchor(hook.cwd.as_deref()).as_deref(),
             true,
             home,
         )?;
@@ -302,7 +315,7 @@ fn build_instruction(
     {
         resolve_env_files(
             &hook.env_files,
-            cwd_anchor(hook.cwd.as_deref().or(preset.cwd.as_deref())).as_deref(),
+            hook_anchor(hook.cwd.as_deref()).as_deref(),
             true,
             home,
         )?;

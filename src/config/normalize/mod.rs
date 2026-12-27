@@ -117,14 +117,17 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     let mut processes = BTreeMap::new();
     for process in &config.processes {
         let name = ProcessName::new(process.name.clone());
-        // Anchoring follows the declaration: a process's relative paths
-        // anchor against ITS declaring file's directory; the root's
-        // `dir` stays the `[server]` anchor. A process the composition
-        // does not track (a hand-built config) anchors at the root.
+        // Anchoring follows the declaration: the composer records the
+        // directory each file's processes and tasks resolve against —
+        // its workspace `cwd` where one is set, else the file's own
+        // directory; the root's `dir` stays the `[server]` anchor. A
+        // process the composition does not track (a hand-built config)
+        // anchors at the root.
         let anchor: PathBuf = composition
             .files
             .get(&name)
-            .and_then(|file| file.parent().map(Path::to_path_buf))
+            .and_then(|file| composition.anchors.get(file))
+            .cloned()
             .unwrap_or_else(|| dir.clone());
         let normalized = normalize_process(process, &anchor, home, "pre_spawn")?;
         processes.insert(name, normalized);
@@ -141,7 +144,7 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
         let anchor = composition
             .files
             .get(&name)
-            .and_then(|p| p.parent())
+            .and_then(|file| composition.anchors.get(file))
             .unwrap_or(&dir);
         let node = normalize_process(&process, anchor, home, "before_init")?;
         check_categories(std::slice::from_ref(&process), &composition)?;

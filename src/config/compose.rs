@@ -9,6 +9,11 @@
 //!   relative includes anchor to the nested file, never the root).
 //!   `~` expands (every other path field's law); a path with `$`
 //!   refuses (includes are literal, no env expansion).
+//! - **The workspace base belongs to processes and tasks alone** — a
+//!   file's `workspace.cwd` (its own or the root's) is the anchor of
+//!   every relative path inside its `processes` and `tasks`, applied
+//!   after `$VAR` expansion. `includes`, `server`, `ui` and
+//!   `integration` keep the file's own directory.
 //! - **Include-once** — a visited set of canonicalized absolute paths;
 //!   a target already composed is skipped, so cycles break free
 //!   silently. Read-before-canonicalize: a missing include is a read
@@ -73,6 +78,10 @@ pub struct Composition {
     /// file resolves, lexical otherwise).
     pub(crate) files: BTreeMap<ProcessName, PathBuf>,
     pub(crate) workspace_required: bool,
+    /// File → the anchor of its processes' and tasks' relative paths:
+    /// the effective `workspace.cwd` where one is set, else the file's
+    /// own directory. `includes` and the root-only sections never read it.
+    pub(crate) anchors: BTreeMap<PathBuf, PathBuf>,
     /// File → that file's own category registry, declaration order,
     /// in-file duplicates already dropped (first seat). The usage
     /// law's lookup: a process may only name entries in its OWN
@@ -158,6 +167,7 @@ struct Walker {
     visited: BTreeSet<PathBuf>,
     files: BTreeMap<ProcessName, PathBuf>,
     workspaces: super::workspace::Declarations,
+    anchors: BTreeMap<PathBuf, PathBuf>,
     categories: BTreeMap<PathBuf, Vec<CategoryName>>,
     composed: Vec<(PathBuf, String)>,
     processes: Vec<Process>,
@@ -272,18 +282,38 @@ impl Walker {
         // including a root cwd inherited by a nested file.
         self.deprecations
             .extend(deprecate::lint(&text, &canonical, workspace.as_ref()));
+        // THE BASE: the workspace cwd where the file has one, else the
+        // file's own directory. It anchors every relative path in the
+        // file's processes and tasks; the spawn applies it AFTER `$VAR`
+        // expansion, so a variable holding an absolute path stands.
+        let file_dir = canonical
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| canonical.clone());
+        let base = workspace.as_ref().and_then(|ws| ws.cwd.as_deref());
+        let anchor = match base {
+            Some(cwd) => super::anchor_path(cwd, &file_dir, home),
+            None => file_dir,
+        };
+        self.anchors.insert(canonical.clone(), anchor);
         let member = |name| super::workspace::member(&canonical, workspace.as_ref(), name);
-        let cwd = || workspace.as_ref().and_then(|ws| ws.cwd.clone());
+        // A member with no `cwd` of its own runs at the base. Under a
+        // workspace cwd the instruction carries that as `.`, so the
+        // wire speaks it; without one, nothing is declared.
+        let inherited = base.map(|_| Path::new("."));
         // The name map's birthplace: a repeated process name — same
         // file or another file — names the PRIOR declaring file; a
         // repeated preset within its process names the file too.
         for mut process in config.processes {
             process.name = member(process.name)?;
             if process.presets.is_empty() {
-                process.cwd = process.cwd.or_else(cwd);
+                process.cwd = process.cwd.or_else(|| inherited.map(Path::to_path_buf));
             } else {
                 for preset in &mut process.presets {
-                    preset.cwd = preset.cwd.take().or_else(cwd);
+                    preset.cwd = preset
+                        .cwd
+                        .take()
+                        .or_else(|| inherited.map(Path::to_path_buf));
                 }
             }
             let name = ProcessName::new(process.name.clone());
@@ -310,7 +340,7 @@ impl Walker {
         }
         for mut task in config.tasks {
             task.name = member(task.name)?;
-            task.cwd = task.cwd.or_else(cwd);
+            task.cwd = task.cwd.or_else(|| inherited.map(Path::to_path_buf));
             let name = ProcessName::new(task.name.clone());
             if let Some(file) = self.files.insert(name.clone(), canonical.clone()) {
                 return DuplicateProcessSnafu { name, file }.fail();
@@ -355,6 +385,7 @@ impl Walker {
         Composition {
             files: self.files,
             workspace_required: self.workspaces.required(),
+            anchors: self.anchors,
             categories: self.categories,
             category_registry,
             composed: self.composed,

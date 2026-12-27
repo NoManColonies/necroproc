@@ -15,7 +15,9 @@ use crate::error::config::WorkspaceSnafu;
 pub struct Workspace {
     /// Nonempty name without `/`. `default` and `current` are reserved.
     pub name: String,
-    /// Fallback for processes, presets and tasks, relative to their declaring file.
+    /// Base for relative paths in this file's processes and tasks, anchored
+    /// at the declaring file. A member with no `cwd` runs here; a relative
+    /// path resolves against this directory after `$VAR` expansion.
     pub cwd: Option<PathBuf>,
 }
 

@@ -32,18 +32,23 @@ tasks:
     let instruction = |process: &str, preset: &str| {
         &config.processes[&name(process)].presets[&PresetName::new(preset)]
     };
+    // The carried spelling stays the member's own; the base is the anchor.
     for (body, cwd) in [
-        (instruction("db", "default"), "work"),
+        (instruction("db", "default"), "."),
         (instruction("api", "default"), "custom"),
-        (instruction("app", "prod"), "work"),
+        (instruction("app", "prod"), "."),
         (instruction("app", "dev"), "dev"),
-        (&config.tasks[&name("job")], "work"),
+        (&config.tasks[&name("job")], "."),
         (&config.tasks[&name("local")], "task"),
     ] {
         assert_eq!(body.cwd.as_deref(), Some(Path::new(cwd)));
-        if body.process != name("db") {
-            assert_eq!(body.config_dir, dir.join("sub").canonicalize().unwrap());
-        }
+        // Each file's base is its own workspace cwd, anchored at that file.
+        let expected = if body.process == name("db") {
+            dir.canonicalize().unwrap()
+        } else {
+            dir.join("sub").canonicalize().unwrap()
+        };
+        assert_eq!(body.config_dir, expected.join("work"));
     }
     for body in [
         instruction("app", "prod"),
@@ -53,6 +58,97 @@ tasks:
         assert_eq!(body.depends_on, [name("db")]);
     }
     assert_eq!(instruction("api", "default").conflict_with, [name("db")]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn workspace_parent_is_the_base_for_relative_member_paths() {
+    let dir = temp_dir("workspace-parent");
+    let root = dir.join("config/root.yaml");
+    write(&dir.join("common.env"), "VALUE=1\n");
+    write(
+        &root,
+        r#"
+workspace: {name: root, cwd: ..}
+processes:
+  - {name: postgres, cmd: ./target/debug/poltergeist, cwd: ., snapshot_file: postgres.log}
+  - {name: sibling, cmd: run, cwd: services/api}
+  - {name: home, cmd: run, cwd: "~/bin"}
+  - {name: absolute, cmd: run, cwd: /opt}
+  - {name: dynamic, cmd: run, cwd: $ROOT/app}
+  - name: layered
+    env_files: ['$FILE', common.env]
+    presets: [{name: dev, cmd: run}]
+"#,
+    );
+    let loaded = load(&root).unwrap();
+    // Nothing is joined at load: the spawn expands first and anchors a
+    // relative result at the base, so an absolute variable stands.
+    let layered = loaded
+        .config
+        .processes
+        .iter()
+        .find(|process| process.name == "root/layered")
+        .unwrap();
+    let files: Vec<_> = layered.env_files.iter().map(|file| file.path()).collect();
+    assert_eq!(files, [Path::new("$FILE"), Path::new("common.env")]);
+    let config = normalize(loaded, &dir).unwrap();
+    let base = dir.canonicalize().unwrap();
+    let body = |name: &str, preset: &str| {
+        &config.processes[&ProcessName::new(format!("root/{name}"))].presets
+            [&PresetName::new(preset)]
+    };
+    assert_eq!(
+        body("postgres", "default").snapshot_file,
+        Some(base.join("postgres.log"))
+    );
+    for (name, preset, cwd) in [
+        ("postgres", "default", "."),
+        ("sibling", "default", "services/api"),
+        ("home", "default", "~/bin"),
+        ("absolute", "default", "/opt"),
+        ("dynamic", "default", "$ROOT/app"),
+        ("layered", "dev", "."),
+    ] {
+        let body = body(name, preset);
+        assert_eq!(body.cwd.as_deref(), Some(Path::new(cwd)));
+        assert_eq!(body.config_dir, base, "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn includes_and_server_keep_the_file_directory_under_a_workspace() {
+    let dir = temp_dir("workspace-exempt");
+    let root = dir.join("config/root.yaml");
+    write(
+        &dir.join("config/nested.yaml"),
+        "processes: [{name: api, cmd: run, cwd: .}]\n",
+    );
+    write(
+        &root,
+        r#"
+workspace: {name: root, cwd: ..}
+includes: [nested.yaml]
+server: {socket: local.sock}
+"#,
+    );
+    let loaded = load(&root).unwrap();
+    let nested = dir.join("config/nested.yaml").canonicalize().unwrap();
+    assert_eq!(
+        loaded.composition.paths(),
+        vec![root.canonicalize().unwrap(), nested]
+    );
+    assert_eq!(
+        loaded.config.server.as_ref().unwrap().socket.as_deref(),
+        Some(Path::new("local.sock"))
+    );
+    let config = normalize(loaded, &dir).unwrap();
+    assert_eq!(
+        config.processes[&ProcessName::new("root/api")].presets[&PresetName::new("default")]
+            .config_dir,
+        dir.canonicalize().unwrap()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

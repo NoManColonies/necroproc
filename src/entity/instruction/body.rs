@@ -623,9 +623,10 @@ pub struct ProcessInstruction {
     /// runs where the chain's `PWD` points — the config dir unless a
     /// layer above wrote the variable (121's fallback).
     pub cwd: Option<PathBuf>,
-    /// The config file's directory — the anchor the spawn path applies
-    /// to every relative path AFTER expansion (a `$VAR` may hold a
-    /// relative path; the config-dir rule spans it).
+    /// The member's anchor: the declaring file's workspace `cwd` where one
+    /// is set, else the config file's directory. The spawn path applies it
+    /// to every relative path AFTER expansion (a `$VAR` may hold a relative
+    /// path, which resolves against it, or an absolute one, which stands).
     pub config_dir: PathBuf,
     /// RAW env layers — resolved fresh at EVERY spawn.
     pub env: EnvLayers,

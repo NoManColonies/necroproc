@@ -2,6 +2,83 @@ use crate::common::*;
 use crate::helpers::*;
 
 #[test]
+fn workspace_paths_expand_first_then_merge_with_the_base() {
+    let dir = temp_e2e_dir("workspace-paths-");
+    let root = dir.join("necroproc.yaml");
+    let work = dir.join("work");
+    let socket = dir.join("local.sock");
+    std::fs::create_dir_all(work.join("service/hook")).unwrap();
+    std::fs::create_dir(dir.join("outside")).unwrap();
+    // `server` is outside the workspace: its file and socket stay beside
+    // the config. Its variables feed the expansions below.
+    std::fs::write(
+        dir.join("server.env"),
+        format!(
+            "SERVER_VALUE=server\nREL=service\nREL_FILE=rel.env\nABS={}\nABS_FILE={}\n",
+            dir.join("outside").display(),
+            work.join("common.env").display()
+        ),
+    )
+    .unwrap();
+    for (path, value) in [
+        ("rel.env", "FROM_REL=rel"),
+        ("common.env", "FROM_ABS=abs"),
+        ("service/local.env", "LOCAL_VALUE=local"),
+        ("service/hook/setup.env", "SETUP_VALUE=setup"),
+    ] {
+        std::fs::write(work.join(path), value).unwrap();
+    }
+    std::fs::write(
+        &root,
+        r#"
+workspace: {name: ops, cwd: work}
+server: {socket: local.sock, env_files: [server.env]}
+processes:
+  - name: api
+    env_files: ['$REL_FILE', '$ABS_FILE']
+    presets:
+      - name: dev
+        cwd: $REL
+        env_files: [local.env]
+        cmd: /bin/sh
+        args: ['-c', 'echo "$SERVER_VALUE/$FROM_REL/$FROM_ABS/$LOCAL_VALUE"; exec /bin/sleep 60']
+        pre_spawn:
+          - cwd: hook
+            env_files: [setup.env]
+            cmd: /bin/touch
+            args: ['$SETUP_VALUE']
+  - name: elsewhere
+    cwd: $ABS
+    cmd: /bin/sh
+    args: ['-c', 'pwd; exec /bin/sleep 60']
+  - name: literal
+    cwd: service
+    cmd: /bin/sh
+    args: ['-c', 'pwd; exec /bin/sleep 60']
+tasks:
+  - {name: report, cwd: service, env_files: [local.env], cmd: /bin/echo, args: ['$LOCAL_VALUE']}
+"#,
+    )
+    .unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&root, &[]));
+    assert!(wait_for_socket(&socket));
+    let cli = |verb: &str, name: &str| {
+        let out = run_cli(&dir, &[verb, name, "--config", root.to_str().unwrap()]);
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    cli("pin", "api");
+    wait_for_dump(&socket, "ops%2Fapi", "server/rel/abs/local");
+    assert!(work.join("service/hook/setup").exists());
+    // An absolute expansion stands; a relative one merges with the base.
+    cli("pin", "elsewhere");
+    wait_for_dump(&socket, "ops%2Felsewhere", "/outside");
+    cli("pin", "literal");
+    wait_for_dump(&socket, "ops%2Fliteral", "/work/service");
+    assert!(cli("exec", "report").contains("local"));
+}
+
+#[test]
 fn workspace_qualified_verbs_and_cross_file_gates() {
     let dir = temp_e2e_dir("workspace-verbs-");
     let socket = dir.join("daemon.sock");
@@ -27,6 +104,7 @@ workspace: {name: cool space, cwd: work}
 categories: [local]
 processes:
   - name: api
+    cwd: .
     cmd: /bin/sh
     args: ['-c', 'pwd; exec /bin/sleep 60']
     depends_on: [db, other/cache, default/api]
@@ -55,7 +133,7 @@ tasks:
     assert_eq!(snapshot["root_workspace"], "default");
     assert_eq!(snapshot["workspace_required"], true);
     let api = "cool space/api";
-    assert_eq!(summary(&snapshot, api)["cwd"], "work");
+    assert_eq!(summary(&snapshot, api)["cwd"], ".");
     assert_eq!(
         summary(&snapshot, api)["depends_on"],
         serde_json::json!(["cool space/db", "other/cache", "api"])
@@ -143,23 +221,25 @@ fn workspace_root_alias_and_apply_follow_the_respected_config() {
 }
 
 #[test]
-fn workspace_cwd_apply_restarts_only_inheriting_members() {
+fn workspace_cwd_apply_restarts_the_members_it_anchors() {
     let dir = temp_e2e_dir("workspace-cwd-");
     let socket = dir.join("daemon.sock");
     let root = dir.join("necroproc.yaml");
     let write = |cwd: &str| {
-        std::fs::create_dir(dir.join(cwd)).unwrap();
+        std::fs::create_dir_all(dir.join(cwd).join("service")).unwrap();
         std::fs::write(
             &root,
             format!(
                 r#"
 server: {{socket: {}}}
 workspace: {{name: ops, cwd: {cwd}}}
+includes: [other.yaml]
 processes:
-  - {{name: fixed, cmd: /bin/sleep, args: ['60'], cwd: .}}
+  - {{name: fixed, cmd: /bin/sleep, args: ['60'], cwd: /}}
   - name: inherited
     presets:
       - name: dev
+        cwd: service
         cmd: /bin/sh
         args: ['-c', 'pwd; exec /bin/sleep 60']
 "#,
@@ -169,25 +249,42 @@ processes:
         .unwrap();
     };
     write("before");
+    std::fs::write(
+        dir.join("other.yaml"),
+        "workspace: {name: other}\nprocesses: [{name: untouched, cmd: /bin/sleep, args: ['60']}]\n",
+    )
+    .unwrap();
     let _daemon = Daemon::spawn(&mut spawn_daemon(&root, &[]));
     assert!(wait_for_socket(&socket));
-    post_json(&socket, "/pin", r#"{"names":["fixed","inherited"]}"#);
-    wait_for_dump(&socket, "ops%2Finherited", "/before");
-    wait_for_process(&socket, "ops/fixed", |p| p["state"] == "alive");
+    post_json(
+        &socket,
+        "/pin",
+        r#"{"names":["ops/fixed","ops/inherited","other/untouched"]}"#,
+    );
+    wait_for_dump(&socket, "ops%2Finherited", "/before/service");
+    for name in ["ops/fixed", "other/untouched"] {
+        wait_for_process(&socket, name, |p| p["state"] == "alive");
+    }
     let before = processes(&socket);
     write("after");
     wait_for_pending(&socket);
     let (_, reply) = post_json(&socket, "/config/apply", "");
     let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
-    assert_eq!(
-        reply["diff"]["restarted"],
-        serde_json::json!(["ops/inherited"])
-    );
-    wait_for_dump(&socket, "ops%2Finherited", "/after");
+    // The base anchors every member of its workspace, so each one
+    // restarts; the other workspace's member never moved.
+    let mut restarted: Vec<String> = reply["diff"]["restarted"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap().to_owned())
+        .collect();
+    restarted.sort();
+    assert_eq!(restarted, ["ops/fixed", "ops/inherited"]);
+    wait_for_dump(&socket, "ops%2Finherited", "/after/service");
     let after = processes(&socket);
     assert_eq!(
-        summary(&after, "ops/fixed")["pid"],
-        summary(&before, "ops/fixed")["pid"]
+        summary(&after, "other/untouched")["pid"],
+        summary(&before, "other/untouched")["pid"]
     );
     assert_eq!(summary(&after, "ops/inherited")["pinned"], true);
 }

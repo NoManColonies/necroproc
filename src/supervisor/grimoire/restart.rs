@@ -860,7 +860,9 @@ fn turn_watch_over(
 /// apply's classification? The role re-derivation (the running preset's
 /// name is gone from the
 /// fresh vocabulary) or a restart-classified execution change (`cmd`, `cwd`,
-/// `args`, `env`, `env_whitelist`, `strip_env_prefixes`, `secrets`) on a RUNNING attempt. Shared by the diff DTO's
+/// `args`, `env`, `env_whitelist`, `strip_env_prefixes`, `secrets`) on a RUNNING attempt,
+/// or a moved anchor — `config_dir`, the workspace base every relative
+/// path of the body resolves against. Shared by the diff DTO's
 /// `restarted` classification and the walk itself, so the fact the
 /// apply SPEAKS and the action the walks TAKE can never disagree.
 fn restarts_by_diff(
@@ -877,6 +879,7 @@ fn restarts_by_diff(
         Some(fresh) => {
             fresh.cmd != birth.cmd
                 || fresh.cwd != birth.cwd
+                || fresh.config_dir != birth.config_dir
                 || fresh.args != birth.args
                 || fresh.env != birth.env
                 || fresh.secrets != birth.secrets
@@ -886,13 +889,15 @@ fn restarts_by_diff(
 }
 
 /// Do the two bodies EXECUTE differently — the restart classification's
-/// field set (`cmd`/`cwd`/`args`/`env`/`env_whitelist`/`strip_env_prefixes`/`secrets`), the same judgement
+/// field set (`cmd`/`cwd`/`args`/`env`/`env_whitelist`/`strip_env_prefixes`/`secrets`
+/// and `config_dir`, the anchor), the same judgement
 /// [`restarts_by_diff`] speaks for the apply. The pin's closure
 /// classification uses it: a preset-only re-point with an identical
 /// body moves no attempt.
 pub(super) fn bodies_differ(from: &ProcessInstruction, to: &ProcessInstruction) -> bool {
     from.cmd != to.cmd
         || from.cwd != to.cwd
+        || from.config_dir != to.config_dir
         || from.args != to.args
         || from.env != to.env
         || from.secrets != to.secrets

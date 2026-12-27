@@ -203,10 +203,21 @@ plus the split key:
     - {name: db, cmd: ./db, cwd: database}
   ```
 
-  Here `api` runs in `services` and `db` in `database`, both relative
-  to the file. Processes, presets and tasks use their own `cwd` first,
-  then the workspace's, then the directory of the file that defines
-  them. Inherited paths use the same expansion rules as explicit ones.
+  Here `api` runs in `services` and `db` in `services/database`, both
+  relative to the file. A process, preset or task with `cwd: .` or no
+  `cwd` uses the workspace directory. Absolute paths and quoted `~` or
+  `~/…` paths keep their own anchors. Without a workspace `cwd`, relative
+  paths resolve from the file that defines the member.
+
+  The workspace directory is the base for every relative path inside
+  `processes` and `tasks`: `cwd`, `env_files`, `watches`, `seals`,
+  `snapshot_file` and each hook's `cwd`. A `$VAR` path is expanded first;
+  a relative result resolves against the workspace directory and an
+  absolute one stands. `includes` and the `server` section are not
+  affected and keep the file's own directory. Watches and env files
+  relative to a working directory follow the effective `cwd`. A relative
+  hook `cwd` starts there and the hook's own env files start in the hook
+  directory.
 
   The root may always omit `workspace`. Either **all included files**
   declare one, including nested files, or **none** do. In the latter
@@ -309,9 +320,8 @@ plus the split key:
   and the schema use only the canonical names.
   The top-level `env_files` is EVERY process's (122, rule 4 fallen):
   beside explicit `presets` the list rides each preset's instruction —
-  its relative entries anchored at the DECLARING file's directory (the
-  process layer has no `cwd` of its own under presets, so the chain's
-  `PWD` — that same directory — is the anchor); the other launcher
+  its relative entries start at the workspace directory or, if unset,
+  the declaring file's directory, before entering the preset `cwd`. The other launcher
   shorthand fields still refuse beside explicit `presets`. The
   top-level `env_whitelist` rides the same law (the env layers'
   exemption): legal beside explicit `presets`, every preset's
@@ -373,7 +383,7 @@ plus the split key:
   on its own. `watches` and `env_files` keep their usual restart rules.
   `snapshot_file`
   is PROCESS-level — one screen snapshot per process however many
-  presets it declares; relative paths resolve against the config dir;
+  presets it declares; relative paths use the workspace or config directory;
   the screen dumps there at shutdown and RESTORES from it at the next
   boot (a file without the dump separator is warned and skipped — a
   snapshot is runtime data, never worth failing a boot over).
@@ -681,11 +691,12 @@ plus the split key:
   full config whose `processes` and `tasks` join their catalogs, recursively: a list
   of paths, relative ones anchored against the DECLARING file's own
   directory (a nested file's includes anchor beside the nested file,
-  never the root), `~` expanding, `$` refusing (includes are literal
-  paths, no env expansion). Each file composes ONCE, so cycles break
-  free silently; a missing include refuses the boot naming includer
-  and included. Relative `cwd` and `snapshot_file` paths use the
-  declaring file's directory as their base. Watches and working-directory
+  never the root; a workspace `cwd` does not reach them), `~` expanding,
+  `$` refusing (includes are literal paths, no env expansion). Each file
+  composes ONCE, so cycles break free silently; a missing include refuses
+  the boot naming includer and included. Relative `cwd` and `snapshot_file`
+  paths use the workspace directory where the file has one, else the
+  declaring file's directory. Watches and working-directory
   relative env files follow the effective `cwd`, including a workspace
   fallback, or the chain's `PWD` when neither is set. A repeated process or task
   name within a workspace, or a repeated preset name within a process,
@@ -726,7 +737,8 @@ catalog, keyed by process NAME: a process you REMOVED is RELEASED
 surgically (unpinned, killed under the grace it was born under, its
 `tail` ends); a name you ADDED is INSTALLED fresh `Idle` (pin it when
 you want it); a kept process's EXECUTION change (`cmd`, `cwd`,
-`args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`) in the running preset restarts it
+`args`, `env`, `env_files`, `env_whitelist`, `strip_env_prefixes`, `secrets`,
+or a changed workspace `cwd` in the file that declares it) in the running preset restarts it
 IN-PLACE — `spawn #N (config-apply)`, the screen persists, followers
 stay — while a continuous healthcheck's cadence change just TURNS THE
 WATCH (the pid never moves; a stale `degraded` clears); grace

@@ -332,7 +332,8 @@ one channel: every frame a walk writes reaches every reader of that
 operation's stream, in order — but there is no registry to attach to a
 stranger's operation; a stream belongs to its POST.
 
-`ProcessSummary.cwd` includes an inherited workspace `cwd` as written.
+`ProcessSummary.cwd` carries the member's `cwd` as written. Under a
+workspace `cwd` an omitted value is reported as `.`, the workspace directory.
 A `ProcessSummary` is the fact sheet the wire law promises: `name`, `state`,
 `health` (the current attempt's readiness verdict: `none` — no check
 configured, the implicit default — `pending`, `healthy`, `failed`),
@@ -742,8 +743,9 @@ through `GET /config/pending` — the reconnector's audience — and
 opens gated.
 
 Moving a process to another workspace removes its old identity and
-adds the new one. Changing a workspace `cwd` changes execution only
-for instructions that inherit it.
+adds the new one. Changing a workspace `cwd` moves the anchor of every
+member its file declares and restarts each running one; members of other
+workspaces are untouched.
 
 Apply runs THE DIFF over the catalog, keyed by process NAME, and each
 class gets its runtime action:

@@ -500,8 +500,10 @@ pub struct Process {
     /// implicit `default` preset.
     #[serde(default)]
     pub args: Vec<String>,
-    /// Working directory for the spawn; relative paths resolve against the config file's
-    /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
+    /// Working directory for the spawn. A relative path resolves against the
+    /// workspace `cwd` of the declaring file when set, else the config file's
+    /// directory; `$VAR` references expand first and an absolute result stands.
+    /// Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
     /// `cwd` expands FIRST in its layer — against the daemon env, the chain's opening
     /// (`PWD` at this config's directory, `DAEMON_PWD` at the daemon's) and, under
@@ -525,7 +527,9 @@ pub struct Process {
     /// An entry's `prefix` renames at load: every variable the file
     /// defines joins under prefix + its own name, and under no other
     /// — the prefix is literal.
-    /// A RELATIVE path resolves against the `PWD` the chain holds at
+    /// With explicit presets, relative process files use the workspace cwd
+    /// or the declaring file's directory before the preset enters its cwd.
+    /// Otherwise a relative path resolves against the `PWD` the chain holds at
     /// the entry's position — the `cwd` step's resolution when
     /// declared (it expands FIRST in its layer); undeclared, the
     /// chain's opening `PWD` — the config's own directory, unless a
@@ -688,7 +692,7 @@ pub struct Process {
     pub check: Option<Check>,
     /// Screen-snapshot destination for this process: on shutdown, the
     /// process's screen history is dumped here atomically. Relative
-    /// paths resolve against the config file's directory. A
+    /// paths use the workspace cwd or the config file's directory. A
     /// PROCESS-level setting — one file per process regardless of how
     /// many presets it declares. Absent: no snapshot is written.
     pub snapshot_file: Option<PathBuf>,

@@ -749,6 +749,7 @@ fn the_watchers_walk_opens_with_the_cwd() {
     let work = dir.join("p");
     std::fs::create_dir_all(work.join("logs")).expect("the tree under the cwd");
     std::fs::write(work.join("own.env"), "OWN=loaded\n").expect("the preset env file");
+    std::fs::write(dir.join("shared.env"), "SHARED=loaded\n").unwrap();
     let mut preset = instruction(
         &dir,
         Some(PathBuf::from("$ROOT/p")),
@@ -761,6 +762,7 @@ fn the_watchers_walk_opens_with_the_cwd() {
         .env
         .process_env
         .set("ROOT", dir.to_string_lossy().as_ref());
+    preset.env.process_env_files = vec![crate::config::EnvFile::Path(PathBuf::from("shared.env"))];
     preset.env.preset_env_files = vec![crate::config::EnvFile::Path(PathBuf::from("./own.env"))];
     let empty = BTreeMap::new();
     let (env_files, watches, declared) = resolved_layers(&preset, &empty, None);
@@ -773,7 +775,10 @@ fn the_watchers_walk_opens_with_the_cwd() {
     );
     assert_eq!(
         env_files,
-        vec![(work.join("own.env"), false)],
+        vec![
+            (dir.join("shared.env"), false),
+            (work.join("own.env"), false)
+        ],
         "the preset's file anchored under the resolved cwd"
     );
     assert_eq!(

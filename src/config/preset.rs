@@ -31,8 +31,10 @@ pub struct Preset {
     /// inline `$VAR` / `${VAR}` references (`$$` escapes).
     #[serde(default)]
     pub args: Vec<String>,
-    /// Working directory for the spawn; relative paths resolve against the config file's
-    /// directory. Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
+    /// Working directory for the spawn. A relative path resolves against the
+    /// workspace `cwd` of the declaring file when set, else the config file's
+    /// directory; `$VAR` references expand first and an absolute result stands.
+    /// Inline `$VAR` / `${VAR}` references expand at spawn time (the layered
     /// env) BEFORE the relative-path anchoring. THE LAW'S FIRST STEP OF ITS LAYER: the
     /// preset's `cwd` expands AFTER the process `env` map (against the daemon env, the
     /// chain's opening and that map), NEVER against this preset's own `env_files` or

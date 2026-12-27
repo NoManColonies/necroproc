@@ -941,9 +941,17 @@ The composer validates workspace declarations before inserting names
 into the shared process and task map. An undeclared file inherits the
 root's workspace. All included files must agree on whether they declare
 one. A repeated declaration must match the first one's settings as
-written. The composer fills missing `cwd` fields on shorthand processes,
-explicit presets and tasks before normalization. Relative paths still
-anchor at the file defining the member. The normalized instructions
+written. The composer records each file's anchor: its workspace `cwd`,
+resolved against the file, where one is set, else the file's own
+directory. Normalization hands that anchor to every process and task
+the file declares as the instruction's `config_dir`, and the spawn
+applies it to each relative path after `$VAR` expansion, so a variable
+holding an absolute path stands. A member with no `cwd` under a
+workspace `cwd` carries `.` and runs at the anchor. `includes` and the
+root-only sections keep the file's directory. Hooks, watches, seals and
+env files relative to a working directory follow their enclosing
+directory, which stands under the anchor. A changed anchor is a restart
+change for every running member of that file. The normalized instructions
 carry the effective settings into execution, reload and sealing.
 
 `ProcessName` holds `workspace/name` for an explicit workspace and
