@@ -255,7 +255,11 @@ fn workspace_env_move_waits_for_apply_and_updates_tasks_and_scope() {
 }
 
 fn check_workspace_move(dynamic: bool) {
-    let dir = temp_e2e_dir("workspace-cwd-");
+    let dir = temp_e2e_dir(if dynamic {
+        "workspace-env-"
+    } else {
+        "workspace-cwd-"
+    });
     let socket = dir.join("daemon.sock");
     let root = dir.join("necroproc.yaml");
     let write = |cwd: &str| {

@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn pin_walks_the_closure_gated_and_lands_the_whole_subtree_alive() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
 
@@ -38,6 +39,7 @@ async fn pin_walks_the_closure_gated_and_lands_the_whole_subtree_alive() {
 
 #[tokio::test]
 async fn a_repin_with_the_resolved_preset_is_a_no_op() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     let mut events = grimoire.events.subscribe();
     grimoire.relay_state_changes();
@@ -79,6 +81,7 @@ async fn a_repin_with_the_resolved_preset_is_a_no_op() {
 
 #[tokio::test]
 async fn pin_promotes_a_live_dependency_without_respawning_it() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
 
@@ -111,6 +114,7 @@ async fn pin_promotes_a_live_dependency_without_respawning_it() {
 
 #[tokio::test]
 async fn unpin_latches_while_another_holder_remains() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
 
@@ -161,6 +165,7 @@ async fn unpin_latches_while_another_holder_remains() {
 
 #[tokio::test]
 async fn unpin_cascades_the_auto_raised_closure() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -210,6 +215,7 @@ async fn unpin_cascades_the_auto_raised_closure() {
 
 #[tokio::test]
 async fn a_pin_over_a_crashed_dependency_repairs_it_before_raising() {
+    let _cell = crate::test_resources::server().await;
     let yaml = format!(
         "{FOREST}\n  - name: web\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n    depends_on: [postgres]\n"
     );
@@ -249,6 +255,7 @@ async fn a_pin_over_a_crashed_dependency_repairs_it_before_raising() {
 
 #[tokio::test]
 async fn a_failed_dep_raise_leaves_nothing_half_spawned() {
+    let _cell = crate::test_resources::server().await;
     // The dep cannot exec: its raise lands the spawn-failed corpse,
     // api's gate refuses into the hold — AND THE PIN SUCCEEDS (the
     // pin law: successful beside validation failure; the state is
@@ -306,6 +313,7 @@ processes:
 
 #[tokio::test]
 async fn a_banished_process_can_be_re_pinned_as_a_fresh_spawn() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     ));
@@ -395,6 +403,7 @@ processes:
 /// until the walk settles a live root and fills it.
 #[tokio::test]
 async fn the_entry_declares_while_the_closure_still_rises() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -474,6 +483,7 @@ async fn the_entry_declares_while_the_closure_still_rises() {
 /// still runs.
 #[tokio::test]
 async fn an_existing_entry_updates_its_preset_in_place() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(SWAP_BODY));
     grimoire.relay_state_changes();
     let name = ProcessName::new("api");
@@ -542,6 +552,7 @@ async fn an_existing_entry_updates_its_preset_in_place() {
 
 #[tokio::test]
 async fn pinning_a_raising_dependency_at_its_target_keeps_the_landing() {
+    let _cell = crate::test_resources::server().await;
     let g = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
     let root = ProcessName::new("root");
     let dep = ProcessName::new("slowdep");
@@ -614,6 +625,7 @@ async fn incompatible_pins_refuse_before_declaration() {
 
 #[tokio::test]
 async fn a_refused_swap_restores_the_pin_and_retries_the_hook() {
+    let _cell = crate::test_resources::server().await;
     let log = write_temp("");
     let g = Arc::new(grimoire_from_yaml(&format!(
         "
@@ -657,6 +669,7 @@ processes:
 /// the walk's.
 #[tokio::test]
 async fn a_mid_walk_unpin_concludes_the_pin_cleanly() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
     grimoire.relay_state_changes();
     let name = ProcessName::new("root");
@@ -697,6 +710,7 @@ async fn a_mid_walk_unpin_concludes_the_pin_cleanly() {
 /// declaration re-speaks nothing.
 #[tokio::test]
 async fn a_concurrent_identical_pin_no_ops_mid_walk() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(SLOW_CLOSURE));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -814,6 +828,7 @@ fn the_sweep_arms_each_name_its_own_preset() {
 /// that armed choice is the keep: the attempt is reused, no swap.
 #[tokio::test]
 async fn a_pinned_name_keeps_its_armed_preset_through_the_sweep() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
 

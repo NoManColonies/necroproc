@@ -405,11 +405,6 @@ fn a_layer_s_pwd_write_is_the_fallback_cwd() {
 // === THE SERVER LAYER (122): the base's new rung, the root-dir
 // `PWD`, the walk's failures. ===
 
-/// THE CELL'S TEST LOCK (122): the pins that install the daemon-wide
-/// layer share one mutex — the cell is a process-global, and a
-/// sibling's clear must never race an assert.
-static SERVER_CELL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
 /// THE SERVER LAYER OPENS THE WALK (122): the base handed in — the
 /// inherited environment with the server layer folded — IS the
 /// child's floor. The process layers read it: a shorthand's `cmd` and
@@ -510,9 +505,7 @@ fn the_server_pwd_is_the_root_config_s_directory() {
 /// sit on this one refusal.
 #[test]
 fn a_missing_required_server_entry_fails_the_walk_named() {
-    let _cell = SERVER_CELL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _cell = crate::test_resources::server_sync();
     let layer = crate::config::ServerLayer {
         root_dir: PathBuf::from("/nonexistent-necro122"),
         env_files: vec![EnvFile::Path(PathBuf::from("./ghosts.env"))],
@@ -537,9 +530,7 @@ fn a_missing_required_server_entry_fails_the_walk_named() {
 /// excuse, the server layer's own.
 #[test]
 fn a_missing_optional_server_entry_is_skipped() {
-    let _cell = SERVER_CELL_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _cell = crate::test_resources::server_sync();
     let layer = crate::config::ServerLayer {
         root_dir: PathBuf::from("/nonexistent-necro122"),
         env_files: vec![EnvFile::Spec {

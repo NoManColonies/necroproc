@@ -530,12 +530,6 @@ mod tests {
 
     mod workspace;
 
-    /// The cell's test lock (122): `store_applied` re-installs the
-    /// daemon-wide layer — a process-global. The two tests that drive
-    /// the stroke share one mutex so a sibling's clear cannot race an
-    /// assert.
-    static CELL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
     fn ledger_with(body: &str) -> (ConfigLedger, PathBuf) {
         static FILE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = FILE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -712,12 +706,7 @@ mod tests {
 
     #[test]
     fn the_applied_digest_moves_the_no_op_gate() {
-        // The cell guard: `store_applied` re-installs the daemon-wide
-        // layer (122) — a global. The two tests that drive the stroke
-        // share one lock so a sibling's clear cannot race an assert.
-        let _cell = CELL_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _cell = crate::test_resources::server_sync();
         let (ledger, path) = ledger_with(GOOD);
         std::fs::write(&path, GOOD_OTHER).expect("rewrite the config");
         ledger.observe();
@@ -880,9 +869,7 @@ mod tests {
     /// truth; the cell is the sync's whole face.
     #[test]
     fn the_applied_server_layers_reach_the_cell() {
-        let _cell = CELL_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _cell = crate::test_resources::server_sync();
         let boot_yaml = "server:\n  socket: /tmp/necro122-cell.sock\n  env:\n    PORT: \"3000\"\nprocesses:\n  - name: one\n    cmd: /usr/bin/true\n";
         let applied_yaml = "server:\n  socket: /tmp/necro122-cell.sock\n  env:\n    PORT: \"4000\"\n    LOG: quiet\n  env_files: [./daemon.env]\nprocesses:\n  - name: one\n    cmd: /usr/bin/true\n";
         let (ledger, path) = ledger_with(boot_yaml);

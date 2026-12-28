@@ -36,6 +36,7 @@ async fn held_forest() -> Arc<Grimoire> {
 
 #[tokio::test]
 async fn named_retirement_precedes_the_first_birth_and_keeps_the_shared_pid() {
+    let _cell = crate::test_resources::server().await;
     use crate::wire::WalkProgress;
     use std::sync::atomic::Ordering;
     for action in ["swap", "via", "kill", "quiet", "plain"] {
@@ -402,6 +403,7 @@ async fn one_mark_one_drive_the_in_flight_seat_holds_until_the_handoff() {
 
 #[tokio::test]
 async fn a_live_bounce_over_a_dead_dep_raises_without_repairing_it() {
+    let _cell = crate::test_resources::server().await;
     let mut with_dep = instruction("/bin/sleep");
     with_dep.args.push("60".into());
     with_dep.depends_on = vec![ProcessName::new("dep")];
@@ -505,6 +507,7 @@ async fn a_live_bounce_over_a_dead_dep_raises_without_repairing_it() {
 /// the frame to kill).
 #[tokio::test]
 async fn a_corpse_swap_over_an_unavailable_dep_stands_restart_failed() {
+    let _cell = crate::test_resources::server().await;
     let mut with_dep = instruction("/usr/bin/true");
     with_dep.depends_on = vec![ProcessName::new("dep")];
     let mut presets = HashMap::new();
@@ -592,6 +595,7 @@ async fn a_corpse_swap_over_an_unavailable_dep_stands_restart_failed() {
 /// the attempt counter speaks the raise that was attempted.
 #[tokio::test]
 async fn a_spawn_failure_lands_the_spawn_row() {
+    let _cell = crate::test_resources::server().await;
     let mut presets = HashMap::new();
     presets.insert(
         PresetName::new("default"),
@@ -662,6 +666,7 @@ async fn a_spawn_failure_lands_the_spawn_row() {
 /// failing fast on the mark. The swap never flips an in-flight dep.
 #[tokio::test]
 async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
+    let _cell = crate::test_resources::server().await;
     let mut with_dep = instruction("/usr/bin/true");
     with_dep.depends_on = vec![ProcessName::new("dep")];
     let mut presets = HashMap::new();
@@ -763,6 +768,7 @@ async fn the_gate_waits_a_restarting_dep_s_real_verdict() {
 /// ending spoke before the word landed.
 #[tokio::test]
 async fn a_preset_swap_walks_the_retiring_cleanup_before_the_fresh_birth() {
+    let _cell = crate::test_resources::server().await;
     // THE FRESH BODY — what the swap moves TO; its own layer names
     // the new era (the walk must never read it). The dep edge rides
     // INTO the swap: the gate must have something to REFUSE (the

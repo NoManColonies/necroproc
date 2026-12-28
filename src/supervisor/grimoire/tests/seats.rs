@@ -63,6 +63,7 @@ fn the_restart_seat_installs_takes_once_and_retracts_by_identity() {
 /// the busy state's word, the seat retracted.
 #[tokio::test]
 async fn the_restart_flip_refuses_the_busy_states() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: api\n    cmd: /usr/bin/true\n",
     ));

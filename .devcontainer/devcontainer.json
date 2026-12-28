@@ -87,12 +87,6 @@
   // container's daemons and sockets live inside; nothing leaks to the
   // host census). The harness reads this knob, the host tmp path stays
   // its fallback.
-  // The containerEnv's RUST_TEST_THREADS=1 is the seat's resource
-  // law: the TUI tests share state under parallelism (the
-  // fixture-writers' home — see the plan's re-baseline record), so
-  // the container trades suite wall-time for determinism. The host
-  // keeps its fast parallel suite; the gates' ×3 ritual runs serial
-  // in the rig.
   // BOTH TOOLCHAIN HOMES live in the workspace — the same-path law's
   // whole point: `CARGO_HOME` at `.cache/cargo-home` (the registry,
   // the git checkouts, rustup's proxies) and `RUSTUP_HOME` at
@@ -123,7 +117,6 @@
   // every fetch out of git.
   "containerEnv": {
     "NECROPROC_DAEMON_LOG_DIR": "/tmp/necroproc-daemon-logs",
-    "RUST_TEST_THREADS": "1",
     "CARGO_HOME": "${localWorkspaceFolder}/.cache/cargo-home",
     "RUSTUP_HOME": "${localWorkspaceFolder}/.cache/rustup-home",
     "PATH": "${localWorkspaceFolder}/.cache/cargo-home/bin:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",

@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn lifecycle_hook_updates_sync_and_the_next_birth_uses_the_applied_grace() {
+    let _cell = crate::test_resources::server().await;
     let old = r#"
 processes:
   - name: app
@@ -48,6 +49,7 @@ processes:
 
 #[tokio::test]
 async fn restart_bounces_a_live_process_in_place() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
 
@@ -109,6 +111,7 @@ async fn restart_bounces_a_live_process_in_place() {
 
 #[tokio::test]
 async fn restart_revives_a_crashed_process() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: doomed\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     ));
@@ -172,6 +175,7 @@ async fn restart_revives_a_crashed_process() {
 /// slot. A settled world refuses.
 #[tokio::test]
 async fn revive_claims_only_corpses_and_kicks_landing_walks() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: doomed\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n  - name: never\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     ));
@@ -237,6 +241,7 @@ async fn revive_claims_only_corpses_and_kicks_landing_walks() {
 
 #[tokio::test]
 async fn a_dep_crash_degrades_the_dependent_and_the_restart_re_kicks() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -301,6 +306,7 @@ async fn restart_refuses_a_never_summoned_slot() {
 /// busy state refusing, the slot empty.
 #[tokio::test]
 async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     let postgres = ProcessName::new("postgres");
     let api = ProcessName::new("api");
@@ -410,6 +416,7 @@ async fn restart_tells_the_rite_from_the_command_and_seats_the_stream() {
 /// revived world's cast shrinks to the root alone.
 #[tokio::test]
 async fn the_retry_closure_names_the_affected_cast() {
+    let _cell = crate::test_resources::server().await;
     let yaml = r#"
 processes:
   - {name: leaf, cmd: /bin/sleep, args: ['30']}

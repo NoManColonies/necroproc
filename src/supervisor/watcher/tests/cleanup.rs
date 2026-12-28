@@ -36,6 +36,7 @@ fn select_bookends(meta: &Arc<ProcessMetadata>, marker: &Path) {
 
 #[tokio::test]
 async fn an_unpin_kill_walks_post_cleanup_after_the_postmortem() {
+    let _cell = crate::test_resources::server().await;
     let meta = metadata();
     let dir = std::env::temp_dir().join(format!("necro92-unpin-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the marker dir creates");
@@ -79,6 +80,7 @@ async fn an_unpin_kill_walks_post_cleanup_after_the_postmortem() {
 
 #[tokio::test]
 async fn a_quiet_corpse_banish_walks_post_cleanup_alone() {
+    let _cell = crate::test_resources::server().await;
     let meta = metadata();
     let dir = std::env::temp_dir().join(format!("necro92-corpse-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the marker dir creates");
@@ -127,6 +129,7 @@ async fn a_quiet_corpse_banish_walks_post_cleanup_alone() {
 /// `Banished` write, the deps release) rides after it unconditionally.
 #[tokio::test]
 async fn an_aborted_cleanup_walk_cannot_block_the_ending() {
+    let _cell = crate::test_resources::server().await;
     let meta = metadata();
     let dir = std::env::temp_dir().join(format!("necro93-abort-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("the marker dir creates");

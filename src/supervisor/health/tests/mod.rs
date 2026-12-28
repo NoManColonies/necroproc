@@ -19,6 +19,18 @@ mod continuous;
 mod probe;
 mod watch;
 
+/// Drop the entire two-worker runtime (including spawned listeners and
+/// probes) before releasing TCP, even when an assertion unwinds.
+fn tcp_test(body: impl Future<Output = ()>) {
+    let _port = crate::test_resources::wait(crate::test_resources::TCP.acquire()).unwrap();
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(body);
+}
+
 /// Metadata with an open fanout — the evaluator's stage.
 fn metadata() -> Arc<ProcessMetadata> {
     let mut presets = HashMap::new();

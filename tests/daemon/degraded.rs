@@ -19,6 +19,7 @@ use crate::helpers::*;
 /// anywhere in the recovery.
 #[test]
 fn a_degraded_process_keeps_its_pid_and_self_recovers() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degrade-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -110,6 +111,7 @@ fn a_degraded_process_keeps_its_pid_and_self_recovers() {
 /// the process is alive again with the attempt counter moved.
 #[test]
 fn a_restart_bounces_a_degraded_process_in_place() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degr-restart-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -167,6 +169,7 @@ fn a_restart_bounces_a_degraded_process_in_place() {
 /// banished — and the auto-raised dep is pruned with it.
 #[test]
 fn an_unpin_kills_a_degraded_root_and_prunes_the_closure() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degr-unpin-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -222,6 +225,7 @@ fn an_unpin_kills_a_degraded_root_and_prunes_the_closure() {
 /// attempt is nobody's to flip).
 #[test]
 fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degr-retire-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -280,6 +284,7 @@ fn an_attempt_killed_mid_watch_stays_dead_when_the_endpoint_recovers() {
 /// through its dep's failed probe and subsequent recovery.
 #[test]
 fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degr-gate-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -344,6 +349,7 @@ fn a_degraded_dep_disturbs_nothing_and_self_recovers() {
 /// could never see.
 #[test]
 fn a_blackout_flap_flaps_degraded_and_alive_in_anger() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-flap-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 27_000 + (std::process::id() % 10_000) as u16;
@@ -420,6 +426,7 @@ fn a_blackout_flap_flaps_degraded_and_alive_in_anger() {
 /// where it soured, `recovered` where it came back.
 #[test]
 fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-port-degrade-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 29_000 + (std::process::id() % 10_000) as u16;
@@ -505,6 +512,7 @@ fn a_degraded_port_child_keeps_its_pid_and_self_recovers() {
 /// old watch retires at the `Dying` move without a fight.
 #[test]
 fn a_restart_bounces_a_degraded_port_child_in_place() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-port-restart-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 30_000 + (std::process::id() % 10_000) as u16;

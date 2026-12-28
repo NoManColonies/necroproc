@@ -290,6 +290,7 @@ fn the_birth_law_survives_an_apply() {
 /// probe's pace, and a flip back recovers — through the new watch.
 #[test]
 fn a_continuous_turnover_swaps_the_watch_in_place() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necro11-e2e-turnover-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -372,6 +373,7 @@ fn a_continuous_turnover_swaps_the_watch_in_place() {
 /// latch-only check.
 #[test]
 fn a_continuous_removal_stops_the_watch_and_clears_the_verdict() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necro11-e2e-turnover-off-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");

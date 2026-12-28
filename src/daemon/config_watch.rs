@@ -468,6 +468,7 @@ mod tests {
 
     #[tokio::test]
     async fn idle_sealed_tree_breaks_on_a_nested_creation_without_a_pending_config() {
+        let _cell = crate::test_resources::server().await;
         let (ledger, path, grimoire) = ledger_with(&format!("{GOOD}    seals: [tree]\n"));
         let dir = path.parent().unwrap();
         let nested = dir.join("tree/one/two");
@@ -537,6 +538,7 @@ mod tests {
     /// announced and held.
     #[tokio::test]
     async fn a_stumbled_batch_reconciles_the_pending_against_the_file() {
+        let _cell = crate::test_resources::server().await;
         let (ledger, path, grimoire) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
@@ -603,6 +605,7 @@ mod tests {
     /// never saw still lands its pending when the notice arrives.
     #[tokio::test]
     async fn a_rescan_notice_reconciles_the_pending_against_the_file() {
+        let _cell = crate::test_resources::server().await;
         let (ledger, path, grimoire) = ledger_with(GOOD);
         let (events, _) = broadcast::channel(16);
         let (batch_tx, batch_rx) = tokio::sync::mpsc::unbounded_channel::<DebounceEventResult>();
@@ -767,6 +770,7 @@ mod tests {
     /// (root + include, each beside its parent) join the watch set.
     #[test]
     fn the_watch_set_joins_every_composed_member() {
+        let _cell = crate::test_resources::server_sync();
         let (ledger, path, include) = ledger_with_include();
         let members = ledger.composed_files();
         assert_eq!(
@@ -805,6 +809,7 @@ mod tests {
     /// grimoire's views or the ledger's pending).
     #[test]
     fn a_settled_server_env_file_edit_bumps_the_watchers_and_restarts_nothing() {
+        let _cell = crate::test_resources::server_sync();
         let (ledger, _path, grimoire) = ledger_with(GOOD);
         let dir = ledger
             .path()
@@ -884,6 +889,7 @@ mod tests {
     /// though the watched parent directory hears every event.
     #[tokio::test]
     async fn a_setting_file_edit_lands_no_pending() {
+        let _cell = crate::test_resources::server().await;
         let (ledger, _path, grimoire) = ledger_with(GOOD);
         let dir = ledger
             .path()

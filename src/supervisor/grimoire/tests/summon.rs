@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn summon_walks_the_lifecycle_and_lands_alive() {
+    let _cell = crate::test_resources::server().await;
     // A real child that outlives the test body until its keeper drops
     // it — the summon's returned Arc is the keep-alive.
     let grimoire = Arc::new(grimoire_from_yaml(
@@ -124,6 +125,7 @@ async fn summon_walks_the_lifecycle_and_lands_alive() {
 
 #[tokio::test]
 async fn the_dying_mark_runs_the_whole_death_path() {
+    let _cell = crate::test_resources::server().await;
     // THE KILL IS THE MARK: the catalog's birth handle keeps the
     // node alive (the birth law), so the death is COMMANDED, not
     // dropped — the mark is the whole verb, and the watchdog walks
@@ -175,6 +177,7 @@ async fn the_dying_mark_runs_the_whole_death_path() {
 
 #[tokio::test]
 async fn a_second_summon_while_alive_is_refused_by_the_gate() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: sleeper\n    cmd: /bin/sh\n    args: [-c, 'sleep 30']\n",
     ));
@@ -207,6 +210,7 @@ async fn a_second_summon_while_alive_is_refused_by_the_gate() {
 
 #[tokio::test]
 async fn a_failed_spawn_leaves_a_crashed_corpse_and_a_gate_blocked_state() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "processes:\n  - name: ghost\n    cmd: /definitely/not/executable\n",
     ));

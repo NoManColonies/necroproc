@@ -186,6 +186,7 @@ processes:
 /// restarting the live parent.
 #[tokio::test]
 async fn rewire_updates_selection_depends_on_and_preserves_birth_fields() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "
 processes:
@@ -336,6 +337,7 @@ processes:
 /// `c.cyclic()`, and keeps `a`, `b`, and `c` alive untouched.
 #[tokio::test]
 async fn removing_a_cyclic_back_edge_via_apply_updates_selection_and_drops_edge() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(
         "
 processes:

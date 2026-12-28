@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn seal_health_and_events_follow_the_applied_record() {
+    let _cell = crate::test_resources::server().await;
     let yaml = CONFIG.replace("  - name: idle", "  - name: idle\n    seals: [script]");
     let f = Fixture::configured(&yaml, |_, _| true).await;
     let client = crate::rpc::Client::bind(&f.socket).unwrap();
@@ -175,6 +176,7 @@ async fn edit_during_a_sealed_sync_only_apply_requires_fresh_approval() {
 
 #[tokio::test]
 async fn sealed_apply_asks_once_and_reseals_even_for_an_empty_diff() {
+    let _cell = crate::test_resources::server().await;
     for restart in [false, true] {
         let reasons = Arc::new(Mutex::new(Vec::new()));
         let seen = reasons.clone();

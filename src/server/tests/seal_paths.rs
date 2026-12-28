@@ -77,6 +77,7 @@ async fn seals_cover_idle_presets_and_recheck_before_bypass() {
 
 #[tokio::test]
 async fn broken_seals_survive_restore_and_apply_until_explicit_reseal() {
+    let _cell = crate::test_resources::server().await;
     let reasons = Arc::new(Mutex::new(Vec::new()));
     let seen = reasons.clone();
     let f = Fixture::configured(YAML, move |reason, _| {
@@ -108,6 +109,7 @@ async fn broken_seals_survive_restore_and_apply_until_explicit_reseal() {
 
 #[tokio::test]
 async fn apply_checks_old_entries_and_takes_new_paths_from_the_incoming_server_layer() {
+    let _cell = crate::test_resources::server().await;
     let f = Fixture::configured(YAML, |_, _| true).await;
     let config = &f.api.config;
     let dir = f.socket.parent().unwrap();

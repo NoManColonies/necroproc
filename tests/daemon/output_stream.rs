@@ -601,7 +601,7 @@ fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     std::fs::write(
         &config,
         format!(
-            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"yes gapflood-marker-126 | head -c 20000000; sleep 5; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
+            "server:\n  socket: {}\n  rows: 24\n  cols: 80\n  scrollback_capacity: 2MiB\n\nprocesses:\n  - name: gapflood\n    cwd: ~\n    cmd: /bin/sh\n    args: [\"-c\", \"echo ready; until test -f start; do sleep 0.02; done; yes gapflood-marker-126 | head -c 20000000; echo flood-complete; sleep 5; while true; do echo post-gap-marker-126; sleep 0.2; done\"]\n",
             socket.display()
         ),
     )
@@ -614,8 +614,8 @@ fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     wait_for_process(&socket, "gapflood", |p| p["state"] == "alive");
 
     // The follower, BEFORE the flood's bulk: it subscribes, then its
-    // stdout pipe fills and it wedges — nothing reads its stdout until
-    // the un-wedging below, so the lag is real. (stderr is drained from
+    // stdout pipe fills and it wedges — after the opening byte we
+    // leave stdout alone, so the lag is real. (stderr is drained from
     // the start: the gap line must be able to land.) The config is
     // named: the client's search reads `./necroproc.yaml` from ITS cwd
     // (the package root under cargo), not from this test's temp dir.
@@ -629,47 +629,21 @@ fn tail_speaks_the_gap_on_stderr_and_keeps_following() {
     .expect("spawn tail into the flood");
     let stderr = take_stderr(&mut tail);
 
-    // THE FLOOD'S END, OBSERVED — never a sleep: a healthy second
-    // follower reads the same tape until it has carried past the
-    // ring's capacity and then sees a quiet stretch. That is the
-    // script's sleep beginning, and the moment to un-wedge: the wedged
-    // follower's lag is in the ring, and the quiet ahead is the
-    // window's. (How long the flood takes is the daemon's business —
-    // the engine's speed, the machine's load — and none of it is
-    // timed here.)
-    let probe_socket = socket.clone();
+    // Arm the flood only once tail has subscribed. A second streaming
+    // probe can itself lag under load; the screen retains the end marker
+    // throughout the quiet window even when the ring has wrapped.
+    let mut stdout = tail.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("the probe's runtime");
-        runtime.block_on(async move {
-            use tokio_stream::StreamExt;
-            let client = necroproc::rpc::Client::bind(&probe_socket).expect("bind the probe");
-            let mut tape = client
-                .octet(&necroproc::wire::stream::output_route("gapflood"))
-                .await
-                .expect("the probe opens the tape");
-            let mut carried = 0usize;
-            loop {
-                match tokio::time::timeout(Duration::from_millis(400), tape.next()).await {
-                    Ok(Some(Ok(chunk))) => carried += chunk.len(),
-                    Ok(Some(Err(_))) | Ok(None) => {
-                        panic!("the probe's body ended inside the flood")
-                    }
-                    // A quiet stretch: the flood's end, once the ring
-                    // is surely behind — a slow stretch before that.
-                    Err(_elapsed) => {
-                        if carried > (1024 + 64) * 16 * 1024 {
-                            break;
-                        }
-                    }
-                }
-            }
-        })
-    })
-    .join()
-    .expect("the probe thread");
+        stdout.read_exact(&mut [0]).expect("tail's opening byte");
+        tx.send(stdout).unwrap();
+    });
+    tail.stdout = Some(
+        rx.recv_timeout(Duration::from_secs(10))
+            .expect("tail subscribed"),
+    );
+    std::fs::write(dir.join("start"), "").unwrap();
+    wait_for_dump(&socket, "gapflood", "flood-complete");
     let pipe = crate::helpers::Pipe::take(&mut tail);
 
     // THE GAP, on stderr: one line, and the follow continues.

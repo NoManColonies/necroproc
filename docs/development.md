@@ -94,10 +94,9 @@ the CLI's runtime alone).
   portable CPU defaults. Gates, schema and tests stay in the container.
 - **The strays stay inside.** The container's daemons and UDS sockets
   live in the container; nothing leaks to the host census. Git stays a
-  host act. The seat runs the battery serially (`RUST_TEST_THREADS=1`
-  in the rig's `containerEnv`) — the TUI tests share state under
-  parallelism, and the container trades suite wall-time for
-  determinism; the host keeps its fast parallel suite.
+  host act. The container leaves `RUST_TEST_THREADS` unset so Rust
+  uses the available parallelism. Recreate an older container to
+  pick up this environment change.
 - **The rig has a name.** The container is `necroproc-dev` and the
   image builds as `necroproc-dev` (an extra `-t` beside the CLI's own
   hash tag) — every runtime view reads like the project instead of a
@@ -168,6 +167,10 @@ commands are unchanged; their seat is the container:
 
 A change is not done because its own test passes; it is done when the whole
 suite passes three times in a row.
+
+For diagnosis, `just cargo test -- --test-threads=1` runs tests serially.
+Cargo's `-j1` limits build jobs only. Keep all three gate runs on the
+same source and test snapshot at the default test parallelism.
 
 ## Releases
 
@@ -331,8 +334,17 @@ each, theme files under a directory root) boot real
 daemons on tagged sockets and drive them through the same wire surface the
 CLI uses. The hard-won rules:
 
+- **Reserve shared resources per test binary.** Tests that hand TCP
+  ports to children, probe closed ports or rebind listeners take the
+  binary's TCP semaphore before choosing ports. Reserve a pair together.
+  The library's live server environment has a separate guard that
+  restores the previous layer. Bind each guard before the fixtures so
+  cleanup runs first, even on panic. Acquire once per test; helpers
+  never reacquire. These permits do not coordinate separate Cargo runs
+  or other programs.
 - **Socket hygiene.** Each daemon gets its own tagged socket under a
-  temp dir. Tags stay **short** — macOS UDS addresses cap out around 104
+  temp dir. Distinct full paths run concurrently; sharing a basename
+  is safe. Tags stay **short** — macOS UDS addresses cap out around 104
   bytes — and the harness unlinks stale per-pid socket corpses before
   binding (pids recycle; a corpse becomes a mystery `AddrInUse`).
 - **The guards clean through the unwind.** The temp dir arms at its

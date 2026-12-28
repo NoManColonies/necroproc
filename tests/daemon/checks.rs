@@ -370,6 +370,7 @@ fn a_death_before_the_survival_deadline_never_opens_the_gate() {
 /// hold), and the gate opens only at the flip, never a probe sooner.
 #[test]
 fn an_http_check_gates_on_the_flip_not_the_first_probe() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-http-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -451,6 +452,7 @@ fn an_http_check_gates_on_the_flip_not_the_first_probe() {
 /// opens only once someone is listening, never a probe sooner.
 #[test]
 fn a_port_check_gates_on_the_bind_not_the_refusal() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-port-");
     let socket = dir.join("daemon.sock");
     let port: u16 = 21_000 + (std::process::id() % 10_000) as u16;
@@ -525,6 +527,7 @@ fn a_port_check_gates_on_the_bind_not_the_refusal() {
 /// the stall self-recovers it through the same path.
 #[test]
 fn a_stalled_responder_degrades_through_the_probe_timeout() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-degr-stall-");
     let socket = dir.join("daemon.sock");
     let slow = dir.join("slow-me");

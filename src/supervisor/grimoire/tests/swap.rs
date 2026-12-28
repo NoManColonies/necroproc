@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn a_preset_swap_prunes_the_abandoned_dep_and_rises_with_the_new_one() {
+    let _cell = crate::test_resources::server().await;
     let grimoire = Arc::new(grimoire_from_yaml(FOREST));
     grimoire.relay_state_changes();
     let mut events = grimoire.events.subscribe();
@@ -85,6 +86,7 @@ async fn a_preset_swap_prunes_the_abandoned_dep_and_rises_with_the_new_one() {
 
 #[tokio::test]
 async fn the_same_preset_swap_mark_is_refused_and_restores_the_prior() {
+    let _cell = crate::test_resources::server().await;
     // THE SAME-PRESET REJECT, defense in depth: the mark's preset
     // compared against the ATTEMPT'S birth preset (the frame's
     // capture, one per raise, retained through the corpse). The

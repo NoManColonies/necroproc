@@ -21,6 +21,7 @@ fn select_with_postmortem(meta: &Arc<ProcessMetadata>, script: &str) {
 
 #[tokio::test]
 async fn a_crash_walks_the_postmortem_liturgy_after_its_banner() {
+    let _cell = crate::test_resources::server().await;
     let meta = metadata();
     select_with_postmortem(&meta, "echo POSTMORTEM-SPOKEN");
     let grimoire = Arc::new(grimoire(Arc::clone(&meta)));
@@ -43,6 +44,7 @@ async fn a_crash_walks_the_postmortem_liturgy_after_its_banner() {
 
 #[tokio::test]
 async fn a_kill_walks_the_postmortem_liturgy_inside_the_settle() {
+    let _cell = crate::test_resources::server().await;
     // The kill owns the ending: its banner, then the walk, THEN
     // `Banished` — so whatever waits for at-rest (the shutdown
     // settle) waits for the walk, and the snapshots carry its
@@ -68,6 +70,7 @@ async fn a_kill_walks_the_postmortem_liturgy_inside_the_settle() {
 
 #[tokio::test]
 async fn a_kill_of_a_corpse_adds_no_second_walk() {
+    let _cell = crate::test_resources::server().await;
     // The corpse's death was walked by the poll that spoke it; the
     // subsequent kill must not walk it again — exactly one walk per
     // witnessed death.
@@ -99,6 +102,7 @@ async fn a_kill_of_a_corpse_adds_no_second_walk() {
 
 #[tokio::test]
 async fn the_healthcheck_verdict_walks_the_postmortem_liturgy() {
+    let _cell = crate::test_resources::server().await;
     // The daemon's own verdict is a witnessed death: banner, state
     // landed, then the walk.
     let meta = metadata();

@@ -162,6 +162,7 @@ fn a_snapshot_file_change_dumps_to_the_new_path_at_shutdown() {
 /// still soured, so its first failing probe degrades again.
 #[test]
 fn a_continuous_turnover_clears_a_degraded_latch_until_the_new_check_fails() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necro11-e2e-turnover-deg-");
     let socket = dir.join("daemon.sock");
     let flip = dir.join("flip-me");
@@ -347,6 +348,7 @@ fn a_role_re_derivation_brings_the_new_deps_and_the_pin_record_along() {
 /// the flip's landing is what releases it).
 #[test]
 fn an_apply_replies_before_the_walks_land() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necro11-e2e-detach-");
     let socket = dir.join("daemon.sock");
     let flip_b = dir.join("flip-b");

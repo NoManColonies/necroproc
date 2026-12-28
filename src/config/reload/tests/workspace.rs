@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn workspace_env_reconciliation_tracks_only_the_effective_base() {
+    let _cell = crate::test_resources::server_sync();
     let (ledger, path) = ledger_with(GOOD);
     let dir = path.parent().unwrap();
     let env = dir.join("paths.env");
@@ -14,7 +15,6 @@ fn workspace_env_reconciliation_tracks_only_the_effective_base() {
     )
     .unwrap();
     std::fs::write(&path, "server: {env_files: [paths.env]}\nworkspace: {name: ops, cwd: '$BASE'}\nincludes: [sub/task.yaml]\n").unwrap();
-    let _guard = CELL_LOCK.lock().unwrap();
     ledger.observe().unwrap();
     let apply = || {
         let candidate = ledger.take_appliable().unwrap();

@@ -34,6 +34,8 @@ pub mod screen;
 pub mod secret;
 pub mod server;
 pub mod supervisor;
+#[cfg(test)]
+mod test_resources;
 pub mod tui;
 pub mod util;
 pub mod wire;

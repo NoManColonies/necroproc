@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn the_birth_raise_lands_alive_and_announces_its_body() {
+    let _cell = crate::test_resources::server().await;
     // THE BIRTH LAW: the constructor claims `summoning`; the
     // watchdog's first wake derives the default-pin body, announces
     // it through the selection, and raises — the state IS the

@@ -465,6 +465,7 @@ async fn one_approval_runs_the_secret_batch_once_in_order() {
 
 #[tokio::test]
 async fn sync_only_apply_and_internal_file_restart_skip_the_prompt() {
+    let _cell = crate::test_resources::server().await;
     let f = Fixture::serve(|_, _| panic!("unexpected approval")).await;
     let config = &f.api.config;
     std::fs::write(config.path(), CONFIG.replace("/bin/false", "/bin/echo")).unwrap();
@@ -480,6 +481,7 @@ async fn sync_only_apply_and_internal_file_restart_skip_the_prompt() {
 
 #[tokio::test]
 async fn apply_uses_the_proposed_secrets_and_new_dependencies() {
+    let _cell = crate::test_resources::server().await;
     let plain = CONFIG.replace("    secrets: [{name: token, env: TOKEN}]\n", "");
     let new_dep = plain.replacen("cmd: /bin/true", "cmd: /bin/echo\n    depends_on: [new]", 1)
         + "  - name: new\n    cmd: /bin/true\n    secrets: [{name: key, env: KEY}]\n";
@@ -501,6 +503,7 @@ async fn apply_uses_the_proposed_secrets_and_new_dependencies() {
 
 #[tokio::test]
 async fn apply_checks_before_init_against_birth_and_restart_uses_synced_hooks() {
+    let _cell = crate::test_resources::server().await;
     let plain = CONFIG.replace("    secrets: [{name: token, env: TOKEN}]\n", "");
     let hook = "[{cmd: /bin/true, secrets: [{name: key, env: KEY}]}]";
     let init = plain.replace(

@@ -17,6 +17,7 @@ use super::*;
 
 #[tokio::test]
 async fn direct_pin_of_a_deferred_process_starts_immediately() {
+    let _cell = crate::test_resources::server().await;
     let yaml = "
 processes:
   - name: sidecar
@@ -46,6 +47,7 @@ processes:
 
 #[tokio::test]
 async fn deferred_dep_waits_for_parent_check_and_pin_returns_before_deferred_lands() {
+    let _cell = crate::test_resources::server().await;
     // `app` waits 600ms (`check: { timeout: 600ms }`) before landing
     // `Alive`; `sidecar` is `deferred: true` and waits 1200ms after
     // starting (`check: { timeout: 1200ms }`).
@@ -134,6 +136,7 @@ processes:
 
 #[tokio::test]
 async fn deferred_dep_still_starts_when_parent_fails_spawn() {
+    let _cell = crate::test_resources::server().await;
     let yaml = "
 processes:
   - name: sidecar
@@ -175,6 +178,7 @@ processes:
 
 #[tokio::test]
 async fn multi_hop_fan_in_holds_final_deferred_until_all_dependees_resolve() {
+    let _cell = crate::test_resources::server().await;
     // Topology: `a -> c(deferred) -> d -> e(deferred)` AND `a -> e(deferred)`.
     // - `a` resolves at 350ms (`timeout: 350ms`).
     // - `d` is a NORMAL dep of `c`: starts immediately (Step 0) and
@@ -265,6 +269,7 @@ processes:
 
 #[tokio::test]
 async fn mid_raise_unpin_banishes_solely_held_deferred_dep_without_spawning_it() {
+    let _cell = crate::test_resources::server().await;
     let yaml = "
 processes:
   - name: sidecar
@@ -323,6 +328,7 @@ processes:
 
 #[tokio::test]
 async fn config_apply_toggling_deferred_is_sync_only_without_restarting() {
+    let _cell = crate::test_resources::server().await;
     let before = "
 processes:
   - name: worker
@@ -397,6 +403,7 @@ processes:
 
 #[tokio::test]
 async fn restart_announcing_after_apply_keeps_the_applied_gate_policy() {
+    let _cell = crate::test_resources::server().await;
     let latch = write_temp("");
     let entered = latch.with_extension("entered");
     let yaml = format!(

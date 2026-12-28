@@ -165,6 +165,7 @@ fn spawn_clear_saves_only_written_rows() {
 
 #[test]
 fn a_raised_attempt_feeds_the_separator_then_the_child_output() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let instruction = instruction("/bin/sh", &["-c", "echo born; sleep 0.3"]);
     let raised = raise(
@@ -198,6 +199,7 @@ fn a_raised_attempt_feeds_the_separator_then_the_child_output() {
 
 #[test]
 fn a_missing_cwd_is_a_working_dir_error_not_a_silent_home_spawn() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let mut instruction = instruction("/usr/bin/true", &[]);
     instruction.cwd = Some(PathBuf::from("/definitely/not/a/place"));
@@ -226,6 +228,7 @@ fn a_missing_cwd_is_a_working_dir_error_not_a_silent_home_spawn() {
 
 #[test]
 fn an_existing_cwd_is_honored_by_the_child() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     // Physical path: /bin/pwd prints through symlinks, and on macOS
     // `std::env::temp_dir` sits under the /var → /private/var one.
@@ -249,6 +252,7 @@ fn an_existing_cwd_is_honored_by_the_child() {
 
 #[test]
 fn an_unreadable_env_file_fails_the_attempt() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let mut instruction = instruction("/usr/bin/true", &[]);
     instruction.env.process_env_files = vec![crate::config::EnvFile::Path(PathBuf::from(
@@ -292,6 +296,7 @@ fn reasons_render_as_the_separator_tokens() {
 
 #[test]
 fn attempt_numbers_appear_in_the_separator() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let instruction = instruction("/usr/bin/true", &[]);
     let raised = raise(
@@ -395,6 +400,7 @@ fn env_map_values_expand_sequentially_in_declaration_order() {
 /// separator).
 #[test]
 fn an_undefined_reference_refuses_the_attempt_with_the_variable_named() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let instruction = instruction("/bin/echo", &["--basedir", "$NECRO9_ABSENT/dir"]);
     let err = match raise(
@@ -514,6 +520,7 @@ fn the_birth_gate_predicate_speaks_the_births_the_swap_and_changed_applies() {
 
 #[test]
 fn a_spawn_birth_walks_before_init_and_the_marker_lands() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     // The attempt's own claim: the gate's abort watch holds `Rising`,
     // exactly as the summon path writes it before the raise.
@@ -545,6 +552,7 @@ fn a_spawn_birth_walks_before_init_and_the_marker_lands() {
 
 #[test]
 fn a_failing_before_init_hook_crashes_the_birth_before_any_pty() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     meta.state.send_replace(State::Rising);
     let mut instruction = instruction("/usr/bin/true", &[]);
@@ -578,6 +586,7 @@ fn a_failing_before_init_hook_crashes_the_birth_before_any_pty() {
 
 #[test]
 fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     meta.state.send_replace(State::Rising);
     let birth_marker = unique_marker("birth");
@@ -656,6 +665,7 @@ fn an_unchanged_apply_stays_silent_and_a_changed_one_speaks_again() {
 /// screen and keeps `LastDeath` untouched.
 #[test]
 fn an_exec_failure_speaks_the_spawn_failed_banner_on_screen() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let instruction = instruction("/definitely/not/an/executable/binary", &[]);
     let err = match raise(
@@ -727,6 +737,7 @@ fn the_cwd_reads_the_chain_s_opening_and_daemon_pwd_names_the_daemon_s() {
 /// the daemon env inherited.
 #[test]
 fn a_spawned_child_sees_pwd_matching_its_configured_cwd() {
+    let _cell = crate::test_resources::server_sync();
     let meta = metadata();
     let root = std::env::temp_dir()
         .canonicalize()

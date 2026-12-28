@@ -12,6 +12,7 @@ processes:
 
 #[tokio::test]
 async fn swap_and_drift_retry_before_refusal_but_a_standing_preset_bounces() {
+    let _cell = crate::test_resources::server().await;
     for action in ["swap", "drift", "edit"] {
         // A failing latch counts a real attempt without briefly opening the gate.
         let yaml = BASE.replace(
@@ -57,6 +58,7 @@ async fn swap_and_drift_retry_before_refusal_but_a_standing_preset_bounces() {
 
 #[tokio::test]
 async fn an_execution_edit_constructs_a_new_dependency_without_waiting_for_its_probe() {
+    let _cell = crate::test_resources::server().await;
     let yaml = BASE.replace(
         "/nonexistent/necroproc-dep",
         "/bin/sleep, args: ['60'], check: {log: {pattern: absent, timeout: 10s}}",
@@ -75,6 +77,7 @@ async fn an_execution_edit_constructs_a_new_dependency_without_waiting_for_its_p
 
 #[tokio::test]
 async fn acquisition_retries_only_for_a_closure_and_repin_flips_a_failed_root() {
+    let _cell = crate::test_resources::server().await;
     let g = Arc::new(grimoire_from_yaml(BASE));
     let app = ProcessName::new("app");
     let broken = ProcessName::new("broken");

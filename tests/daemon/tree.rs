@@ -191,6 +191,7 @@ fn restart_draws_the_tree_and_concludes_on_a_real_terminal() {
 /// stilled bar (the success terminal swapped in, the bar staying).
 #[test]
 fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-tree-pin-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -243,6 +244,7 @@ fn pin_draws_the_tree_while_the_closure_gates_on_a_real_terminal() {
 /// and the walk concludes on the receipt like any other.
 #[test]
 fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-tree-nerd-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -317,6 +319,7 @@ fn the_tree_dresses_its_bars_in_a_themed_face_under_nerd_font() {
 /// of tree on stderr.
 #[test]
 fn the_tree_degrades_to_plain_lines_under_a_pipe() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("necroproc-e2e-tree-pipe-");
     let socket = dir.join("daemon.sock");
     let port = std::net::TcpListener::bind("127.0.0.1:0")
@@ -401,6 +404,10 @@ fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
         necroproc::util::signal::signal_group(pid, libc::SIGKILL);
     }
     assert_ne!(status.exit_code(), 0, "the dark ends the verb");
+    // Child exit can precede the reader's final frame.
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     let screen = pty_text(&captured, 30, 100);
     // The bar stays, the failure terminal riding first — the walk's
     // last words beside the red cross — and no cycle stroke spins
@@ -424,9 +431,6 @@ fn a_dead_daemon_wears_the_failure_terminal_and_names_the_dark() {
         "the dark story: {screen:?}"
     );
 
-    reader_thread
-        .join()
-        .expect("the reader thread survives the run");
     drop(master);
     drop(daemon);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
@@ -477,6 +481,9 @@ fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
 
     let status = child.wait().expect("the verb exits");
     assert_ne!(status.exit_code(), 0, "the verdict ends the verb");
+    reader_thread
+        .join()
+        .expect("the reader thread survives the run");
     let bytes = captured.lock().expect("the capture lock").clone();
     let raw = String::from_utf8_lossy(&bytes).into_owned();
     assert!(
@@ -484,10 +491,6 @@ fn a_failed_walk_abandons_the_bar_and_names_the_verdict() {
         "the verdict names the liturgy: {raw:?}"
     );
 
-    let _ = child.kill();
-    reader_thread
-        .join()
-        .expect("the reader thread survives the run");
     drop(master);
     std::fs::remove_dir_all(&dir).expect("clean the temp dir");
 }

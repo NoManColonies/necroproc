@@ -57,13 +57,22 @@ fn quiet(poltergeist: &str, name: &str, extra: &str) -> String {
     format!("  - name: {name}\n    cmd: {poltergeist}\n    args: []\n{extra}")
 }
 
-/// A free localhost port for one test's health endpoint.
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind an ephemeral port")
-        .local_addr()
-        .expect("addr")
-        .port()
+/// Hold all reservations until the last port has been chosen.
+fn free_ports<const N: usize>() -> [u16; N] {
+    let listeners = std::array::from_fn(|_| {
+        std::net::TcpListener::bind("127.0.0.1:0").expect("bind an ephemeral port")
+    });
+    listeners.map(|listener| listener.local_addr().unwrap().port())
+}
+
+#[test]
+fn paired_ports_are_distinct_and_ready_for_handoff() {
+    let _tcp = crate::tcp_permit();
+    let [first, second] = free_ports();
+    assert_ne!(first, second);
+    let _listeners = [first, second].map(|port| {
+        std::net::TcpListener::bind(("127.0.0.1", port)).expect("reservation released")
+    });
 }
 
 /// A fresh E2E dir with its runtime socket path.
@@ -98,9 +107,10 @@ fn assert_parked(snapshot: &serde_json::Value, name: &str, what: &str) {
 
 #[test]
 fn deferred_dep_waits_for_parent_readiness_and_pin_returns_on_root() {
+    let _tcp = crate::tcp_permit();
     let (dir, socket) = world("necroproc-e2e-dfr-wait-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port = free_port();
+    let [port] = free_ports();
     let flip = dir.join("a-ready");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
@@ -153,9 +163,10 @@ fn deferred_dep_waits_for_parent_readiness_and_pin_returns_on_root() {
 
 #[test]
 fn pin_returns_before_a_slow_deferred_dep_finishes_raising() {
+    let _tcp = crate::tcp_permit();
     let (dir, socket) = world("necroproc-e2e-dfr-slow-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port_c = free_port();
+    let [port_c] = free_ports();
     let flip_c = dir.join("c-ready");
     let config = dir.join("necroproc.yaml");
     // `c` holds its own HTTP readiness check behind `flip_c`, so it
@@ -205,9 +216,10 @@ fn pin_returns_before_a_slow_deferred_dep_finishes_raising() {
 
 #[test]
 fn sibling_spawn_failure_still_releases_the_deferred_dep() {
+    let _tcp = crate::tcp_permit();
     let (dir, socket) = world("necroproc-e2e-dfr-sib-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port = free_port();
+    let [port] = free_ports();
     let flip = dir.join("a-ready");
     let config = dir.join("necroproc.yaml");
     std::fs::write(
@@ -254,6 +266,7 @@ fn sibling_spawn_failure_still_releases_the_deferred_dep() {
 
 #[test]
 fn multi_hop_fan_in_starts_the_last_deferred_after_every_dependee() {
+    let _tcp = crate::tcp_permit();
     // Topology: `a -> c(deferred) -> d -> e(deferred)` AND `a -> e(deferred)`.
     // Both `a` and `d` hold readiness behind separate flip files so we
     // verify the full causality order deterministically:
@@ -265,8 +278,7 @@ fn multi_hop_fan_in_starts_the_last_deferred_after_every_dependee() {
     // 3. Flip `d` -> `d` lands `alive`, and ONLY THEN do `c` and `e` spawn!
     let (dir, socket) = world("necroproc-e2e-dfr-fan-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port_a = free_port();
-    let port_d = free_port();
+    let [port_a, port_d] = free_ports();
     let flip_a = dir.join("a-ready");
     let flip_d = dir.join("d-ready");
     let config = dir.join("necroproc.yaml");
@@ -331,13 +343,13 @@ fn multi_hop_fan_in_starts_the_last_deferred_after_every_dependee() {
 
 #[test]
 fn multi_hop_chain_without_fan_in_lets_tail_deferred_start_after_its_own_dependee() {
+    let _tcp = crate::tcp_permit();
     // Same chain WITHOUT `a -> e(deferred)`: `e` answers to `d` alone,
     // so flipping `d` first starts `e` while `a` is still `rising` and
     // `c` stays parked behind `a`.
     let (dir, socket) = world("necroproc-e2e-dfr-chain-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port_a = free_port();
-    let port_d = free_port();
+    let [port_a, port_d] = free_ports();
     let flip_a = dir.join("a-ready");
     let flip_d = dir.join("d-ready");
     let config = dir.join("necroproc.yaml");
@@ -442,9 +454,10 @@ fn mid_life_crash_of_the_deferred_dep_degrades_the_parent_and_revival_recovers()
 
 #[test]
 fn mid_raise_unpin_never_spawns_the_solely_held_deferred_dep() {
+    let _tcp = crate::tcp_permit();
     let (dir, socket) = world("necroproc-e2e-dfr-unpin-");
     let poltergeist = env!("CARGO_BIN_EXE_poltergeist");
-    let port = free_port();
+    let [port] = free_ports();
     let flip = dir.join("a-ready");
     let marker = dir.join("c-spawned");
     let config = dir.join("necroproc.yaml");
@@ -601,6 +614,7 @@ fn deferred_rides_the_wire_status_and_describe() {
 
 #[test]
 fn config_apply_syncs_deferred_before_the_next_retry() {
+    let _tcp = crate::tcp_permit();
     let dir = temp_e2e_dir("dfr-apply-");
     let socket = dir.join(".necroproc/daemon.sock");
     std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
@@ -608,11 +622,7 @@ fn config_apply_syncs_deferred_before_the_next_retry() {
     let config = dir.join("necroproc.yaml");
     let flip = dir.join("ready");
     std::fs::write(&flip, "").unwrap();
-    let app_port = free_port();
-    let mut dep_port = free_port();
-    while dep_port == app_port {
-        dep_port = free_port();
-    }
+    let [app_port, dep_port] = free_ports();
     let write = |deferred| {
         std::fs::write(
             &config,

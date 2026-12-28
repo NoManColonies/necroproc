@@ -2,6 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn restart_gate_refuses_spawn_failure_nonzero_and_timeout() {
+    let _cell = crate::test_resources::server().await;
     for (command, args, timeout, verdict) in [
         ("/no/such/restart-hook", vec![], None, "exit 127"),
         ("/bin/sh", vec!["-c", "exit 3"], None, "exit 3"),

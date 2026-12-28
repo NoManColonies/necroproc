@@ -72,3 +72,10 @@ mod watches;
 mod wires;
 mod workspace;
 mod workspace_cli;
+
+// The child binds after the parent releases its reservation. All TCP
+// fixtures share this gap, including ports chosen from the process id.
+fn tcp_permit() -> tokio::sync::SemaphorePermit<'static> {
+    static TCP: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    helpers::block_on(TCP.acquire()).unwrap()
+}
