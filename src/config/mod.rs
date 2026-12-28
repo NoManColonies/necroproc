@@ -158,8 +158,15 @@ pub(crate) fn config_anchor(path: &Path) -> Result<PathBuf, ConfigError> {
 /// its error, not its lint. The summon pre-flight ignores the return:
 /// the exec is the message there.
 pub fn boot_pipeline(path: &Path) -> Result<Vec<Deprecation>, ConfigError> {
+    boot_pipeline_seeded(path, &[])
+}
+
+pub(crate) fn boot_pipeline_seeded(
+    path: &Path,
+    seeds: &[PathBuf],
+) -> Result<Vec<Deprecation>, ConfigError> {
     let home = paths::home_dir();
-    let mut loaded = load(path)?;
+    let mut loaded = compose::load_seeded(path, seeds)?;
     let deprecations = std::mem::take(&mut loaded.deprecations);
     let dir = loaded.dir.clone();
     let resolved = normalize(loaded, &home)?;

@@ -399,6 +399,15 @@ pub fn resolve_server_layer(
     inherited: &BTreeMap<String, String>,
     daemon_cwd: Option<&Path>,
 ) -> Result<BTreeMap<String, String>, SpawnError> {
+    walk_server_layer(layer, inherited, daemon_cwd, |_| {})
+}
+
+fn walk_server_layer(
+    layer: &ServerLayer,
+    inherited: &BTreeMap<String, String>,
+    daemon_cwd: Option<&Path>,
+    mut visit: impl FnMut(&Path),
+) -> Result<BTreeMap<String, String>, SpawnError> {
     let home = crate::util::paths::home_dir();
     let mut agg = inherited.clone();
     // THE OPENING'S FIRST STROKE: the root directory's `PWD`, the
@@ -428,6 +437,7 @@ pub fn resolve_server_layer(
             .build()
         })?;
         let absolute = resolve_path(Path::new(&expanded), &layer.root_dir, &home);
+        visit(&absolute);
         let parsed = match read_env_file(&absolute) {
             Ok(parsed) => parsed,
             // THE ONE EXCUSE (119): a missing OPTIONAL file — the walk
@@ -479,24 +489,19 @@ pub fn resolve_server_layer(
 /// resolves, an unresolvable one contributes nothing (watching is
 /// robustness, not liveness). Duplicate-free, stable order.
 pub fn server_layer_watch_paths(layer: &ServerLayer) -> Vec<PathBuf> {
-    let home = crate::util::paths::home_dir();
-    let inherited: BTreeMap<String, String> = std::env::vars().collect();
-    let mut agg = inherited;
-    agg.insert(
-        String::from("PWD"),
-        layer.root_dir.to_string_lossy().into_owned(),
-    );
-    let mut paths = Vec::new();
-    for entry in &layer.env_files {
-        let raw = entry.path().to_string_lossy().into_owned();
-        let Ok(expanded) = crate::config::expand(&raw, &agg) else {
-            continue;
-        };
-        let absolute = resolve_path(Path::new(&expanded), &layer.root_dir, &home);
-        if !paths.contains(&absolute) {
-            paths.push(absolute);
-        }
+    if layer.env_files.is_empty() {
+        return Vec::new();
     }
+    let inherited = std::env::vars().collect();
+    let cwd = std::env::current_dir().ok();
+    let mut paths = Vec::new();
+    // Record each path before reading it, so a missing file's creation
+    // can repair the walk. Later paths can use values from earlier files.
+    let _ = walk_server_layer(layer, &inherited, cwd.as_deref(), |path| {
+        if !paths.iter().any(|seen| seen == path) {
+            paths.push(path.to_owned());
+        }
+    });
     paths
 }
 

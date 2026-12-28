@@ -79,15 +79,22 @@ fn workspace_cli_selects_deepest_directory_for_processes_and_tasks() {
         "server: {{socket: {}}}\nincludes: [a.yaml, b.yaml]\nprocesses: [{{name: root, cmd: /bin/true}}]\n",
         socket.display()
     )).unwrap();
-    for (name, cwd, file) in [("A", "a", "a.yaml"), ("B", "a/b", "b.yaml")] {
+    for (name, cwd, file) in [("A", "a", "a.yaml"), ("B", "$DAEMON_SCOPE", "b.yaml")] {
         std::fs::write(dir.join(file), format!(
             "workspace: {{name: {name}, cwd: {cwd}}}\nprocesses: [{{name: api, cmd: /bin/sleep, args: ['60']}}]\ntasks: [{{name: job, cmd: /bin/echo, args: [task-{name}]}}]\n"
         )).unwrap();
     }
-    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[]));
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&config, &[("DAEMON_SCOPE", "a/b")]));
     assert!(wait_for_socket(&socket));
+    // Local validation lacks the daemon-only variable. Connected verify
+    // and bare operands both follow the daemon's applied catalog.
+    let verify = run_cli(
+        &dir,
+        &["config", "verify", "--config", config.to_str().unwrap()],
+    );
+    assert!(verify.status.success(), "{verify:?}");
     let run = |cwd: &Path, args: &[&str]| {
-        spawn_cli(&dir, args, &[])
+        spawn_cli(&dir, args, &[("DAEMON_SCOPE", "elsewhere")])
             .arg("--config")
             .arg(&config)
             .current_dir(cwd)

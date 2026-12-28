@@ -476,6 +476,33 @@ fn the_server_layer_walks_files_then_map_in_order() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+#[test]
+fn server_watch_paths_follow_the_ordered_prefixed_walk() {
+    let dir = temp_dir("server-watch-chain");
+    let first = write_env_file(&dir, "first.env", "NEXT=second.env\n");
+    let layer = ServerLayer {
+        root_dir: dir.clone(),
+        env_files: vec![
+            EnvFile::Spec {
+                path: "first.env".into(),
+                optional: false,
+                prefix: "CHAIN_".into(),
+            },
+            EnvFile::Path("$CHAIN_NEXT".into()),
+        ],
+        env: EnvMap::default(),
+    };
+    assert_eq!(
+        server_layer_watch_paths(&layer),
+        [first.clone(), dir.join("second.env")]
+    );
+    std::fs::write(&first, "NEXT=third.env\n").unwrap();
+    assert_eq!(
+        server_layer_watch_paths(&layer),
+        [first, dir.join("third.env")]
+    );
+}
+
 /// THE PREFIXED NAME IS THE NAME, SERVER-SIDE: an entry's `prefix`
 /// renames at load — the resolved layer carries `P_FOO` and never
 /// `FOO`, a sibling line referencing the raw name refuses named, and

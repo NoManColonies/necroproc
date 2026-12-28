@@ -14,7 +14,7 @@ fn workspace_paths_expand_first_then_merge_with_the_base() {
     std::fs::write(
         dir.join("server.env"),
         format!(
-            "SERVER_VALUE=server\nREL=service\nREL_FILE=rel.env\nABS={}\nABS_FILE={}\n",
+            "SERVER_VALUE=server\nPART=r\nBASE=wrong\nREL=service\nREL_FILE=rel.env\nABS={}\nABS_FILE={}\n",
             dir.join("outside").display(),
             work.join("common.env").display()
         ),
@@ -31,8 +31,8 @@ fn workspace_paths_expand_first_then_merge_with_the_base() {
     std::fs::write(
         &root,
         r#"
-workspace: {name: ops, cwd: work}
-server: {socket: local.sock, env_files: [server.env]}
+workspace: {name: ops, cwd: '${DAEMON_ONLY}${SEEDED}${PART}$BASE'}
+server: {socket: local.sock, env_files: [server.env], env: {BASE: k}}
 processes:
   - name: api
     env_files: ['$REL_FILE', '$ABS_FILE']
@@ -60,7 +60,18 @@ tasks:
 "#,
     )
     .unwrap();
-    let _daemon = Daemon::spawn(&mut spawn_daemon(&root, &[]));
+    std::fs::write(
+        dir.join("first.env"),
+        "DAEMON_ONLY=wrong\nSEEDED=o\nPART=wrong\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("last.env"), "SEEDED=wrong\n").unwrap();
+    let _daemon = Daemon::spawn(spawn_daemon(&root, &[("DAEMON_ONLY", "w")]).args([
+        "--env-file",
+        "first.env",
+        "--env-file",
+        "last.env",
+    ]));
     assert!(wait_for_socket(&socket));
     let cli = |verb: &str, name: &str| {
         let out = run_cli(&dir, &[verb, name, "--config", root.to_str().unwrap()]);
@@ -235,18 +246,40 @@ fn workspace_root_alias_and_apply_follow_the_respected_config() {
 
 #[test]
 fn workspace_cwd_apply_restarts_the_members_it_anchors() {
+    check_workspace_move(false);
+}
+
+#[test]
+fn workspace_env_move_waits_for_apply_and_updates_tasks_and_scope() {
+    check_workspace_move(true);
+}
+
+fn check_workspace_move(dynamic: bool) {
     let dir = temp_e2e_dir("workspace-cwd-");
     let socket = dir.join("daemon.sock");
     let root = dir.join("necroproc.yaml");
     let write = |cwd: &str| {
         std::fs::create_dir_all(dir.join(cwd).join("service")).unwrap();
+        if dynamic {
+            std::fs::write(dir.join("paths.env"), format!("BASE={cwd}\n")).unwrap();
+            if root.exists() {
+                return;
+            }
+        }
+        let cwd = if dynamic { "'$BASE'" } else { cwd };
+        let files = if dynamic {
+            ", env_files: [paths.env]"
+        } else {
+            ""
+        };
         std::fs::write(
             &root,
             format!(
                 r#"
-server: {{socket: {}}}
+server: {{socket: {}{files}}}
 workspace: {{name: ops, cwd: {cwd}}}
 includes: [other.yaml]
+tasks: [{{name: job, cmd: /bin/pwd}}]
 processes:
   - {{name: fixed, cmd: /bin/sleep, args: ['60'], cwd: /}}
   - name: inherited
@@ -279,8 +312,37 @@ processes:
         wait_for_process(&socket, name, |p| p["state"] == "alive");
     }
     let before = processes(&socket);
+    if dynamic {
+        std::fs::write(dir.join("paths.env"), "BASE=before\nOTHER=changed\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert!(get(&socket, "/config/pending").1.contains("\"none\""));
+    }
+    let check_scope = |base: &str| {
+        let cwd = dir.join(base).canonicalize().unwrap();
+        let rows: serde_json::Value = serde_json::from_str(&get(&socket, "/workspaces").1).unwrap();
+        assert_eq!(rows["workspaces"][0]["cwd"], cwd.to_str().unwrap());
+        let out = spawn_cli(&dir, &["exec", "job"], &[("BASE", "wrong")])
+            .current_dir(&cwd)
+            .arg("--config")
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success()
+                && String::from_utf8_lossy(&out.stdout).contains(cwd.to_str().unwrap()),
+            "{out:?}"
+        );
+    };
     write("after");
     wait_for_pending(&socket);
+    check_scope("before");
+    let pending = processes(&socket);
+    for name in ["ops/inherited", "ops/fixed", "other/untouched"] {
+        assert_eq!(
+            summary(&pending, name)["pid"],
+            summary(&before, name)["pid"]
+        );
+    }
     let (_, reply) = post_json(&socket, "/config/apply", "");
     let reply: serde_json::Value = serde_json::from_str(&reply).unwrap();
     // The base anchors every member of its workspace, so each one
@@ -294,10 +356,54 @@ processes:
     restarted.sort();
     assert_eq!(restarted, ["ops/fixed", "ops/inherited"]);
     wait_for_dump(&socket, "ops%2Finherited", "/after/service");
+    check_scope("after");
     let after = processes(&socket);
+    for name in ["ops/fixed", "ops/inherited"] {
+        wait_for_process(&socket, name, |p| {
+            p["state"] == "alive" && p["pid"] != summary(&before, name)["pid"]
+        });
+    }
     assert_eq!(
         summary(&after, "other/untouched")["pid"],
         summary(&before, "other/untouched")["pid"]
     );
     assert_eq!(summary(&after, "ops/inherited")["pinned"], true);
+}
+
+#[test]
+fn workspace_missing_env_refuses_boot_verify_and_apply_then_recovers() {
+    let dir = temp_e2e_dir("workspace-invalid-");
+    let root = dir.join("necroproc.yaml");
+    let socket = dir.join("local.sock");
+    let env = dir.join("paths.env");
+    std::fs::write(&root, "server: {socket: local.sock, env_files: [paths.env]}\nworkspace: {name: ops, cwd: '$BASE'}\n").unwrap();
+    std::fs::write(&env, "OTHER=private-value\n").unwrap();
+    let verify = || {
+        run_cli(
+            &dir,
+            &["config", "verify", "--config", root.to_str().unwrap()],
+        )
+    };
+    let offline = verify();
+    assert!(!offline.status.success());
+    assert!(String::from_utf8_lossy(&offline.stderr).contains("workspace.cwd"));
+    assert!(!spawn_daemon(&root, &[]).status().unwrap().success());
+    std::fs::write(&env, "BASE=before\n").unwrap();
+    let _daemon = Daemon::spawn(&mut spawn_daemon(&root, &[]));
+    assert!(wait_for_socket(&socket));
+    std::fs::write(&env, "OTHER=private-value\n").unwrap();
+    let pending = wait_for_pending_where(&socket, |p| p["pending"]["status"] == "error");
+    let message = pending["pending"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("BASE")
+            && message.contains("workspace.cwd")
+            && !message.contains("private-value")
+    );
+    assert!(String::from_utf8_lossy(&verify().stderr).contains(message));
+    assert!(post_json(&socket, "/config/apply", "").0.contains("409"));
+    assert!(get(&socket, "/workspaces").1.contains("/before"));
+    std::fs::write(&env, "BASE=after\n").unwrap();
+    wait_for_pending_where(&socket, |p| p["pending"]["status"] == "pending");
+    assert!(post_json(&socket, "/config/apply", "").0.contains("200"));
+    assert!(get(&socket, "/workspaces").1.contains("/after"));
 }

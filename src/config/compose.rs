@@ -71,6 +71,8 @@ use super::deprecate;
 use super::deprecate::Deprecation;
 use super::normalize::expand_tilde;
 
+mod bases;
+
 /// Source files, workspace policy and categories for the composed catalog.
 #[derive(Debug, Default)]
 pub struct Composition {
@@ -83,6 +85,7 @@ pub struct Composition {
     /// the effective `workspace.cwd` where one is set, else the file's
     /// own directory. `includes` and the root-only sections never read it.
     pub(crate) anchors: BTreeMap<PathBuf, PathBuf>,
+    pub(super) dynamic: BTreeSet<PathBuf>,
     /// File → that file's own category registry, declaration order,
     /// in-file duplicates already dropped (first seat). The usage
     /// law's lookup: a process may only name entries in its OWN
@@ -107,7 +110,16 @@ impl Composition {
     pub(crate) fn composed_bytes(&self) -> Vec<(PathBuf, Vec<u8>)> {
         self.composed
             .iter()
-            .map(|(path, text)| (path.clone(), text.clone().into_bytes()))
+            .map(|(path, text)| {
+                let mut bytes = text.as_bytes().to_vec();
+                // NUL cannot occur in YAML. Bind each dynamic anchor to
+                // its own file, including includes without a scope row.
+                if self.dynamic.contains(path) {
+                    bytes.push(0);
+                    bytes.extend(self.anchors[path].as_os_str().as_encoded_bytes());
+                }
+                (path.clone(), bytes)
+            })
             .collect()
     }
 }
@@ -137,10 +149,17 @@ pub struct Loaded {
 /// config is exactly as trustworthy as a booted one. The include
 /// files are read from disk (the text given here is the ROOT's only).
 pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
+    parse_seeded(text, path, &[])
+}
+
+fn parse_seeded(text: &str, path: &Path, seeds: &[PathBuf]) -> Result<Loaded, ConfigError> {
     // Lexical absolutization (no fs access): the dir must exist — we just
     // read a file in it.
     let dir = config_anchor(path)?;
-    let mut walker = Walker::default();
+    let mut walker = Walker {
+        bases: bases::Bases::new(&dir, seeds),
+        ..Walker::default()
+    };
     let config = walker.walk_root(path, text)?;
     let deprecations = std::mem::take(&mut walker.deprecations);
     Ok(Loaded {
@@ -154,10 +173,14 @@ pub fn parse_loaded(text: &str, path: &Path) -> Result<Loaded, ConfigError> {
 /// Read and parse a config file into the raw DTO, composing its
 /// `includes:` from disk — as written, with no normalization.
 pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
+    load_seeded(path, &[])
+}
+
+pub(super) fn load_seeded(path: &Path, seeds: &[PathBuf]) -> Result<Loaded, ConfigError> {
     let text = std::fs::read_to_string(path).context(super::ReadSnafu {
         path: path.to_path_buf(),
     })?;
-    parse_loaded(&text, path)
+    parse_seeded(&text, path, seeds)
 }
 
 /// The depth-first walk: the root first, then each declared include in
@@ -165,6 +188,7 @@ pub fn load(path: &Path) -> Result<Loaded, ConfigError> {
 /// read; every nested file reads from disk at its visit.
 #[derive(Default)]
 struct Walker {
+    bases: bases::Bases,
     visited: BTreeSet<PathBuf>,
     files: BTreeMap<ProcessName, PathBuf>,
     workspaces: super::workspace::Declarations,
@@ -295,7 +319,12 @@ impl Walker {
             .unwrap_or_else(|| canonical.clone());
         let base = workspace.as_ref().and_then(|ws| ws.cwd.as_deref());
         let anchor = match base {
-            Some(cwd) => super::anchor_path(cwd, &file_dir, home),
+            Some(cwd) => {
+                let expanded =
+                    self.bases
+                        .expand(cwd, &canonical, &file_dir, self.server.as_ref())?;
+                super::anchor_path(&expanded, &file_dir, home)
+            }
             None => file_dir,
         };
         // Only declarations contribute directories. An undeclared include
@@ -401,6 +430,7 @@ impl Walker {
             workspace_required: self.workspaces.required(),
             directories: self.directories,
             anchors: self.anchors,
+            dynamic: self.bases.dynamic,
             categories: self.categories,
             category_registry,
             composed: self.composed,

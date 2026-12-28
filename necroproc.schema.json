@@ -3720,7 +3720,7 @@
       "type": "object",
       "properties": {
         "cwd": {
-          "description": "Base for relative paths in this file's processes and tasks, anchored\nat the declaring file. A member with no `cwd` runs here; a relative\npath resolves against this directory after `$VAR` expansion.",
+          "description": "Base for this file's processes and tasks. Expand `$NAME` or `${NAME}`\nfrom the daemon environment, then server `env_files` and `env` overrides.\n`$$` escapes a dollar. `$PWD` and relative paths use each file's directory,\neven when inherited. Missing variables fail validation. A member without\n`cwd` runs here. An env-file change moves the base only on config apply.",
           "type": [
             "string",
             "null"

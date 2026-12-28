@@ -991,6 +991,24 @@ directory, which stands under the anchor. A changed anchor is a restart
 change for every running member of that file. The normalized instructions
 carry the effective settings into execution, reload and sealing.
 
+For `workspace: {name: ops, cwd: '$PWD/$PROJECT'}`, the composer first
+resolves the candidate root's server layer once. It starts with the
+seeded daemon environment, then folds `server.env_files` and `server.env`
+in order. Server `$PWD` starts at the root config directory. The workspace
+expression sees each file's own `$PWD`, including in an inherited
+declaration, and the daemon's working directory as `$DAEMON_PWD`.
+Expansion precedes tilde handling and relative path resolution. Literal
+paths and escaped dollars require no server walk. Missing variables
+fail validation before execution.
+
+The ledger fingerprints each dynamic anchor beside its file's YAML,
+including inherited anchors with no directory row. Boot and reload use
+the same read for the digest and instructions. The watcher follows server
+file paths derived from earlier files. An edit refreshes ordinary child
+environment reads immediately; a changed base waits for apply. Unrelated
+env values leave the digest unchanged. Reconciliation detects repairs
+even when the YAML stays unchanged.
+
 `ProcessName` holds `workspace/name` for an explicit workspace and
 `name` for the implicit `default`. Pins, task runs, hooks' `NECROPROC_PROCESS`
 and the dependency graph use this identity. `config/workspace.rs`

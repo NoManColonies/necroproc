@@ -4,10 +4,8 @@
 //! settled change on any member becomes THE pending config. THE
 //! SERVER LAYER'S FILES (122) join the same set — watched so a
 //! settled edit on one is THE HOT-RELOAD STROKE: every process's
-//! watcher re-targets, NO process restarts and no pending lands (a
-//! server env file is not a config edit; the next walk reads the new
-//! bytes). The rules
-//! the watch obeys:
+//! watcher re-targets and no process restarts. A changed or invalid
+//! workspace base also stages a pending config. The rules the watch obeys:
 //!
 //! - LAST ONE WINS: the ledger's pending slot is a slot, not a queue;
 //!   rapid successive edits land one pending — the newest content.
@@ -144,8 +142,8 @@ fn watch_member(debouncer: &mut Watcher, member: &Path, watched: &mut BTreeSet<P
 /// `[server] env_files` entries, RESOLVED the way the walk resolves
 /// them (a `$VAR`-bearing entry joins when it resolves; an
 /// unresolvable one contributes nothing — watching is robustness, not
-/// liveness). A settled edit to one is THE HOT-RELOAD STROKE, never a
-/// pending.
+/// liveness). An edit refreshes child environments immediately and
+/// stages any change to a workspace base for apply.
 fn retarget(debouncer: &mut Watcher, ledger: &ConfigLedger, watched: &mut BTreeSet<PathBuf>) {
     for member in ledger.composed_files() {
         watch_member(debouncer, &member, watched);
@@ -249,19 +247,10 @@ async fn run_watch(
                                 .flat_map(|event| event.paths.iter().cloned()).collect());
                             check_seal(&ledger, paths).await;
                         }
-                        if touches_config(&batch, &root, &ledger.composed_files())
-                            || needs_rescan(&batch)
-                        {
-                            announce(&ledger, &events);
-                        } else if touches_server_file(&batch) {
-                            // THE HOT-RELOAD STROKE (122): a settled
-                            // edit to a server env file re-targets
-                            // every process's watcher and lands NO
-                            // pending — the next walk reads the new
-                            // bytes. A server env file is NOT a
-                            // process env file: it joins no process's
-                            // `watch_set` — that watch RESTARTS (the
-                            // dev loop's law).
+                        let server_edit = touches_server_file(&batch);
+                        if server_edit {
+                            // A mixed batch needs both the ordinary watcher
+                            // refresh and one comparison of the whole catalog.
                             let watchers = bump_all_watchers(&grimoire);
                             tracing::info!(
                                 watchers,
@@ -270,6 +259,13 @@ async fn run_watch(
                                  every watcher re-targets, no process \
                                  restarts"
                             );
+                        }
+                        if touches_config(&batch, &root, &ledger.composed_files())
+                            || needs_rescan(&batch)
+                        {
+                            announce(&ledger, &events);
+                        } else if server_edit && let Some(change) = ledger.reconcile() {
+                            announce_landed(&events, &change);
                         }
                     }
                     Some(Err(errors)) => {

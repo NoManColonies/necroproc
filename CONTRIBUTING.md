@@ -145,6 +145,7 @@ plus the split key:
   verify`, a pending parse) — and, broken later, the walk where it
   stands, never the daemon; the files are WATCHED and a settled edit
   hot-reloads the layer (every watcher re-targets, nothing restarts).
+  A change to a workspace base also creates a pending config.
   ROOT-ONLY: an included file declaring `[server]` (or `[ui]`,
   `[integration]`) refuses —
   the daemon must stay visible to the client's discovery peek.
@@ -197,7 +198,9 @@ plus the split key:
   `cwd`. For example, this file defines `ops/api` and `ops/db`:
 
   ```yaml
-  workspace: {name: ops, cwd: services}
+  server:
+    env: {PROJECT: services}
+  workspace: {name: ops, cwd: '${PROJECT}'}
   processes:
     - {name: api, cmd: ./api, depends_on: [db]}
     - {name: db, cmd: ./db, cwd: database}
@@ -208,6 +211,18 @@ plus the split key:
   `cwd` uses the workspace directory. Absolute paths and quoted `~` or
   `~/…` paths keep their own anchors. Without a workspace `cwd`, relative
   paths resolve from the file that defines the member.
+
+  `workspace.cwd` expands `$NAME` and `${NAME}` once. `$$` writes a
+  literal dollar. The daemon starts with its environment (real values
+  win over `--env-file` seeds, first seed wins), then applies the root
+  `server.env_files` in order and `server.env` in declaration order.
+  Later server values win. Server `$PWD` starts at the root config
+  directory. In the workspace expression `$PWD` means each file's own
+  directory, even for inherited settings, and `$DAEMON_PWD` means the
+  daemon's working directory. Member settings cannot supply variables.
+  Missing names fail validation even for an empty workspace. Offline
+  `config verify` uses the client's environment. Use path values here:
+  `GET /workspaces` exposes the resolved directories.
 
   The workspace directory is the base for every relative path inside
   `processes` and `tasks`: `cwd`, `env_files`, `watches`, `seals`,
@@ -751,11 +766,13 @@ same `{released, restarted, added}` diff. The birth law holds — a
 live attempt's own death edge (its kill grace, its postmortem
 requiem) speaks what it was BORN under until it ends. THE SERVER
 SECTION'S OWN LAW (122): the `[server] env_files` and `env` keys are
-the daemon-wide env layer — an env-only `[server]` edit applies as a
-SYNC (the diff empty, nothing restarted, the next walk reads the new
-layer), and the server layer's env FILES are watched too: a settled
-edit hot-reloads the layer — every process's watcher re-targets, no
-process restarts, no pending lands. What remains of "cannot
+the daemon-wide env layer. An env-only edit that leaves workspace
+bases unchanged applies with an empty diff. A settled server env-file
+edit refreshes child environment reads and re-targets process watchers
+immediately. If it changes a workspace base, the daemon stages the new
+config. CLI scope, task directories and running processes keep the old
+base until `config apply`, which restarts running members of each moved
+file. An invalid base stages an error. What remains of "cannot
 hot-reload" is the socket and the geometry (they cannot move
 mid-flight) — warned and applied to the stored copy only.
 

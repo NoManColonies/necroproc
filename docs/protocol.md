@@ -148,7 +148,7 @@ string. For example: `{"name":"schema","kind":"optional","default":"public"}`.
 | `GET /health` | — | `HealthFrame { version, sealed }` — liveness, daemon version and whether an intact seal covers the applied config. Missing `sealed` defaults to false. A missing version reads as UNKNOWN and triggers the mismatch check. |
 | `GET /processes` | — | `ProcessesSnapshot` — every process's `ProcessSummary` |
 | `GET /tasks` | — | `TasksSnapshot { tasks }` — name-sorted `TaskSummary { name, state, pid, categories, depends_on }` rows. `depends_on` lists the run's direct process dependencies until release, then `[]`. Never-run tasks are `idle`; dismissed outcomes are omitted. |
-| `GET /workspaces` | — | `WorkspacesResponse { workspaces }` — one `WorkspaceSummary { name, cwd }` per distinct workspace and absolute directory in the active config, sorted by name then directory. `cwd` resolves from the declaring file and defaults to its directory. An unnamed root contributes `default` at its directory. |
+| `GET /workspaces` | — | `WorkspacesResponse { workspaces }` — one `WorkspaceSummary { name, cwd }` per distinct workspace and absolute directory in the active config, sorted by name then directory. The daemon expands `cwd` before resolving it against the declaring file's directory, the default when omitted. An unnamed root contributes `default` at its directory. |
 | `POST /tasks/refresh` | — | 204 after dismissing all finished successes and failures, including `deps-failed`. Returns 409 if none remain. |
 | `GET /categories` | — | `CategoriesResponse` — the respected config's merged registry, one `CategorySummary { name, members }` per category in the registry's resolved order (walk order, first declaration keeping its seat); `members` lists the processes whose memberships carry the category, in the catalog's name order (the same list a category pin walks), so the counts DERIVE from the members. A declared-but-unmembered category is a row with an empty `members` — the verb refusals (below) do not apply here; the reply is a read, not an aim |
 | `GET /describe` | — | `DescribeResponse` — the catalog's self-description: one `ProcessDescription` per process, in the resolved map's own order (name-sorted). The top-level `summary`/`description` are the implicit default preset's when the process declares no explicit presets (the shorthand's prose), else the `default_pin_preset` preset's (the variant a bare pin raises) — present whenever that preset declares either, a fallback deliberately duplicating its per-preset section. Top-level `command`/`depends_on` ride ONLY for an implicit-default process; `command` is the launch line AS WRITTEN (`cmd + " " + args.join(" ")`, inline `$VAR` references intact — the expansion happens at spawn time). `presets` carries the EXPLICIT presets only — an implicit-default process serves an empty vec (its facts spoke at top level); each `PresetDescription { name, summary?, description?, command, depends_on, deferred }` is the variant's own facts (`ProcessDescription` also carries top-level `deferred` for implicit-default processes). A pure read of the CURRENT config: sync included, nothing running required |
@@ -732,6 +732,15 @@ config; the re-scan re-derives the same pending, the same digest, and
 it is appliable again). A re-scan of what the daemon already respects
 is silent — nothing pending, nothing announced.
 
+For example, `workspace: {name: ops, cwd: '$PROJECT'}` reads the
+daemon environment with `server.env_files` then `server.env` overrides.
+Use path variables only: clients see resolved directories. A server
+env-file edit refreshes child environments immediately. A changed
+workspace base also produces `config_changed` and a pending digest, even
+with identical YAML. An undefined variable produces a pending error;
+apply returns 409. `GET /workspaces`, bare CLI selection and member
+bases continue to use the applied config until a successful apply.
+
 Each process's own files are watched too (one watcher per process
 handle — born at its first raise, retired at banishment): every
 `env_files` entry the process declares —
@@ -767,8 +776,9 @@ opens gated.
 
 Moving a process to another workspace removes its old identity and
 adds the new one. Changing a workspace `cwd` moves the anchor of every
-member its file declares and restarts each running one; members of other
-workspaces are untouched.
+member its file declares and restarts each running one, including those
+with absolute working directories. Tasks use the new base on their next
+run. Members of other workspaces are untouched.
 
 Apply runs THE DIFF over the catalog, keyed by process NAME, and each
 class gets its runtime action:

@@ -603,7 +603,7 @@ pub fn summon(spec: &SummonSpec) -> Result<std::process::Child, ClientError> {
         // drop here — the summon's message is the exec, its stderr is
         // the daemon's boot (which warns them itself, once per boot).
         Some(config) => {
-            crate::config::boot_pipeline(config)?;
+            crate::config::boot_pipeline_seeded(config, &spec.env_files)?;
         }
         // The never-found verdict: this spec's `config: None` is the
         // caller's discovery having run the whole search empty, so the

@@ -115,7 +115,11 @@ pub fn normalize(loaded: Loaded, home: &Path) -> Result<ResolvedConfig, ConfigEr
     // file entries are read HERE — a missing required entry or a
     // malformed one fails the load, an absent optional one passes.
     // The load still carries the RAW list; the walks re-read fresh.
-    if let Some(server) = &config.server {
+    // A dynamic workspace already walked every entry during composition.
+    // Avoid validating a different read from the one behind its anchor.
+    if let Some(server) = &config.server
+        && composition.dynamic.is_empty()
+    {
         steps::gate_server_env_files(&server.env_files, &dir, home)?;
     }
     let mut processes = BTreeMap::new();

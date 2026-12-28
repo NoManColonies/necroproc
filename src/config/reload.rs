@@ -16,7 +16,8 @@
 //! them. Both verbs refuse with nothing pending (the server's 409).
 //!
 //! The digest fingerprints the COMPOSED SET (FNV-1a 64 over every
-//! composed file's canonical path + bytes, in walk order) —
+//! composed file's canonical path + bytes and any dynamic workspace
+//! anchor, in walk order) —
 //! deterministic, defined even for unparseable content, stable across
 //! daemon runs.
 
@@ -268,19 +269,33 @@ impl ConfigLedger {
     /// root deleted mid-edit, an include missing) is a broken file
     /// like any other — its message lands verbatim.
     pub fn observe(&self) -> Option<Announcement> {
-        match crate::config::load(&self.path) {
-            Ok(loaded) => self.observe_composed(loaded),
-            Err(error) => self.observe_unreadable(error.to_string()),
-        }
+        self.refresh(false)
     }
 
     /// The observe's body over a fresh composition: the composite
     /// digest gates, the pipeline settles, the slot swaps.
-    fn observe_composed(&self, loaded: Loaded) -> Option<Announcement> {
-        let digest = digest_composed(&loaded.composition.composed_bytes());
-        let files = Arc::new(loaded.composition.paths());
+    fn refresh(&self, skip_seen: bool) -> Option<Announcement> {
+        let loaded = match crate::config::load(&self.path) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                // Keep distinct workspace failures observable even when
+                // the YAML is unchanged. Only the sanitized verdict enters.
+                let message = error.to_string();
+                let digest = match error {
+                    ConfigError::Workspace { file, .. } => {
+                        digest_composed(&[(file, message.as_bytes().to_vec())])
+                    }
+                    _ => digest_composed(&[]),
+                };
+                return self.failure(message, digest, skip_seen);
+            }
+        };
+        let (digest, files) = Self::snapshot(&loaded);
         {
             let mut inner = self.inner.lock();
+            if skip_seen && inner.last_observed_digest == digest {
+                return None;
+            }
             inner.last_observed_digest = digest.clone();
             if digest == inner.current_digest {
                 // A no-op write (the watchers' boot-time event replay, a
@@ -299,8 +314,14 @@ impl ConfigLedger {
     /// READ — the io error's own words are the pending verdict; the
     /// digest is the empty-set basis (no files were seen).
     pub fn observe_unreadable(&self, message: String) -> Option<Announcement> {
-        let digest = digest_composed(&[]);
+        self.failure(message, digest_composed(&[]), false)
+    }
+
+    fn failure(&self, message: String, digest: String, skip_seen: bool) -> Option<Announcement> {
         let mut inner = self.inner.lock();
+        if skip_seen && inner.last_observed_digest == digest {
+            return None;
+        }
         inner.last_observed_digest = digest.clone();
         let kind = AnnouncementKind::Error {
             message: message.clone(),
@@ -319,28 +340,7 @@ impl ConfigLedger {
     /// pending exactly once. The manual rescan's observe, by contrast,
     /// re-derives a discarded pending by design.
     pub fn reconcile(&self) -> Option<Announcement> {
-        match crate::config::load(&self.path) {
-            Ok(loaded) => {
-                let digest = digest_composed(&loaded.composition.composed_bytes());
-                {
-                    let inner = self.inner.lock();
-                    if inner.last_observed_digest == digest {
-                        return None;
-                    }
-                }
-                self.observe_composed(loaded)
-            }
-            Err(error) => {
-                let digest = digest_composed(&[]);
-                {
-                    let inner = self.inner.lock();
-                    if inner.last_observed_digest == digest {
-                        return None;
-                    }
-                }
-                self.observe_unreadable(error.to_string())
-            }
-        }
+        self.refresh(true)
     }
 
     /// `GET /config/pending`'s truth.
@@ -527,6 +527,8 @@ impl ConfigLedger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod workspace;
 
     /// The cell's test lock (122): `store_applied` re-installs the
     /// daemon-wide layer — a process-global. The two tests that drive

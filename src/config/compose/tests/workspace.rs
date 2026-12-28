@@ -2,6 +2,109 @@ use super::*;
 use crate::config::parse_loaded;
 
 #[test]
+fn workspace_expansion_uses_each_file_and_one_candidate_server_layer() {
+    let dir = temp_dir("workspace-expansion");
+    let root = dir.join("root.yaml");
+    write(
+        &dir.join("sub/jobs.yaml"),
+        "tasks: [{name: job, cmd: run}]\n",
+    );
+    write(&dir.join("first.env"), "NEXT=second.env\nBASE=old\n");
+    write(&dir.join("second.env"), "PART=app\n");
+    write(
+        &root,
+        r#"
+server:
+  env_files: [first.env, {path: '$NEXT', prefix: 'P_'}, {path: absent, optional: true}]
+  env: {BASE: '${P_PART}/$$LITERAL', ROOT_DIR: '$PWD', PWD: wrong, DAEMON_PWD: wrong}
+workspace: {name: ops, cwd: '$PWD/${BASE}'}
+includes: [sub/jobs.yaml]
+processes: [{name: api, cmd: run, env: {BASE: wrong}}]
+"#,
+    );
+    let config = normalize(load(&root).unwrap(), &dir).unwrap();
+    let here = dir.canonicalize().unwrap();
+    assert_eq!(config.workspaces.len(), 1);
+    assert_eq!(config.workspaces[0].cwd, here.join("app/$LITERAL"));
+    let job = &config.tasks[&ProcessName::new("ops/job")];
+    assert_eq!(job.config_dir, here.join("sub/app/$LITERAL"));
+    assert_eq!(job.cwd.as_deref(), Some(Path::new(".")));
+    let text = std::fs::read_to_string(&root).unwrap();
+    for (expression, expected) in [
+        ("$ROOT_DIR", here),
+        ("$DAEMON_PWD", std::env::current_dir().unwrap()),
+    ] {
+        let loaded = parse_loaded(&text.replace("$PWD/${BASE}", expression), &root).unwrap();
+        assert_eq!(
+            normalize(loaded, &dir).unwrap().tasks[&ProcessName::new("ops/job")].config_dir,
+            expected
+        );
+    }
+}
+
+#[test]
+fn workspace_literals_escapes_tilde_and_raw_declarations() {
+    let dir = temp_dir("workspace-literal");
+    let root = dir.join("root.yaml");
+    for cwd in ["plain", "$$DOLLAR", "${bad-name}"] {
+        let text = format!(
+            "server: {{env: {{BAD: '$NECRO_MISSING_195'}}}}\nworkspace: {{name: ops, cwd: '{cwd}'}}\n"
+        );
+        let config = normalize(parse_loaded(&text, &root).unwrap(), &dir).unwrap();
+        assert_eq!(
+            config.workspaces[0].cwd,
+            dir.canonicalize().unwrap().join(cwd.replace("$$", "$"))
+        );
+    }
+    let text = "server: {env: {BASE: '~/app'}}\nworkspace: {name: ops, cwd: '$BASE'}\n";
+    let config = normalize(parse_loaded(text, &root).unwrap(), &dir).unwrap();
+    assert_eq!(
+        config.workspaces[0].cwd,
+        crate::util::paths::home_dir().join("app")
+    );
+    write(
+        &dir.join("other.yaml"),
+        "workspace: {name: ops, cwd: '${BASE}'}\n",
+    );
+    assert!(
+        parse_loaded(&format!("{text}includes: [other.yaml]\n"), &root)
+            .unwrap_err()
+            .to_string()
+            .contains("different settings")
+    );
+}
+
+#[test]
+fn workspace_validation_names_missing_variables_without_values() {
+    let dir = temp_dir("workspace-missing");
+    let root = dir.join("root.yaml");
+    for body in [
+        "",
+        "processes: [{name: api, cmd: run, env: {NECRO_MISSING_195: hidden}}]",
+        "tasks: [{name: task, cmd: run, env: {NECRO_MISSING_195: hidden}}]",
+        "server: {env: {OTHER: 'hidden/$NECRO_MISSING_195'}}",
+    ] {
+        let text = format!("workspace: {{name: ops, cwd: '$PWD/$NECRO_MISSING_195'}}\n{body}\n");
+        let message = parse_loaded(&text, &root).unwrap_err().to_string();
+        for part in ["root.yaml", "workspace.cwd", "NECRO_MISSING_195"] {
+            assert!(message.contains(part), "{message}");
+        }
+        assert!(!message.contains("hidden"));
+    }
+}
+
+#[test]
+fn workspace_summon_preflight_uses_forwarded_seeds_locally() {
+    let dir = temp_dir("workspace-summon");
+    let root = dir.join("root.yaml");
+    write(&root, "workspace: {name: ops, cwd: '$NECRO_SEED_195'}\n");
+    let seed = dir.join("seed.env");
+    write(&seed, "NECRO_SEED_195=from-seed\n");
+    crate::config::boot_pipeline_seeded(&root, &[seed]).unwrap();
+    assert!(crate::config::boot_pipeline(&root).is_err());
+}
+
+#[test]
 fn workspace_directories_follow_declarations_even_without_members() {
     let dir = temp_dir("workspace-directories");
     let root = dir.join("root.yaml");
