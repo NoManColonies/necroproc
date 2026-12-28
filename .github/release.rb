@@ -37,7 +37,8 @@ end
 
 command, destination = ARGV
 manifest = File.read("Cargo.toml")
-tag = manifest[/^version = "(\d+\.\d+)\.0"$/, 1] or abort "Expected crate version X.Y.0"
+version = manifest[/^version = "((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})"$/, 1] or abort "Expected crate version X.Y.Z"
+tag = version.delete_suffix(".0")
 if %w[push release].include?(ENV["GITHUB_EVENT_NAME"])
   abort "Expected tag #{tag}" unless ENV["GITHUB_REF"] == "refs/tags/#{tag}"
 end
@@ -48,8 +49,8 @@ when "tag"
   exit
 when "notes"
   sections = File.read("CHANGELOG.md").split(/(?=^## )/)
-  notes = sections.select { |s| s.match?(/\A## #{Regexp.escape(tag)}\.0 — \d{4}-\d{2}-\d{2}$/) }
-  abort "Expected one changelog section for #{tag}.0" unless notes.one? && !notes.first.lines.drop(1).join.strip.empty?
+  notes = sections.select { |s| s.match?(/\A## #{Regexp.escape(version)} — \d{4}-\d{2}-\d{2}$/) }
+  abort "Expected one changelog section for #{version}" unless notes.one? && !notes.first.lines.drop(1).join.strip.empty?
   print notes.first
   exit
 when "package", "formula"
@@ -81,8 +82,8 @@ abort "Published checksums differ" unless sums == File.read("dist/SHA256SUMS")
 
 description = manifest[/^description = "(.+)"$/, 1].delete_suffix(".")
 if File.exist?(destination)
-  current = File.read(destination)[%r{/releases/download/(\d+\.\d+)/}, 1] or abort "Unknown tap version"
-  abort "Refusing to downgrade #{current}" if Gem::Version.new(current) > Gem::Version.new(tag)
+  current = File.read(destination)[%r{/releases/download/(\d+\.\d+(?:\.\d+)?)/}, 1] or abort "Unknown tap version"
+  abort "Refusing to downgrade #{current}" if Gem::Version.new(current) > Gem::Version.new(version)
 end
 template = File.read(File.join(__dir__, "necroproc.rb.erb"))
 File.write(destination, ERB.new(template, trim_mode: "-").result(binding))

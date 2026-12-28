@@ -4,11 +4,11 @@ on:
   workflow_dispatch:
     inputs:
       draft_tag:
-        description: 'Recover a failed draft from an existing X.Y tag (leave blank for rehearsal)'
+        description: 'Recover a failed draft from an existing X.Y or X.Y.Z tag (leave blank for rehearsal)'
         required: false
         type: string
   push:
-    tags: ['[0-9]+.[0-9]+']
+    tags: ['[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+']
   release:
     types: [published]
 
@@ -61,7 +61,10 @@ jobs:
           # Also cover older tags without the Cargo Git discovery boundary.
           GIT_CEILING_DIRECTORIES="$PWD/target" cargo build --release --locked --bin necroproc
           tag=$(ruby .github/release.rb tag)
-          target/release/necroproc --version | grep -Fx "necroproc $tag.0"
+          # Recovery checks out the tagged helper, including older versions.
+          version=$tag
+          if [[ $tag != *.*.* ]]; then version=$tag.0; fi
+          target/release/necroproc --version | grep -Fx "necroproc $version"
           COPYFILE_DISABLE=1 tar -czf "necroproc-$tag-$TARGET.tar.gz" LICENSE -C target/release necroproc
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

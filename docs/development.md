@@ -192,19 +192,22 @@ This run leaves releases and the tap untouched. In the download directory:
    to its `daemon.pid`. Leave the seated daemon alone.
 
 **Tag and review.** Run the gates and `just cargo audit` before pushing
-the bare tag `X.Y`. The tagged commit must contain the workflow, crate
-version `X.Y.0`, its lockfile and the `## X.Y.0 — date` changelog section.
+the tag printed by `ruby .github/release.rb tag`. Use `X.Y` for `X.Y.0`
+and `X.Y.Z` for a positive patch, with no `v` prefix. The tagged commit
+must contain the workflow, matching crate and lockfile versions and one
+`## X.Y.Z — YYYY-MM-DD` changelog section with the full crate version.
 The workflow builds `necroproc` with `--release --locked` on Apple Silicon
 and Intel. The engine uses Zig's baseline CPU. The binaries retain the
 linker's signature behavior; there is no Developer ID or notarization.
 Review the draft's verbatim changelog section, both
-`necroproc-X.Y-<target>.tar.gz` files and `SHA256SUMS`, then publish the
+`necroproc-<tag>-<target>.tar.gz` files and `SHA256SUMS`, then publish the
 draft by hand. Never move a tag or replace an asset. Fixes get a new tag.
 
 **Recover a build failure before draft creation.** If the tagged source
 is correct and only the build environment or workflow needed repair,
 push the workflow fix to `main`, then run
-`gh workflow run release.yml --ref main -f draft_tag=X.Y`. This uses
+`gh workflow run release.yml --ref main -f draft_tag=0.7.1` with the
+existing tag (for example, `0.7` for `0.7.0`). This uses
 the repaired workflow to build and package the existing tag, including
 its own changelog. It refuses to create a second draft or release.
 Re-running the original failed job uses its original workflow.
@@ -221,7 +224,8 @@ architecture, system linkage and absence of Cellar paths, and renders
 `.github/necroproc.rb.erb`. The higher deployment floor covers both Macs;
 macOS 11 is Homebrew's minimum. These are relocatable upstream archives,
 so the bottle-only `:any_skip_relocation` setting does not apply. Homebrew
-reads `X.Y` from the URL; `brew test` checks `X.Y.0`. The runner audits
+reads the tag from the URL; `brew test` checks the full crate version.
+The runner audits
 both architectures before pushing `Formula/necroproc.rb` to the tap's
 default branch. Change the template here to change future renders.
 

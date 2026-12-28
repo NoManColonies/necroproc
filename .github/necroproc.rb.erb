@@ -28,6 +28,6 @@ class Necroproc < Formula
   end
 
   test do
-    assert_equal "necroproc <%= tag %>.0", shell_output("#{bin}/necroproc --version").strip
+    assert_equal "necroproc <%= version %>", shell_output("#{bin}/necroproc --version").strip
   end
 end
