@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.1 — 2026-12-28
+
+### Fixed
+
+- Every connected TUI closes when the daemon finishes shutting down,
+  whether shutdown starts in another window, from the CLI or by
+  SIGINT. Full windows show the goodbye screen; bare windows close
+  silently.
+- `workspace.cwd` expands `$NAME` and `${NAME}` using the daemon's
+  environment, then `server.env_files` and `server.env` in order.
+  `$PWD` uses each file's directory, even for inherited workspaces.
+  `$$` writes a literal dollar. Undefined variables fail validation.
+  If a server env-file edit moves a workspace, the new directory
+  takes effect on `config apply`.
+
 ## 0.7.0 — 2026-12-27
 
 The sixth tagged release — the workspaces release. A grimoire can
