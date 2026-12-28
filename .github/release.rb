@@ -1,5 +1,5 @@
-# Run from the repository root on macOS. Both the draft and the tap
-# inspect the actual archives; the tap also checks the published manifest.
+# Run from the repository root with Apple or LLVM lipo and otool.
+# Both jobs inspect the archives; the tap also checks the published manifest.
 require "digest"
 require "erb"
 require "open3"

@@ -182,7 +182,8 @@ push uses it. The draft uses the source repository's `GITHUB_TOKEN`.
 
 **Rehearse before tagging.** Once the Release workflow is on the default
 branch, run `gh workflow run release.yml --ref <branch>` with `draft_tag`
-empty. Download the
+empty. Preflight resolves the selected commit on Ubuntu and skips the
+release notes check. Download the
 `rehearsal` artifact with `gh run download <run-id> -n rehearsal -D <dir>`.
 This run leaves releases and the tap untouched. In the download directory:
 
@@ -199,8 +200,13 @@ the tag printed by `ruby .github/release.rb tag`. Use `X.Y` for `X.Y.0`
 and `X.Y.Z` for a positive patch, with no `v` prefix. The tagged commit
 must contain the workflow, matching crate and lockfile versions and one
 `## X.Y.Z — YYYY-MM-DD` changelog section with the full crate version.
-The workflow builds `necroproc` with `--release --locked` on Apple Silicon
-and Intel. The engine uses Zig's baseline CPU. The binaries retain the
+Ubuntu checks the pushed tag and notes before either Mac starts. Both
+native builds and packaging use the same commit from preflight. Apple
+Silicon and Intel runners each build `necroproc` with `--release --locked`,
+check the binary version and create the archive for their architecture.
+Ubuntu inspects both archives with LLVM 18's `lipo` and `otool`, writes
+`SHA256SUMS` and uploads the rehearsal artifact or opens the draft.
+The engine uses Zig's baseline CPU. The binaries retain the
 linker's signature behavior; there is no Developer ID or notarization.
 Review the draft's verbatim changelog section, both
 `necroproc-<tag>-<target>.tar.gz` files and `SHA256SUMS`, then publish the
@@ -211,8 +217,8 @@ is correct and only the build environment or workflow needed repair,
 push the workflow fix to `main`, then run
 `gh workflow run release.yml --ref main -f draft_tag=0.7.1` with the
 existing tag (for example, `0.7` for `0.7.0`). This uses
-the repaired workflow to build and package the existing tag, including
-its own changelog. It refuses to create a second draft or release.
+the repaired workflow with the existing tag's commit, release helper
+and changelog. It refuses to create a second draft or release.
 Re-running the original failed job uses its original workflow.
 
 Ghostty runs Git from its extracted source under `target/` and checks
@@ -221,8 +227,9 @@ discovery at `target/`; the workflow also sets the boundary for older
 tags. For a local install from the original `0.6` checkout, use
 `GIT_CEILING_DIRECTORIES="$PWD/target" just install`.
 
-**Publication updates the tap.** The published release triggers a fresh
-download. `.github/release.rb` recomputes both hashes, checks the manifest,
+**Publication updates the tap.** Publishing a stable release runs only
+the macOS tap job. Prereleases skip it. After a fresh download,
+`.github/release.rb` recomputes both hashes, checks the manifest,
 architecture, system linkage and absence of Cellar paths, and renders
 `.github/necroproc.rb.erb`. The higher deployment floor covers both Macs;
 macOS 11 is Homebrew's minimum. These are relocatable upstream archives,
